@@ -690,8 +690,7 @@ function Employees({
               <TableRow>
                 <TableHead>Employee</TableHead>
                 <TableHead>Mode</TableHead>
-                <TableHead className="text-right">Attendance gallery</TableHead>
-                <TableHead className="text-right">Journey gallery</TableHead>
+                <TableHead className="text-right">Face gallery</TableHead>
                 <TableHead className="text-right">Confirmed / Rejected</TableHead>
                 <TableHead className="text-right">Pending</TableHead>
                 <TableHead>Readiness</TableHead>
@@ -733,7 +732,6 @@ function Employees({
                   <TableCell className="text-right">
                     {p.gallery_size === 0 ? <span className="text-amber-600">0 (legacy)</span> : p.gallery_size}
                   </TableCell>
-                  <TableCell className="text-right">{p.journey_gallery_size}</TableCell>
                   <TableCell className="text-right">
                     {p.confirmed_matches} / {p.rejected_matches}
                   </TableCell>

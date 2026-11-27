@@ -479,15 +479,13 @@ ALERT_EPISODE_MIN_CONFIDENCE = float(os.getenv("ALERT_EPISODE_MIN_CONFIDENCE", "
 # Fire / smoke / weapon staying at the same spot on a camera is alerted once per this many hours (0 = off)
 ALERT_SAME_SPOT_HOURS = float(os.getenv("ALERT_SAME_SPOT_HOURS", "12"))
 
-# Attendance — InsightFace recognition + decision engine
-ATTENDANCE_FACE_MIN_CONFIDENCE = float(os.getenv("ATTENDANCE_FACE_MIN_CONFIDENCE", "0.25"))
+# Attendance — decision engine. Faces are recognised by the ML node's GPU face engine
+# (ml_services/face_engine.py, InsightFace buffalo_l); the backend has no face model.
 ATTENDANCE_CAMERA_MARK_COOLDOWN_SECONDS = int(os.getenv("ATTENDANCE_CAMERA_MARK_COOLDOWN_SECONDS", "120"))
 ATTENDANCE_MIN_CHECKOUT_HOURS = float(os.getenv("ATTENDANCE_MIN_CHECKOUT_HOURS", "4"))
 # Exit-camera check-out after fewer hours than this marks a half day. Blank = half the
 # employee's shift (or 4 h when no shift is set).
 ATTENDANCE_HALF_DAY_HOURS = os.getenv("ATTENDANCE_HALF_DAY_HOURS", "").strip() or None
-# Webcam / kiosk recognition reuses the decoded face gallery until enrollments change.
-ATTENDANCE_GALLERY_CACHE_SECONDS = float(os.getenv("ATTENDANCE_GALLERY_CACHE_SECONDS", "60"))
 ATTENDANCE_MIN_CHECKOUT_AFTER_IN_MINUTES = float(
     os.getenv("ATTENDANCE_MIN_CHECKOUT_AFTER_IN_MINUTES", "1")
 )
@@ -500,31 +498,17 @@ ATTENDANCE_WEBCAM_SIMILARITY_THRESHOLD = float(
 ATTENDANCE_CCTV_SIMILARITY_THRESHOLD = float(
     os.getenv("ATTENDANCE_CCTV_SIMILARITY_THRESHOLD", "0.38")
 )
-# Shared Camera Session architecture: keep False so attendance consumes ML frames
-# (face_recognition purpose) instead of opening a second OpenCV RTSP per camera.
+# Start the CCTV attendance workers at boot (gunicorn/uvicorn). They poll the ML node's live face
+# tracks of `attendance` cameras — no extra stream or model; off = start them from Attendance Monitor.
 ATTENDANCE_CCTV_AUTOSTART = os.getenv("ATTENDANCE_CCTV_AUTOSTART", "False").lower() in (
     "true",
     "1",
     "yes",
 )
-# snapshot = full-resolution JPEG from the camera/NVR (Hikvision ISAPI) each scan, falling back to
-# the shared session; shared = pull JPEG from ML Camera Session (1280x720); rtsp = own OpenCV decode
-ATTENDANCE_CCTV_FRAME_SOURCE = os.getenv("ATTENDANCE_CCTV_FRAME_SOURCE", "snapshot").strip().lower()
-ATTENDANCE_CCTV_SNAPSHOT_WIDTH = int(os.getenv("ATTENDANCE_CCTV_SNAPSHOT_WIDTH", "3840"))
-# Faces are found on a copy this wide, then measured on the full frame.
-ATTENDANCE_CCTV_DETECT_WIDTH = int(os.getenv("ATTENDANCE_CCTV_DETECT_WIDTH", "1280"))
-# Head-turn limits for matching. Ceiling cameras see people looking down at desks (~35-50° pitch).
-ATTENDANCE_CCTV_MAX_YAW = float(os.getenv("ATTENDANCE_CCTV_MAX_YAW", "60"))
-ATTENDANCE_CCTV_MAX_PITCH = float(os.getenv("ATTENDANCE_CCTV_MAX_PITCH", "55"))
+# Tag of the ML node's face model (must equal its ML_FACE_MODEL); CCTV samples are stored with it.
 ATTENDANCE_INSIGHTFACE_MODEL = os.getenv("ATTENDANCE_INSIGHTFACE_MODEL", "buffalo_l")
-# CCTV recognition: seconds between scans, detector input size (640 shrinks small faces away),
-# smallest face width matched (smaller faces are tracked only), and Laplacian blur floor.
+# Seconds between polls of a camera's live face tracks.
 ATTENDANCE_CCTV_SCAN_INTERVAL = float(os.getenv("ATTENDANCE_CCTV_SCAN_INTERVAL", "0.5"))
-ATTENDANCE_CCTV_DET_SIZE = int(os.getenv("ATTENDANCE_CCTV_DET_SIZE", "1280"))
-ATTENDANCE_CCTV_MIN_RECOG_FACE_PX = int(os.getenv("ATTENDANCE_CCTV_MIN_RECOG_FACE_PX", "80"))
-ATTENDANCE_CCTV_MIN_BLUR = float(os.getenv("ATTENDANCE_CCTV_MIN_BLUR", "20"))
-# Comma-separated ONNX providers override, e.g. "CUDAExecutionProvider,TensorrtExecutionProvider,CPUExecutionProvider"
-ATTENDANCE_ONNX_PROVIDERS = os.getenv("ATTENDANCE_ONNX_PROVIDERS", "")
 # Visitor Identity gallery — separate from staff attendance. Never punches attendance.
 VISITOR_MIN_ENROLLMENT_IMAGES = int(os.getenv("VISITOR_MIN_ENROLLMENT_IMAGES", "3"))
 VISITOR_MAX_ENROLLMENT_IMAGES = int(os.getenv("VISITOR_MAX_ENROLLMENT_IMAGES", "5"))
@@ -581,7 +565,8 @@ JOURNEY_KEEP_ALL_EVENTS = os.getenv("JOURNEY_KEEP_ALL_EVENTS", "False").lower() 
 # camera meanwhile) starts a new visit record with its own snapshot.
 JOURNEY_VISIT_GAP_SECONDS = float(os.getenv("JOURNEY_VISIT_GAP_SECONDS", "120"))
 PERSON_JOURNEY_INGEST_DEDUP_SECONDS = float(os.getenv("PERSON_JOURNEY_INGEST_DEDUP_SECONDS", "3"))
-JOURNEY_FACE_MATCH_THRESHOLD = float(os.getenv("JOURNEY_FACE_MATCH_THRESHOLD", "0.72"))
+# ArcFace (InsightFace buffalo_l) cosine; 0.72 was the old SFace value. Calibrate on real cameras.
+JOURNEY_FACE_MATCH_THRESHOLD = float(os.getenv("JOURNEY_FACE_MATCH_THRESHOLD", "0.50"))
 # OSNet features are non-negative: different people typically score 0.55–0.70 cosine on these cameras
 # (measured: 65% of different-people pairs pass 0.55). Track-averaged same-person scores are ~0.85+.
 JOURNEY_REID_MATCH_THRESHOLD = float(os.getenv("JOURNEY_REID_MATCH_THRESHOLD", "0.80"))

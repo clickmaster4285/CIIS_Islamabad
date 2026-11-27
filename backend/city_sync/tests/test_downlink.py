@@ -59,12 +59,12 @@ class HqQueueTests(TestCase):
         self.assertNotIn("user", row.payload)
 
     def test_hq_cameras_do_not_recognize_city_staff(self):
-        from recognition.services.gallery import build_gallery
+        from recognition.services.gallery_index import collect_face_gallery
 
         city = self._enrolled_staff()
         own = Staff.objects.create(full_name="Local")
         FaceEnrollment.objects.create(staff=own, dataset_folder="own", embedding=[0.5], is_trained=True)
-        keys = set(build_gallery())
+        keys = {key for key, _vec in collect_face_gallery()}
         self.assertIn(FaceEnrollment.objects.get(staff=own).gallery_key, keys)
         self.assertNotIn(FaceEnrollment.objects.get(staff=city).gallery_key, keys)
 

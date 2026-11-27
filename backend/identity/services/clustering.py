@@ -242,7 +242,6 @@ def _representative(cluster: UnknownCluster):
 
 def _suggest_candidate(cluster: UnknownCluster) -> IdentityDecision | None:
     from identity.services.engine import get_identity_engine, record_decision
-    from identity.services.gallery import SFACE_MODEL
 
     if cluster.status != ClusterStatus.OPEN or not cluster.face_centroid:
         return None
@@ -251,7 +250,7 @@ def _suggest_candidate(cluster: UnknownCluster) -> IdentityDecision | None:
     if cluster.candidate_decision_id and cluster.candidate_decision.review_status == ReviewStatus.PENDING:
         return None
 
-    result = get_identity_engine(SFACE_MODEL).identify(cluster.face_centroid, quality=None, source="cluster")
+    result = get_identity_engine().identify(cluster.face_centroid, quality=None, source="cluster")
     if result.outcome == DecisionOutcome.UNKNOWN or result.staff_id in (cluster.rejected_staff_ids or []):
         return None
     result.factors["cluster"] = {
@@ -335,7 +334,7 @@ def cluster_for_decision(decision: IdentityDecision) -> UnknownCluster | None:
 
 def approve_cluster(decision: IdentityDecision, *, staff, user, add_to_gallery: bool) -> dict:
     """Merge every member journey into the employee's and learn from the best observations."""
-    from identity.services.gallery import SFACE_MODEL, add_live_entry, push_sface_gallery_to_ml_async
+    from identity.services.gallery import INSIGHTFACE_MODEL, add_live_entry, push_gallery_to_ml_async
     from person_journey.models import JourneyPerson, PersonType
     from person_journey.services import merge_person_to_staff
 
@@ -361,12 +360,12 @@ def approve_cluster(decision: IdentityDecision, *, staff, user, add_to_gallery: 
                 image_path=obs.snapshot_path,
                 decision=decision,
                 approved_by=user,
-                model_name=SFACE_MODEL,
+                model_name=INSIGHTFACE_MODEL,
                 push_ml=False,
             )
             added += bool(entry)
         if added:
-            push_sface_gallery_to_ml_async()
+            push_gallery_to_ml_async()
     cluster.status = ClusterStatus.IDENTIFIED
     cluster.staff = staff
     cluster.save(update_fields=["status", "staff", "updated_at"])
@@ -391,13 +390,13 @@ def reject_cluster_candidate(decision: IdentityDecision) -> None:
 def assign_cluster(cluster: UnknownCluster, *, staff, user, note: str = "", add_to_gallery: bool = True) -> dict:
     """Reviewer names the person directly — still goes through the audit trail."""
     from identity.services.attendance_policy import approve_decision
-    from identity.services.gallery import SFACE_MODEL
+    from identity.services.gallery import INSIGHTFACE_MODEL
 
     decision = IdentityDecision.objects.create(
         source="cluster",
         staff=staff,
         outcome=DecisionOutcome.REVIEW,
-        model_name=SFACE_MODEL,
+        model_name=INSIGHTFACE_MODEL,
         journey_person=_representative(cluster),
         camera_name=f"Cluster {cluster.code}",
         factors={

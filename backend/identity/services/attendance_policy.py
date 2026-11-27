@@ -1,25 +1,14 @@
-"""Attendance is decided here — separately from recognition.
+"""Human review of identity decisions, per-employee identity profiles and readiness.
 
-    Ahmed recognized (IdentityResult)
-          ↓ identity accepted?            REVIEW  → human confirms identity first
-          ↓ attendance camera?            no      → journey sighting only
-          ↓ allowed zone?                 no      → journey sighting only
-          ↓ inside shift window?          no      → human review
-          ↓ employee mode                 MANUAL  → log only, HR marks by hand
-                                          ASSISTED→ check-in waits for approval
-                                          AUTOMATIC → mark
-          ↓ already marked? (AttendanceDecisionEngine: check-in / last-seen check-out)
-    Attendance
-
-Direction (entering vs leaving) needs the journey pipeline and is reported as
-"not evaluated" until that phase lands.
+Attendance itself is decided in one place — ``users.attendance_service.AttendanceDecisionEngine``
+(webcam / selfie via ``recognition``, CCTV via ``recognition.services.cctv_worker``). An approved
+decision here can mark attendance at the original time through that same engine and adds the
+confirmed face to the staff gallery, which every matcher uses.
 """
 
 from __future__ import annotations
 
 import logging
-import time
-from datetime import datetime, timedelta
 
 from django.conf import settings
 from django.db import transaction
@@ -27,7 +16,6 @@ from django.db.models import F
 from django.utils import timezone
 
 from identity.models import (
-    DecisionOutcome,
     IdentityDecision,
     IdentityProfile,
     RecognitionMode,
@@ -47,200 +35,6 @@ def get_profile(staff) -> IdentityProfile:
         staff=staff, defaults={"recognition_mode": default_mode()}
     )
     return profile
-
-
-def _attendance_zones() -> set[str]:
-    raw = getattr(settings, "IDENTITY_ATTENDANCE_ZONES", "") or ""
-    return {z.strip().lower() for z in str(raw).split(",") if z.strip()}
-
-
-def _in_shift_window(staff, now: datetime) -> tuple[bool | None, str]:
-    start, end = staff.work_shift_start, staff.work_shift_end
-    if not start or not end:
-        return None, "no shift configured"
-    local = timezone.localtime(now)
-    day = local.date()
-    tz = local.tzinfo
-    early = timedelta(hours=float(getattr(settings, "IDENTITY_SHIFT_EARLY_HOURS", 2)))
-    late = timedelta(hours=float(getattr(settings, "IDENTITY_SHIFT_LATE_HOURS", 4)))
-    win_start = datetime.combine(day, start, tzinfo=tz) - early
-    win_end = datetime.combine(day, end, tzinfo=tz) + late
-    if end <= start:  # overnight shift
-        win_end += timedelta(days=1)
-    ok = win_start <= local <= win_end or win_start <= local + timedelta(days=1) <= win_end
-    return ok, f"window {win_start:%H:%M}–{win_end:%H:%M}"
-
-
-_unknown_recorded_at: dict[int, float] = {}
-_review_recorded_at: dict[tuple, float] = {}
-
-
-def should_record_unknown(camera_id: int | None) -> bool:
-    """Unknown faces are kept as observations, but at most one per camera per interval."""
-    key = camera_id or 0
-    interval = float(getattr(settings, "IDENTITY_UNKNOWN_RECORD_INTERVAL_SEC", 20))
-    now = time.monotonic()
-    if now - _unknown_recorded_at.get(key, 0.0) < interval:
-        return False
-    _unknown_recorded_at[key] = now
-    return True
-
-
-def _review_throttled(staff_id: int, camera_id: int | None) -> bool:
-    key = (staff_id, camera_id or 0)
-    interval = float(getattr(settings, "IDENTITY_REVIEW_RECORD_INTERVAL_SEC", 300))
-    now = time.monotonic()
-    if now - _review_recorded_at.get(key, 0.0) < interval:
-        return True
-    _review_recorded_at[key] = now
-    return False
-
-
-def _pending_checkin_exists(staff, now: datetime) -> bool:
-    return IdentityDecision.objects.filter(
-        staff=staff,
-        review_status=ReviewStatus.PENDING,
-        policy__action="assisted_pending",
-        created_at__date=timezone.localdate(now),
-    ).exists()
-
-
-def evaluate(result, *, staff, camera, source: str, now: datetime | None = None) -> dict:
-    """Decide what to do with a recognition. Does not write anything.
-
-    Returns {"apply": bool, "review": bool, "persist": bool, "action": str,
-             "message": str, "gates": [...]}.
-    """
-    from users.attendance_service import _camera_allows_attendance
-    from users.models import Attendance
-
-    now = now or timezone.now()
-    gates: list[dict] = []
-
-    def gate(name: str, passed: bool | None, detail: str = ""):
-        gates.append({"gate": name, "passed": passed, "detail": detail})
-
-    def out(action: str, message: str, *, apply=False, review=False, persist=True) -> dict:
-        return {
-            "apply": apply,
-            "review": review,
-            "persist": persist,
-            "action": action,
-            "message": message,
-            "gates": gates,
-        }
-
-    # 1. Identity
-    if result.outcome == DecisionOutcome.UNKNOWN:
-        gate("identity", False, result.reason)
-        return out("unknown", "Unknown person", persist=should_record_unknown(getattr(camera, "pk", None)))
-    if result.outcome == DecisionOutcome.REVIEW:
-        gate("identity", False, result.reason)
-        if staff is None or _review_throttled(staff.pk, getattr(camera, "pk", None)):
-            return out("review_throttled", "Identity uncertain (already queued recently)", persist=False)
-        return out("identity_review", "Identity uncertain — queued for human review", review=True)
-    gate("identity", True, result.reason)
-
-    # 2. Attendance camera
-    if source == "webcam" or camera is None:
-        gate("attendance_camera", True, "attendance kiosk" if source == "webcam" else "attendance worker camera")
-    elif _camera_allows_attendance(camera):
-        gate("attendance_camera", True, ", ".join(camera.purpose_list()))
-    else:
-        gate("attendance_camera", False, "camera purpose is not attendance")
-        return out("not_attendance_camera", "Recognized (sighting only — not an attendance camera)")
-
-    # 3. Zone
-    zones = _attendance_zones()
-    if zones and camera is not None:
-        cam_zone = (camera.zone or "").strip().lower()
-        if cam_zone not in zones:
-            gate("zone", False, f"camera zone '{camera.zone}' not in attendance zones")
-            return out("wrong_zone", "Recognized (sighting only — not an attendance zone)")
-        gate("zone", True, camera.zone)
-    else:
-        gate("zone", None, "no attendance zones configured")
-
-    # 4. Direction — requires Person Journey (next phase).
-    gate("direction", None, "not evaluated yet")
-
-    # 5. Schedule
-    in_shift, detail = _in_shift_window(staff, now)
-    gate("schedule", in_shift, detail)
-    if in_shift is False:
-        return out("outside_shift", "Recognized outside shift window — queued for review", review=True)
-
-    # 6. Mode
-    profile = get_profile(staff)
-    mode = profile.recognition_mode
-    gate("mode", mode == RecognitionMode.AUTOMATIC, mode)
-    if mode == RecognitionMode.MANUAL:
-        return out("manual_mode", "Recognized — manual mode, HR marks attendance")
-    if mode == RecognitionMode.ASSISTED:
-        record = (
-            Attendance.objects.filter(date=timezone.localdate(now))
-            .filter(**({"user": staff.user} if staff.user_id else {"staff": staff}))
-            .first()
-        )
-        if record is None or record.check_in is None:
-            if _pending_checkin_exists(staff, now):
-                return out("pending_exists", "Check-in already awaiting approval", persist=False)
-            return out("assisted_pending", "Check-in suggested — awaiting approval", review=True)
-        # Check-in was human-approved today; last-seen check-out updates are safe.
-        gate("mode", True, "assisted: check-in approved, updating last seen")
-
-    # 7. Already marked / check-in vs check-out — AttendanceDecisionEngine.
-    return out("mark", "Marking attendance", apply=True)
-
-
-def apply(
-    result,
-    *,
-    staff,
-    camera,
-    source: str,
-    now: datetime | None = None,
-    evidence_fn=None,
-    **decision_kwargs,
-) -> dict:
-    """evaluate() + mark attendance + write the audit record. Returns the policy dict,
-    plus "decision" (IdentityDecision | None) and "record" (Attendance | None).
-
-    ``evidence_fn`` saves a face crop and returns its media path; it only runs
-    when the decision is actually persisted."""
-    from identity.services.engine import record_decision
-    from users.attendance_service import AttendanceDecisionEngine
-    from users.models import Attendance
-
-    policy = evaluate(result, staff=staff, camera=camera, source=source, now=now)
-    record = None
-    action = policy["action"]
-    if policy["apply"]:
-        att_source = Attendance.SOURCE_WEBCAM if source == "webcam" else Attendance.SOURCE_CCTV
-        decision = AttendanceDecisionEngine.process_recognition(
-            staff=staff, confidence=result.face_similarity, source=att_source, now=now
-        )
-        record = decision["record"]
-        action = decision["action"]
-        policy["message"] = decision["message"]
-    policy["attendance_action"] = action if policy["apply"] else ""
-
-    saved = None
-    if policy["persist"]:
-        if evidence_fn is not None and not decision_kwargs.get("snapshot_path"):
-            decision_kwargs["snapshot_path"] = evidence_fn() or ""
-        saved = record_decision(
-            result,
-            camera=camera,
-            policy={k: policy[k] for k in ("action", "message", "gates")},
-            attendance_action=policy["attendance_action"],
-            attendance_id=record.pk if record else None,
-            review_status=ReviewStatus.PENDING if policy["review"] else ReviewStatus.NOT_REQUIRED,
-            **decision_kwargs,
-        )
-    policy["decision"] = saved
-    policy["record"] = record
-    return policy
 
 
 # ── human review ─────────────────────────────────────────────────────────

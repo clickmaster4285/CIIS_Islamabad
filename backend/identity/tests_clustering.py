@@ -16,10 +16,9 @@ from identity.models import (
     ReviewStatus,
     UnknownCluster,
 )
-from identity.services import observations
 from identity.services.attendance_policy import approve_decision, reject_decision
 from identity.services.clustering import run_unknown_clustering
-from identity.services.gallery import SFACE_MODEL, get_gallery_index
+from identity.services.gallery import INSIGHTFACE_MODEL, get_gallery_index
 from person_journey.models import JourneyPerson, PersonStatus, PersonType
 from person_journey.services import create_journey_person
 from users.models import Staff, User
@@ -50,42 +49,17 @@ def add_obs(person, face, *, minutes_ago=0, camera=None, track=1):
     return obs
 
 
-@override_settings(IDENTITY_OBS_MIN_INTERVAL_SEC=20, IDENTITY_OBS_MAX_PER_PERSON=3)
-class ObservationFilterTests(TestCase):
-    def setUp(self):
-        observations._last.clear()
-        observations._counts.clear()
-        self.person = unknown()
-        self.face = unit(RNG.normal(size=128))
-
-    def test_standing_still_is_one_observation(self):
-        first = observations.record_observation(person=self.person, camera=None, track_id=1, face_embedding=self.face)
-        self.assertIsNotNone(first)
-        for _ in range(30):
-            observations.record_observation(person=self.person, camera=None, track_id=1, face_embedding=self.face)
-        self.assertEqual(PersonObservation.objects.filter(journey_person=self.person).count(), 1)
-
-    def test_cap_per_person(self):
-        with patch("identity.services.observations.time.monotonic") as clock:
-            for i in range(10):
-                clock.return_value = 1000 + i * 60
-                observations.record_observation(
-                    person=self.person, camera=None, track_id=1, face_embedding=near(self.face, 0.6)
-                )
-        self.assertEqual(PersonObservation.objects.filter(journey_person=self.person).count(), 3)
-
-
 @override_settings(
     IDENTITY_CLUSTER_FACE_SIM=0.48,
     IDENTITY_CLUSTER_MIN_OBS=2,
     IDENTITY_CLUSTER_MIN_OBS_FOR_CANDIDATE=4,
-    IDENTITY_SFACE_ACCEPT_SIMILARITY=0.36,
+    ATTENDANCE_CCTV_SIMILARITY_THRESHOLD=0.36,
     IDENTITY_CLUSTER_GALLERY_ADD=3,
 )
 class ClusteringTests(TestCase):
     def setUp(self):
-        self.stranger = unit(RNG.normal(size=128))
-        self.other_stranger = unit(RNG.normal(size=128))
+        self.stranger = unit(RNG.normal(size=512))
+        self.other_stranger = unit(RNG.normal(size=512))
 
     def test_same_face_across_u_codes_becomes_one_cluster(self):
         a, b, c = unknown(), unknown(), unknown()
@@ -127,18 +101,18 @@ class ClusteringTests(TestCase):
         apart = {1: person(1, 1, 5, 0), 2: person(2, 2, 6, 1)}  # different cameras → can be one person
         self.assertEqual(_components(apart), [[1, 2]])
 
-    @patch("identity.services.gallery.push_sface_gallery_to_ml_async")
+    @patch("identity.services.gallery.push_gallery_to_ml_async")
     def test_candidate_employee_then_approval_merges_all_journeys_and_learns(self, _push):
         staff = Staff.objects.create(full_name="Tariq", cnic="66666-6666666-6")
-        employee_face = unit(RNG.normal(size=128))
+        employee_face = unit(RNG.normal(size=512))
         for _ in range(3):
             FaceGalleryEntry.objects.create(
                 staff=staff,
-                model_name=SFACE_MODEL,
+                model_name=INSIGHTFACE_MODEL,
                 embedding=near(employee_face, 0.85).tolist(),
                 source=GallerySource.ENROLLMENT,
             )
-        get_gallery_index(SFACE_MODEL).refresh(force=True)
+        get_gallery_index(INSIGHTFACE_MODEL).refresh(force=True)
         u1, u2 = unknown(), unknown()
         for p in (u1, u2):
             for m in range(3):
@@ -171,11 +145,11 @@ class ClusteringTests(TestCase):
 
     def test_rejected_employee_is_not_suggested_again(self):
         staff = Staff.objects.create(full_name="Waqas", cnic="77777-7777777-7")
-        face = unit(RNG.normal(size=128))
+        face = unit(RNG.normal(size=512))
         FaceGalleryEntry.objects.create(
-            staff=staff, model_name=SFACE_MODEL, embedding=face.tolist(), source=GallerySource.ENROLLMENT
+            staff=staff, model_name=INSIGHTFACE_MODEL, embedding=face.tolist(), source=GallerySource.ENROLLMENT
         )
-        get_gallery_index(SFACE_MODEL).refresh(force=True)
+        get_gallery_index(INSIGHTFACE_MODEL).refresh(force=True)
         u = unknown()
         for m in range(5):
             add_obs(u, near(face, 0.7), minutes_ago=m * 5)

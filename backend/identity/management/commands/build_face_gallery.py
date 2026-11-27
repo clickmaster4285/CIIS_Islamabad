@@ -51,17 +51,3 @@ class Command(BaseCommand):
             total += n
             self.stdout.write(f"staff {enrollment.staff_id} {enrollment.staff.full_name}: {n} gallery entries")
         self.stdout.write(self.style.SUCCESS(f"InsightFace: {total} entries."))
-
-        # SFace (journey) gallery mirrors Staff.face_embeddings, one entry per staff photo.
-        from identity.services.gallery import sync_sface_enrollment_entries
-        from users.models import Staff
-
-        sface_staff = Staff.objects.exclude(face_embeddings=[]).exclude(face_embeddings__isnull=True)
-        if opts.get("staff"):
-            sface_staff = sface_staff.filter(pk=opts["staff"])
-        sface_total = 0
-        for staff in sface_staff:
-            n = sync_sface_enrollment_entries(staff)
-            sface_total += n
-            self.stdout.write(f"staff {staff.pk} {staff.full_name}: {n} SFace entries")
-        self.stdout.write(self.style.SUCCESS(f"SFace: {sface_total} entries."))

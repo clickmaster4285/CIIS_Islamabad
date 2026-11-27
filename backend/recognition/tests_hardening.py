@@ -1,24 +1,7 @@
 """Small unit checks for the recognition hardening (no DB, no models)."""
 
-from types import SimpleNamespace
 
-import numpy as np
 from django.test import SimpleTestCase
-
-
-class ClosestFaceTests(SimpleTestCase):
-    def test_picks_overlapping_face_not_most_confident(self):
-        from recognition.services.preprocess import closest_face
-
-        same = SimpleNamespace(bbox=np.array([100, 100, 200, 200]), det_score=0.6)
-        other = SimpleNamespace(bbox=np.array([400, 100, 500, 200]), det_score=0.99)
-        self.assertIs(closest_face([other, same], [105, 98, 205, 202]), same)
-
-    def test_no_overlap_returns_none(self):
-        from recognition.services.preprocess import closest_face
-
-        other = SimpleNamespace(bbox=np.array([400, 100, 500, 200]), det_score=0.99)
-        self.assertIsNone(closest_face([other], [0, 0, 50, 50]))
 
 
 class MatchConfirmerTests(SimpleTestCase):

@@ -10,7 +10,6 @@ from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 
-from city_sync.identity import local_rows_q
 from recognition.models import FaceEnrollment, FaceSample
 from recognition.scoping import face_sample_scope_q, scoped_staff, staff_scope_q
 from recognition.serializers import FaceEnrollmentDetailSerializer
@@ -75,18 +74,6 @@ def pose_hint(coverage: dict[str, int]) -> str:
     if coverage["side_a"] < POSE_TARGETS["side_a"] or coverage["side_b"] < POSE_TARGETS["side_b"]:
         return "Next: turn your head slightly to the other side"
     return "Pose coverage complete — vary lighting or glasses if you add more"
-
-
-def build_gallery() -> dict[str, list[float]]:
-    gallery = {}
-    enrollments = FaceEnrollment.objects.filter(
-        local_rows_q("staff__"),
-        is_trained=True,
-        embedding__isnull=False,
-    ).select_related("staff")
-    for enrollment in enrollments:
-        gallery[enrollment.gallery_key] = enrollment.embedding
-    return gallery
 
 
 class CaptureImageSerializer(serializers.Serializer):

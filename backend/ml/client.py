@@ -420,6 +420,64 @@ def ml_extract_face_embedding(file_bytes: bytes, filename: str = "face.jpg") -> 
     ) from last_exc
 
 
+def ml_analyze_faces(
+    file_bytes: bytes,
+    filename: str = "face.jpg",
+    *,
+    max_faces: int = 0,
+    detect_width: int = 0,
+    det_size: int = 0,
+    liveness: str = "off",
+    enhance: bool = False,
+    variants: bool = False,
+    timeout: float | tuple[float, float] | None = None,
+) -> dict[str, Any]:
+    """Every face in an image, measured by the ML node's GPU face engine (``POST /faces/analyze``).
+
+    The backend has no face model: enrollment, webcam / selfie attendance and visitor faces all
+    come through here. Tries each known ML node in turn. Input errors (400/413/422) are raised
+    straight away; connection / server errors move on to the next node.
+    """
+    urls = known_ml_base_urls()
+    if not urls:
+        raise MLServiceError(
+            "ML service is not configured. Set ML_SERVICE_URL or add an active ML RemoteServer.",
+            503,
+        )
+    form = {
+        "max_faces": str(int(max_faces)),
+        "detect_width": str(int(detect_width)),
+        "det_size": str(int(det_size)),
+        "liveness": liveness,
+        "enhance": "true" if enhance else "false",
+        "variants": "true" if variants else "false",
+    }
+    last_exc: Exception | None = None
+    for base in urls:
+        try:
+            res = _request_at(
+                base,
+                "POST",
+                "/faces/analyze",
+                files={"image": (filename, file_bytes, "image/jpeg")},
+                data=form,
+                timeout=timeout,
+            )
+        except MLServiceError as exc:
+            last_exc = exc
+            logger.debug("Face analyze failed at %s: %s", redact_url(base), exc)
+            continue
+        if res.status_code == 200:
+            return res.json()
+        if res.status_code in _INPUT_ERROR_CODES:
+            raise MLServiceError(f"Face analysis rejected: {res.text[:300]}", res.status_code)
+        last_exc = MLServiceError(f"Face analysis failed: {res.text[:300]}", res.status_code)
+    raise MLServiceError(
+        f"Face analysis failed on all ML nodes. Last error: {last_exc}",
+        getattr(last_exc, "status_code", None) or 503,
+    ) from last_exc
+
+
 def ml_detect_image(
     file_bytes: bytes,
     filename: str = "image.jpg",

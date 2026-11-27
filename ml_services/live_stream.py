@@ -2118,7 +2118,15 @@ class LiveStreamManager:
 
         Default: always scale to ML_RTSP_SCALE_* (1280x720) — including ANPR —
         so 24+ camera MJPEG does not flood CPU/RAM. NVR recording stays 4K.
+
+        Exception: ``attendance`` cameras keep the native main stream (ML_ATTENDANCE_NATIVE, default
+        on). CCTV attendance is recognised here now (the backend has no face model), and desk /
+        ceiling faces need full resolution; YOLO still runs on the scaled copy (_prepare_frame).
         """
+        if "attendance" in self._purposes_for(camera_key) and os.getenv(
+            "ML_ATTENDANCE_NATIVE", "true"
+        ).strip().lower() in ("1", "true", "yes"):
+            return True
         if _force_rtsp_scale():
             return False
         if not _allow_native_rtsp():

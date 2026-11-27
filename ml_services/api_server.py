@@ -437,6 +437,7 @@ def analyze_faces_endpoint(
     det_size: int = Form(default=0),
     liveness: str = Form(default="off"),
     enhance: bool = Form(default=False),
+    variants: bool = Form(default=False),
 ):
     """Every face in the image: box, landmarks, ArcFace embedding, head pose, quality, liveness.
 
@@ -460,6 +461,7 @@ def analyze_faces_endpoint(
         det_size=max(0, min(int(det_size), 1920)),
         liveness=liveness,
         enhance=bool(enhance),
+        variants=bool(variants),
     )
 
 

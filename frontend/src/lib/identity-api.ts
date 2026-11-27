@@ -70,9 +70,10 @@ export type GalleryEntry = {
   created_at: string
 }
 
+// One face model for attendance, live labels and journeys (InsightFace on the ML server's GPU).
 export const MODEL_LABEL: Record<string, string> = {
-  insightface_buffalo_l: "Attendance (InsightFace)",
-  sface_2021dec: "Journey (SFace)",
+  insightface_buffalo_l: "Face gallery (InsightFace)",
+  sface_2021dec: "Old SFace (not used)",
 }
 
 export type PolicyGate = {

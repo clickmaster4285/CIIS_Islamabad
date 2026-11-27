@@ -1,11 +1,8 @@
 import os
 import logging
-import threading
-import time
 from django.db import transaction
 from django.utils import timezone
 from django.http import FileResponse, Http404
-from django.conf import settings
 from django.core.files.base import ContentFile
 from rest_framework import viewsets, status, filters
 from rest_framework.views import APIView
@@ -613,40 +610,8 @@ class StaffViewSet(viewsets.ModelViewSet):
 # -----------------------------
 # Attendance Views
 # -----------------------------
-_gallery_lock = threading.Lock()
-_gallery_cache: dict = {"key": None, "at": 0.0, "gallery": None}
 
 
-def _gallery_fingerprint():
-    """Cheap DB fingerprint of the trained-face gallery (row count + newest change)."""
-    from django.db.models import Count, Max
-
-    from city_sync.identity import local_rows_q
-    from recognition.models import FaceEnrollment
-
-    agg = FaceEnrollment.objects.filter(
-        local_rows_q("staff__"), is_trained=True, embedding__isnull=False
-    ).aggregate(n=Count("id"), last=Max("updated_at"))
-    return agg["n"], agg["last"]
-
-
-def _cached_gallery(build):
-    """Reuse the decoded gallery between webcam frames until enrollments change (or TTL)."""
-    ttl = float(getattr(settings, "ATTENDANCE_GALLERY_CACHE_SECONDS", 60))
-    try:
-        key = _gallery_fingerprint()
-    except Exception:
-        logger.debug("Gallery fingerprint failed; rebuilding", exc_info=True)
-        return build()
-    now = time.monotonic()
-    with _gallery_lock:
-        cached = _gallery_cache
-        if cached["gallery"] is not None and cached["key"] == key and now - cached["at"] < ttl:
-            return cached["gallery"]
-    gallery = build()
-    with _gallery_lock:
-        _gallery_cache.update(key=key, at=now, gallery=gallery)
-    return gallery
 
 
 class AttendanceViewSet(viewsets.ModelViewSet):
@@ -802,8 +767,7 @@ class AttendanceViewSet(viewsets.ModelViewSet):
         parser_classes=[MultiPartParser, FormParser, JSONParser],
     )
     def recognize(self, request):
-        """Identify face via InsightFace and optionally mark attendance."""
-        from recognition.views import build_gallery
+        """Identify a face (ML node GPU engine) and optionally mark attendance."""
         from recognition.services.face_engine import get_face_engine
         from users.attendance_service import (
             mark_attendance_for_staff,
@@ -826,14 +790,10 @@ class AttendanceViewSet(viewsets.ModelViewSet):
 
         try:
             engine = get_face_engine()
-        except Exception as exc:
+        except Exception:
             return Response(
                 {
-                    "error": (
-                        "InsightFace engine unavailable. Install backend deps "
-                        "(insightface, onnxruntime) and retry. "
-                        f"Detail: {exc}"
-                    )
+                    "error": "Face recognition engine (ML server) is unavailable. Check that the ML service is running."
                 },
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
@@ -852,8 +812,8 @@ class AttendanceViewSet(viewsets.ModelViewSet):
         except (ValueError, Exception):
             return Response({"error": "Invalid image data"}, status=status.HTTP_400_BAD_REQUEST)
 
-        gallery = _cached_gallery(build_gallery)
-        result = engine.identify_from_image(frame, gallery)
+        # Matched against the one staff gallery (recognition.services.gallery_index).
+        result = engine.identify_from_image(frame)
 
         if not result.get("matched"):
             return Response(

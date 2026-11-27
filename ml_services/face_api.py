@@ -20,6 +20,7 @@ from face_engine import (
     face_quality,
     face_yaw_pitch,
     get_face_engine,
+    lighting_variants,
     mean_brightness,
     yaw_bucket,
 )
@@ -59,6 +60,18 @@ def _relight(image: np.ndarray, face):
     return (corrected, match) if match is not None else (image, face)
 
 
+def _variant_embeddings(image: np.ndarray, face) -> list[list[float]]:
+    """Embeddings of the same face on gamma / CLAHE copies of the photo (enrollment training)."""
+    engine = get_face_engine()
+    out: list[list[float]] = []
+    for variant in lighting_variants(image):
+        match = closest_face(engine.detect_crop(variant), face.bbox)
+        emb = face_embedding(match) if match is not None else None
+        if emb is not None:
+            out.append([float(v) for v in emb])
+    return out
+
+
 def analyze_image(
     image: np.ndarray,
     *,
@@ -67,11 +80,15 @@ def analyze_image(
     det_size: int = 0,
     liveness: str = "off",
     enhance: bool = False,
+    variants: bool = False,
 ) -> dict[str, Any]:
-    """Faces sorted largest first. ``enhance``: CLAHE retry on dim frames + relight the largest face."""
+    """Faces sorted largest first. ``enhance``: CLAHE retry on dim frames + relight the largest face.
+    ``variants``: also return ``variant_embeddings`` of the largest face under lighting variants."""
     engine = get_face_engine()
     work = image
     faces = engine.detect(work, det_size=det_size or None, detect_width=detect_width or None)
+    if not faces and not detect_width:
+        faces = engine.detect_crop(work)
     enhanced = ""
     if not faces and enhance and mean_brightness(work) < DARK_FRAME_MEAN:
         work = apply_clahe_bgr(image)
@@ -93,6 +110,9 @@ def analyze_image(
         from antispoof import get_antispoof
 
         liveness_available = get_antispoof().available()
+    variant_embeddings: list[list[float]] = []
+    if variants and faces:
+        variant_embeddings = _variant_embeddings(work, faces[0])
     height, width = image.shape[:2]
     return {
         "model": MODEL_TAG,
@@ -102,4 +122,5 @@ def analyze_image(
         "enhanced": enhanced,
         "liveness_available": liveness_available,
         "faces": results,
+        "variant_embeddings": variant_embeddings,
     }

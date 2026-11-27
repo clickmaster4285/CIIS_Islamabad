@@ -1,6 +1,21 @@
+"""CCTV attendance from the ML node's live face tracks.
+
+The backend runs no face model and opens no camera stream for attendance. The camera's ML node
+already decodes it once (native resolution for ``attendance`` cameras), detects people, tracks them
+(ByteTrack) and recognises each face with the single GPU face engine against the staff gallery the
+backend pushed (``ml.face_sync.push_face_embeddings_to_ml``). This worker polls those live
+detections and applies the attendance policy:
+
+  * a track must name the same staff member in CONFIRM_CCTV polls (clear majority of its votes),
+  * one punch per staff member per camera per cooldown,
+  * liveness of the proof frame is checked on the ML node before punching,
+  * unknown / borderline tracks go to the review queue with their crop and embedding.
+
+Status / events keep the same shape the Attendance Monitor (CctvOverview) reads.
+"""
+
 from __future__ import annotations
 
-from ml.client import ml_auth_headers
 import logging
 import re
 import threading
@@ -15,155 +30,53 @@ from django.conf import settings
 from django.db import close_old_connections
 
 from config.db import release_db
-
-from recognition.services.face_engine import get_face_engine
-from recognition.services.rtsp_utils import open_rtsp_capture
 from recognition.services.snapshot_saver import save_detection_snapshot, snapshot_to_dict
 
 logger = logging.getLogger(__name__)
 
-MIN_FACE_PX = 40
-MIN_DET_SCORE = 0.55
-UPSCALE_BELOW_PX = 110
-UPSCALE_FACTOR = 2.5
-
-# Faces are tracked from MIN_FACE_PX but only matched once they pass these gates.
-BEST_EMBEDDINGS_PER_TRACK = 5
 VOTE_WINDOW = 6
 MIN_VOTE_AGREEMENT = 0.6
-# Below this cosine vs. the track's own history, the box now holds a different person.
-IDENTITY_SWITCH_SIMILARITY = 0.25
-DARK_FRAME_MEAN = 80.0
-SNAPSHOT_RETRY_SECONDS = 300.0
-
+# A track not seen for this long is finished (its ByteTrack id may be reused).
+TRACK_STALE_SECONDS = 30.0
+CAMERA_REFRESH_SECONDS = 300.0
+PREVIEW_EVERY_N_POLLS = 4
+GALLERY_REFRESH_SECONDS = 60.0
+# Below this ML match score an unknown track is "unknown"; between it and the threshold it is
+# held for review (HR can say who it was, which also teaches the gallery).
+SOFT_MISS_SCORE = 0.28
 
 _URL_CREDS_RE = re.compile(r"(?i)(rtsp|https?)://[^/@\s]*@")
 _RTSP_PARAM_RE = re.compile(r"(?i)(rtsp_url=)[^&\s'\"]+")
-CAMERA_REFRESH_SECONDS = 300.0
+_SECRET_PARAM_RE = re.compile(r"(?i)([?&](?:key|token)=)[^&\s'\"]+")
 
 
 def redact(text) -> str:
-    """Strip camera credentials (user:pass@ and ?rtsp_url=...) from errors shown in the UI or logs."""
+    """Strip camera credentials (user:pass@, ?rtsp_url=, ?key=) from errors shown in the UI or logs."""
     out = _URL_CREDS_RE.sub(lambda m: f"{m.group(1)}://***@", str(text or ""))
-    return _RTSP_PARAM_RE.sub(r"\1***", out)
-
-
-def _min_recog_face_px() -> int:
-    return max(MIN_FACE_PX, int(getattr(settings, "ATTENDANCE_CCTV_MIN_RECOG_FACE_PX", 80)))
-
-
-def _max_yaw() -> float:
-    return float(getattr(settings, "ATTENDANCE_CCTV_MAX_YAW", 60.0))
-
-
-def _max_pitch() -> float:
-    return float(getattr(settings, "ATTENDANCE_CCTV_MAX_PITCH", 55.0))
-
-
-def _detect_width() -> int:
-    return max(320, int(getattr(settings, "ATTENDANCE_CCTV_DETECT_WIDTH", 1280)))
-
-
-def _min_blur() -> float:
-    return float(getattr(settings, "ATTENDANCE_CCTV_MIN_BLUR", 20.0))
+    out = _RTSP_PARAM_RE.sub(r"\1***", out)
+    return _SECRET_PARAM_RE.sub(r"\1***", out)
 
 
 def _scan_interval() -> float:
-    return max(0.1, float(getattr(settings, "ATTENDANCE_CCTV_SCAN_INTERVAL", 0.5)))
-
-
-def _det_size_for(image_side: int) -> int | None:
-    """Detector input for CCTV: up to ATTENDANCE_CCTV_DET_SIZE, never above the image, multiple of 32."""
-    configured = int(getattr(settings, "ATTENDANCE_CCTV_DET_SIZE", 1280))
-    side = min(configured, int(image_side))
-    side -= side % 32
-    return side if side > 640 else None
-
-
-def _unit(vector) -> np.ndarray | None:
-    arr = np.asarray(vector, dtype=np.float32).reshape(-1)
-    norm = float(np.linalg.norm(arr))
-    return arr / norm if norm > 0 else None
-
-
-def _face_yaw_pitch(face) -> tuple[float, float]:
-    from recognition.services.pose import face_yaw_pitch
-
-    yaw, pitch = face_yaw_pitch(face)
-    return abs(yaw), abs(pitch)
+    return max(0.2, float(getattr(settings, "ATTENDANCE_CCTV_SCAN_INTERVAL", 0.5)))
 
 
 def _match_cooldown() -> int:
     return max(30, int(getattr(settings, "ATTENDANCE_CAMERA_MARK_COOLDOWN_SECONDS", 120)))
 
 
-def _cctv_infer_max_width() -> int:
-    return max(0, int(getattr(settings, "ATTENDANCE_VIDEO_WIDTH", 3840)))
+def _cctv_threshold() -> float:
+    return float(getattr(settings, "ATTENDANCE_CCTV_SIMILARITY_THRESHOLD", 0.38))
 
 
-def _cctv_frame_source() -> str:
-    """snapshot (camera JPEG at full resolution), shared (ML Camera Session) or rtsp (own OpenCV decode)."""
-    raw = str(getattr(settings, "ATTENDANCE_CCTV_FRAME_SOURCE", "snapshot")).strip().lower()
-    if raw in ("snapshot", "isapi"):
-        return "snapshot"
-    return "shared" if _cctv_use_shared_session() else "rtsp"
-
-
-def _snapshot_http(rtsp_url: str):
-    """HTTP session + Hikvision ISAPI picture URL for the RTSP channel, or (None, reason)."""
-    import re
-    from urllib.parse import unquote, urlsplit
-
-    import requests
-    from requests.auth import HTTPDigestAuth
-
-    parts = urlsplit(rtsp_url or "")
-    channel = re.search(r"/Channels/(\d+)", parts.path, re.IGNORECASE)
-    if not parts.hostname or not channel:
-        return None, "RTSP URL has no Hikvision channel"
-    width = max(640, int(getattr(settings, "ATTENDANCE_CCTV_SNAPSHOT_WIDTH", 3840)))
-    # The device returns its largest picture up to this size (4K cameras: 4K, NVR channels: 1080p).
-    url = (
-        f"http://{parts.hostname}/ISAPI/Streaming/channels/{channel.group(1)}/picture"
-        f"?videoResolutionWidth={width}&videoResolutionHeight={width * 9 // 16}"
-    )
-    session = requests.Session()
-    session.auth = HTTPDigestAuth(unquote(parts.username or ""), unquote(parts.password or ""))
-    return (session, url), ""
-
-
-def _fetch_snapshot_frame(http) -> tuple[np.ndarray | None, str]:
-    """One full-resolution JPEG from the camera: no stream to decode between scans."""
-    import requests
-
-    session, url = http
-    try:
-        resp = session.get(url, timeout=(2.0, 6.0))
-    except requests.RequestException as exc:
-        return None, f"Snapshot failed: {redact(exc)}"
-    if resp.status_code != 200 or not resp.content:
-        return None, f"Snapshot HTTP {resp.status_code}"
-    frame = _decode_jpeg_bgr(resp.content)
-    return (frame, "") if frame is not None else (None, "Snapshot JPEG decode failed")
-
-
-def _cctv_use_shared_session() -> bool:
-    """Prefer ML Camera Session frames (one decode) over a second OpenCV RTSP."""
-    return str(getattr(settings, "ATTENDANCE_CCTV_FRAME_SOURCE", "shared")).strip().lower() in (
-        "shared",
-        "ml",
-        "session",
-        "1",
-        "true",
-        "yes",
-    )
+def _proof_width() -> int:
+    return max(640, min(4096, int(getattr(settings, "ATTENDANCE_VIDEO_WIDTH", 3840) or 3840)))
 
 
 def _decode_jpeg_bgr(jpeg: bytes):
     if not jpeg:
         return None
-    arr = np.frombuffer(jpeg, dtype=np.uint8)
-    return cv2.imdecode(arr, cv2.IMREAD_COLOR)
+    return cv2.imdecode(np.frombuffer(jpeg, dtype=np.uint8), cv2.IMREAD_COLOR)
 
 
 def _load_camera(camera_id: int):
@@ -176,75 +89,99 @@ def _load_camera(camera_id: int):
         release_db()
 
 
-def _fetch_shared_session_frame(camera, stream_key: str, rtsp_url: str):
-    """Pull one BGR frame from the shared ML Camera Session (no extra FFmpeg).
-
-    ``camera`` is resolved once per worker (and refreshed every few minutes), not per frame.
-    """
+def _fetch_camera_jpeg(camera, *, evidence: bool) -> tuple[np.ndarray | None, str]:
+    """One frame from the camera's ML node: the frame the detections came from (evidence) or the
+    full main-stream attendance frame. Never opens a second stream."""
     import requests
     from urllib.parse import urlencode
 
-    from ml.client import (
-        MLServiceError,
-        ml_live_jpeg_raw_url_for_camera,
-        ml_service_enabled,
-        require_camera_ml_url,
-    )
-
-    if not ml_service_enabled():
-        return None, "ML service disabled"
+    from ml.client import MLServiceError, ml_auth_headers, ml_live_jpeg_evidence_url_for_camera, require_camera_ml_url
 
     if camera is None:
         return None, "Camera not found"
-    camera_id = camera.pk
-
     urls: list[str] = []
     try:
+        if evidence:
+            urls.append(ml_live_jpeg_evidence_url_for_camera(camera))
         base = require_camera_ml_url(camera)
-        key = (stream_key or camera.stream_key or f"cam-{camera_id}").strip()
-        width = _cctv_infer_max_width() or 1280
-        params = {"width": str(max(640, min(4096, int(width))))}
-        if rtsp_url:
-            params["rtsp_url"] = rtsp_url
-        urls.append(f"{base}/live/cam/{key}/jpeg/attendance?{urlencode(params)}")
-        urls.append(ml_live_jpeg_raw_url_for_camera(camera))
+        key = (camera.stream_key or f"cam-{camera.pk}").strip()
+        urls.append(f"{base}/live/cam/{key}/jpeg/attendance?{urlencode({'width': str(_proof_width())})}")
     except (MLServiceError, Exception) as exc:
         return None, redact(exc)
-
     last_err = "No ML JPEG URL"
     for url in urls:
         if not url:
             continue
         try:
-            resp = requests.get(url, timeout=(2.0, 4.0), headers=ml_auth_headers())
-            if resp.status_code != 200 or not resp.content:
-                last_err = f"HTTP {resp.status_code}"
-                continue
-            frame = _decode_jpeg_bgr(resp.content)
-            if frame is None:
-                last_err = "JPEG decode failed"
-                continue
-            return frame, ""
+            resp = requests.get(url, timeout=(2.0, 5.0), headers=ml_auth_headers())
         except requests.RequestException as exc:
             last_err = redact(exc)
             continue
+        if resp.status_code != 200 or not resp.content:
+            last_err = f"HTTP {resp.status_code}"
+            continue
+        frame = _decode_jpeg_bgr(resp.content)
+        if frame is not None:
+            return frame, ""
+        last_err = "JPEG decode failed"
     return None, last_err
+
 
 def _emit_attendance_realtime(*, throttle_sec: float = 1.5) -> None:
     """Push monitor/dashboard refresh when in-memory CCTV runtime changes."""
     try:
         from realtime.sio_app import emit_invalidate
 
-        emit_invalidate(
-            ["attendance", "recognition", "hr"],
-            throttle_sec=throttle_sec,
-        )
+        emit_invalidate(["attendance", "recognition", "hr"], throttle_sec=throttle_sec)
     except Exception:
         logger.debug("[cctv] realtime emit skipped", exc_info=True)
 
 
-def _cctv_threshold() -> float:
-    return float(getattr(settings, "ATTENDANCE_CCTV_SIMILARITY_THRESHOLD", 0.38))
+def _is_face_detection(det: dict) -> bool:
+    name = str(det.get("class_name") or "").strip().lower()
+    try:
+        class_id = int(det.get("class_id", -1))
+    except (TypeError, ValueError):
+        class_id = -1
+    return class_id in (0, 80) or name in ("person", "face")
+
+
+def _scaled_bbox(bbox, frame_wh: tuple[int, int], target_shape) -> list[float] | None:
+    """Detection box (in the ML node's inference frame) → pixels of ``target_shape``."""
+    if not bbox or len(bbox) < 4:
+        return None
+    src_w, src_h = frame_wh
+    tgt_h, tgt_w = target_shape[:2]
+    sx = tgt_w / float(src_w) if src_w else 1.0
+    sy = tgt_h / float(src_h) if src_h else 1.0
+    x1, y1, x2, y2 = [float(v) for v in bbox[:4]]
+    return [x1 * sx, y1 * sy, x2 * sx, y2 * sy]
+
+
+@dataclass
+class TrackVotes:
+    """Votes of one ML ByteTrack id on one camera."""
+
+    track_id: int
+    votes: deque = field(default_factory=lambda: deque(maxlen=VOTE_WINDOW))
+    last_seen: float = 0.0
+    hits: int = 0
+    attendance_written: bool = False
+    review_queued: bool = False
+    best: tuple | None = None  # (score, bbox, embedding)
+
+    def tally(self) -> tuple[int | None, int, bool, float]:
+        """(leading staff id, its votes, clear majority of identified votes, its best score)."""
+        identified = [(sid, score) for sid, score in self.votes if sid]
+        if not identified:
+            return None, 0, False, 0.0
+        counts: dict[int, int] = {}
+        for sid, _score in identified:
+            counts[sid] = counts.get(sid, 0) + 1
+        leader = max(counts, key=counts.get)
+        agree = counts[leader]
+        best_score = max(score for sid, score in identified if sid == leader)
+        return leader, agree, agree / len(identified) >= MIN_VOTE_AGREEMENT, best_score
 
 
 @dataclass
@@ -262,6 +199,7 @@ class CameraRuntimeState:
     thread: threading.Thread | None = None
     stop_event: threading.Event = field(default_factory=threading.Event)
     match_cooldown: dict = field(default_factory=dict)
+    tracks: dict = field(default_factory=dict)
 
 
 class CCTVWorkerManager:
@@ -269,6 +207,9 @@ class CCTVWorkerManager:
         self._lock = threading.Lock()
         self._cameras: dict[int, CameraRuntimeState] = {}
         self._scan_interval = _scan_interval()
+        self._label_cache: dict[str, tuple[float, int | None]] = {}
+
+    # ---- status (shape read by the Attendance Monitor) ----------------------------------------
 
     def list_status(self) -> list[dict]:
         with self._lock:
@@ -288,42 +229,36 @@ class CCTVWorkerManager:
         with self._lock:
             if camera_id is not None:
                 state = self._cameras.get(camera_id)
-                if not state:
-                    return []
-                return list(state.last_events)[:limit]
-
+                return list(state.last_events)[:limit] if state else []
             events = []
             for state in self._cameras.values():
                 events.extend(state.last_events)
             events.sort(key=lambda e: e.get("time", ""), reverse=True)
             return events[:limit]
 
+    # ---- start / stop ---------------------------------------------------------------------------
+
     def start_camera(
         self,
         camera_id: int,
         name: str,
-        rtsp_url: str,
+        rtsp_url: str = "",
         start_delay: float = 0.0,
         stream_key: str = "",
     ) -> dict:
+        """``rtsp_url`` is accepted for compatibility and ignored: the ML node owns the stream."""
+        del rtsp_url
         with self._lock:
             existing = self._cameras.get(camera_id)
             if existing and existing.running:
                 return self._status_dict(existing)
             if existing and existing.thread is not None and existing.thread.is_alive():
-                # A stop was requested but the old thread is still finishing: never run two readers.
                 existing.last_error = "Previous worker is still stopping - try again in a few seconds"
                 return self._status_dict(existing)
-
-            stop_event = threading.Event()
-            state = CameraRuntimeState(
-                camera_id=camera_id,
-                name=name,
-                stop_event=stop_event,
-            )
+            state = CameraRuntimeState(camera_id=camera_id, name=name, stop_event=threading.Event())
             thread = threading.Thread(
                 target=self._run_camera,
-                args=(state, rtsp_url, start_delay, stream_key or f"cam-{camera_id}"),
+                args=(state, start_delay),
                 name=f"cctv-attendance-{camera_id}",
                 daemon=True,
             )
@@ -341,10 +276,8 @@ class CCTVWorkerManager:
             state.stop_event.set()
             state.running = False
             thread = state.thread
-
         if thread and thread.is_alive():
             thread.join(timeout=5)
-
         with self._lock:
             state.connected = False
             return self._status_dict(state)
@@ -354,8 +287,8 @@ class CCTVWorkerManager:
             self.start_camera(
                 c["id"],
                 c["name"],
-                c["rtsp_url"],
-                start_delay=i * 2.5,
+                c.get("rtsp_url", ""),
+                start_delay=i * 0.5,
                 stream_key=str(c.get("stream_key") or f"cam-{c['id']}"),
             )
             for i, c in enumerate(cameras)
@@ -364,12 +297,7 @@ class CCTVWorkerManager:
     def stop_all(self) -> list[dict]:
         with self._lock:
             ids = list(self._cameras.keys())
-        results = []
-        for cid in ids:
-            status = self.stop_camera(cid)
-            if status:
-                results.append(status)
-        return results
+        return [status for cid in ids if (status := self.stop_camera(cid))]
 
     def _status_dict(self, state: CameraRuntimeState) -> dict:
         return {
@@ -385,246 +313,97 @@ class CCTVWorkerManager:
             "has_snapshot": state.last_jpeg is not None,
         }
 
-    def _face_bbox_size(self, face) -> tuple[int, int]:
-        bbox = getattr(face, "bbox", None)
-        if bbox is None:
-            return 0, 0
-        x1, y1, x2, y2 = [int(v) for v in bbox]
-        return max(x2 - x1, 0), max(y2 - y1, 0)
+    # ---- policy ---------------------------------------------------------------------------------
 
-    def _refine_embedding(self, engine, frame, face):
-        bbox = getattr(face, "bbox", None)
-        if bbox is None:
-            return face.embedding, self._face_bbox_size(face)
-
-        x1, y1, x2, y2 = [int(v) for v in bbox]
-        face_w, face_h = max(x2 - x1, 0), max(y2 - y1, 0)
-        if face_w >= UPSCALE_BELOW_PX and face_h >= UPSCALE_BELOW_PX:
-            return face.embedding, (face_w, face_h)
-
-        h, w = frame.shape[:2]
-        pad = int(max(face_w, face_h) * 0.45)
-        cx1 = max(0, x1 - pad)
-        cy1 = max(0, y1 - pad)
-        cx2 = min(w, x2 + pad)
-        cy2 = min(h, y2 + pad)
-        crop = frame[cy1:cy2, cx1:cx2]
-        if crop.size == 0:
-            return face.embedding, (face_w, face_h)
-
-        up = cv2.resize(
-            crop,
-            None,
-            fx=UPSCALE_FACTOR,
-            fy=UPSCALE_FACTOR,
-            interpolation=cv2.INTER_CUBIC,
-        )
-        refined = engine.detect_faces(up)
-        if not refined:
-            return face.embedding, (face_w, face_h)
-
-        best = max(refined, key=lambda f: float(getattr(f, "det_score", 0.0)))
-        if float(getattr(best, "det_score", 0.0)) < MIN_DET_SCORE:
-            return face.embedding, (face_w, face_h)
-        return best.embedding, (face_w, face_h)
-
-    def _recognition_quality(self, frame, face, face_w: int, face_h: int) -> float | None:
-        """Quality score for a crop, or None when it is too small, turned, blurry or badly exposed to match."""
-        from recognition.services.quality_checker import FaceQualityChecker
-
-        if min(face_w, face_h) < _min_recog_face_px():
+    def _resolve_staff_id(self, label: str) -> int | None:
+        """ML face label → local Staff id (cached 60 s; ambiguous / unknown labels → None)."""
+        value = (label or "").strip()
+        lowered = value.lower()
+        if not value or lowered in ("unknown", "person", "face") or lowered.startswith("unknown:"):
             return None
-        yaw, pitch = _face_yaw_pitch(face)
-        if yaw > _max_yaw() or pitch > _max_pitch():
-            return None
-        height, width = frame.shape[:2]
-        x1, y1, x2, y2 = [int(v) for v in face.bbox]
-        crop = frame[max(0, y1):min(height, y2), max(0, x1):min(width, x2)]
-        if crop.size == 0:
-            return None
-        blur = FaceQualityChecker.laplacian_blur_score(crop)
-        if blur < _min_blur():
-            return None
-        exposure = float(cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY).mean())
-        if exposure < 25.0 or exposure > 235.0:
-            return None
-        det_score = float(getattr(face, "det_score", 0.0))
-        return (
-            det_score
-            * min(1.0, min(face_w, face_h) / 160.0)
-            * float(np.cos(np.radians(yaw)))
-            * min(1.0, blur / 150.0)
-        )
+        now = time.time()
+        cached = self._label_cache.get(value)
+        if cached and now - cached[0] < 60.0:
+            return cached[1]
+        from ml.face_sync import resolve_staff_for_face_label
 
-    @staticmethod
-    def _keep_best(track, quality: float, unit_embedding: np.ndarray) -> None:
-        track.best_embeddings.append((quality, unit_embedding))
-        track.best_embeddings.sort(key=lambda item: item[0], reverse=True)
-        del track.best_embeddings[BEST_EMBEDDINGS_PER_TRACK:]
+        close_old_connections()
+        try:
+            staff = resolve_staff_for_face_label(value)
+        finally:
+            release_db()
+        staff_id = staff.pk if staff is not None else None
+        self._label_cache[value] = (now, staff_id)
+        return staff_id
 
-    @staticmethod
-    def _tally_votes(track, pooled_key: str | None) -> tuple[int, bool]:
-        """(votes agreeing with the pooled identity, whether they are a clear majority of identified votes)."""
-        if not pooled_key:
-            return 0, False
-        identified = [key for key, _ in track.votes if key]
-        agree = sum(1 for key in identified if key == pooled_key)
-        majority = bool(identified) and agree / len(identified) >= MIN_VOTE_AGREEMENT
-        return agree, majority
+    def _event(self, state: CameraRuntimeState, track: TrackVotes, **extra) -> dict:
+        return {
+            "time": datetime.now().strftime("%H:%M:%S"),
+            "camera_id": state.camera_id,
+            "camera_name": state.name,
+            "track_id": track.track_id,
+            "hits": track.hits,
+            **extra,
+        }
 
-    def _process_tracked_faces(self, state, engine, tracker, frame_infer, faces, now, cooldown, camera_zone):
-        """Match every frame of a track; punch only when repeated good-quality matches agree."""
-        from recognition.models import FaceSample
-        from recognition.services.face_samples import crop_face, save_sample
+    def process_detections(
+        self,
+        state: CameraRuntimeState,
+        payload: dict,
+        now: float,
+        *,
+        camera=None,
+        camera_zone: str = "mixed",
+        cooldown: int | None = None,
+    ) -> None:
+        """One poll of the camera's live detections: vote per track, punch confirmed staff."""
         from recognition.services.match_confirm import CONFIRM_CCTV
-        from recognition.services.reviews import enqueue_match_review, record_spoof, record_unknown
-        from users.attendance_service import AttendanceDecisionEngine
-        from users.models import Attendance, Staff
 
-        usable = []
-        dets = []
-        for face in faces:
-            det_score = float(getattr(face, "det_score", 0.0))
-            face_w, face_h = self._face_bbox_size(face)
-            if det_score < 0.30 or face_w < MIN_FACE_PX or face_h < MIN_FACE_PX:
+        cooldown = _match_cooldown() if cooldown is None else cooldown
+        threshold = _cctv_threshold()
+        frame_wh = (int(payload.get("frame_width") or 0), int(payload.get("frame_height") or 0))
+        seen: set[int] = set()
+        for det in payload.get("detections") or []:
+            if not _is_face_detection(det) or det.get("track_id") is None:
                 continue
-            bbox = [float(v) for v in face.bbox]
-            usable.append(face)
-            dets.append([bbox[0], bbox[1], bbox[2], bbox[3], det_score])
-
-        tracks = tracker.update(np.array(dets, dtype=np.float32) if dets else np.zeros((0, 5), dtype=np.float32))
-        for track in tracks:
-            if track.det_index is None or track.det_index >= len(usable):
+            try:
+                track_id = int(det["track_id"])
+            except (TypeError, ValueError):
                 continue
-            face = usable[track.det_index]
-            bbox = getattr(face, "bbox", None)
-            face_w, face_h = self._face_bbox_size(face)
+            seen.add(track_id)
+            track = state.tracks.get(track_id)
+            if track is None or now - track.last_seen > TRACK_STALE_SECONDS:
+                track = TrackVotes(track_id=track_id)
+                state.tracks[track_id] = track
+            track.last_seen = now
+            track.hits += 1
 
-            # Small, turned or blurry crops keep the track alive but never vote.
-            quality = self._recognition_quality(frame_infer, face, face_w, face_h)
-            if quality is None:
+            embedding = det.get("face_embedding") or []
+            score = float(det.get("face_match_score") or 0.0)
+            label = str(det.get("label") or "")
+            if not embedding:
+                continue  # no usable face this poll (turned away, too small, blurry): no vote
+            staff_id = self._resolve_staff_id(label) if score >= threshold else None
+            track.votes.append((staff_id, score))
+            if track.best is None or score > track.best[0]:
+                track.best = (score, det.get("bbox"), embedding)
+
+            leader, agree, majority, best_score = track.tally()
+            if leader is None:
+                self._handle_unidentified(state, track, score, label, frame_wh, camera, CONFIRM_CCTV)
                 continue
-
-            live = engine.check_liveness(frame_infer, face, source="cctv")
-            if not live.get("passed", True) and not live.get("skipped"):
-                record_spoof(
-                    source="cctv",
-                    camera_id=state.camera_id,
-                    message=live.get("message") or "Spoof",
-                )
-                track.votes.append((None, 0.0))
-                del track.votes[:-VOTE_WINDOW]
-                state.last_events.appendleft({
-                    "time": datetime.now().strftime("%H:%M:%S"),
-                    "camera_id": state.camera_id,
-                    "camera_name": state.name,
-                    "matched": False,
-                    "staff_id": None,
-                    "confidence": 0.0,
-                    "message": live.get("message") or "Spoof detected",
-                    "track_id": track.track_id,
-                    "face_size": f"{face_w}x{face_h}",
-                })
-                continue
-
-            embedding, (face_w, face_h) = self._refine_embedding(engine, frame_infer, face)
-            if embedding is None:
-                continue
-            unit = _unit(embedding)
-            if unit is None:
-                continue
-
-            # The IoU tracker can hand a box to the next person through the door.
-            anchor = track.anchor_embedding()
-            if anchor is not None and float(anchor @ unit) < IDENTITY_SWITCH_SIMILARITY:
-                logger.info(
-                    "Camera %s track %s: face changed (sim %.2f) — identity reset",
-                    state.camera_id,
-                    track.track_id,
-                    float(anchor @ unit),
-                )
-                track.reset_identity()
-
-            self._keep_best(track, quality, unit)
-            best_crop = track.extra.get("best_crop")
-            if best_crop is None or quality > best_crop[0]:
-                track.extra["best_crop"] = (quality, crop_face(frame_infer, bbox))
-            frame_match = engine.match_probe(unit, source="cctv")
-            track.votes.append((frame_match.get("gallery_key"), float(frame_match.get("confidence") or 0.0)))
-            del track.votes[:-VOTE_WINDOW]
-
-            # Identity comes from the mean of the track's best crops, not from a single frame.
-            pooled = engine.match_probe(track.anchor_embedding(), source="cctv")
-            gallery_key = pooled.get("gallery_key")
-            confidence = float(pooled.get("confidence") or 0.0)
-            agree, majority = self._tally_votes(track, gallery_key)
-
-            if not gallery_key:
-                track.staff_id = None
-                track.identity_confidence = 0.0
-                if len(track.votes) < CONFIRM_CCTV or track.review_queued:
-                    continue
-                track.review_queued = True
-                if pooled.get("ambiguous") or pooled.get("soft_miss"):
-                    enqueue_match_review(
-                        confidence=confidence,
-                        source="cctv",
-                        camera_id=state.camera_id,
-                        message="Ambiguous match" if pooled.get("ambiguous") else "Soft miss",
-                    )
-                    # HR can say who this was; that teaches the gallery and labels calibration data.
-                    save_sample(
-                        kind=FaceSample.KIND_UNMATCHED,
-                        camera_id=state.camera_id,
-                        crop=track.extra["best_crop"][1],
-                        embedding=track.anchor_embedding(),
-                        suggested_key=pooled.get("best_key"),
-                        confidence=confidence,
-                        quality=track.extra["best_crop"][0],
-                    )
-                    message = "Ambiguous face — not marked" if pooled.get("ambiguous") else "Possible match held for review"
-                else:
-                    record_unknown(
-                        confidence=confidence,
-                        source="cctv",
-                        camera_id=state.camera_id,
-                        message="Unknown face",
-                    )
-                    message = "Unknown face"
-                if confidence >= 0.28 or pooled.get("ambiguous") or pooled.get("soft_miss"):
-                    state.last_events.appendleft({
-                        "time": datetime.now().strftime("%H:%M:%S"),
-                        "camera_id": state.camera_id,
-                        "camera_name": state.name,
-                        "matched": False,
-                        "staff_id": None,
-                        "confidence": round(confidence, 4),
-                        "message": message,
-                        "track_id": track.track_id,
-                        "face_size": f"{face_w}x{face_h}",
-                        "hits": track.hits,
-                    })
-                continue
-
-            staff_id = int(str(gallery_key).replace("staff-", ""))
-            track.staff_id = staff_id
-            track.identity_confidence = confidence
-            event = {
-                "time": datetime.now().strftime("%H:%M:%S"),
-                "camera_id": state.camera_id,
-                "camera_name": state.name,
-                "matched": True,
-                "staff_id": staff_id,
-                "gallery_key": gallery_key,
-                "confidence": round(confidence, 4),
-                "message": f"Track #{track.track_id} identified",
-                "face_size": f"{face_w}x{face_h}",
-                "track_id": track.track_id,
-                "hits": track.hits,
-                "votes": agree,
-            }
+            event = self._event(
+                state,
+                track,
+                matched=True,
+                staff_id=leader,
+                gallery_key=f"staff-{leader}",
+                confidence=round(best_score, 4),
+                message=f"Track #{track_id} identified",
+                votes=agree,
+            )
             if agree < CONFIRM_CCTV or not majority:
-                event["message"] = f"Tracking #{track.track_id} ({min(agree, CONFIRM_CCTV)}/{CONFIRM_CCTV})"
+                event["message"] = f"Tracking #{track_id} ({min(agree, CONFIRM_CCTV)}/{CONFIRM_CCTV})"
                 event["attendance"] = {
                     "action": "pending",
                     "message": (
@@ -637,56 +416,113 @@ class CCTVWorkerManager:
                 state.last_events.appendleft(event)
                 continue
             if track.attendance_written:
+                continue
+            gallery_key = f"staff-{leader}"
+            if now - state.match_cooldown.get(gallery_key, 0.0) < cooldown:
+                event["message"] = f"Track #{track_id} (cooldown)"
+                event["attendance"] = {"action": "ignored", "message": "Duplicate recognition within cooldown", "status": ""}
+                track.attendance_written = True
                 state.last_events.appendleft(event)
                 continue
+            self._punch(state, track, leader, best_score, event, frame_wh, camera, camera_zone, now)
 
-            last_match = state.match_cooldown.get(gallery_key, 0.0)
-            if now - last_match < cooldown:
-                event["message"] = f"Track #{track.track_id} (cooldown)"
-                event["attendance"] = {
-                    "action": "ignored",
-                    "message": "Duplicate recognition within cooldown",
-                    "status": "",
-                }
+        for tid in [t for t, tr in state.tracks.items() if t not in seen and now - tr.last_seen > TRACK_STALE_SECONDS]:
+            state.tracks.pop(tid, None)
+
+    def _handle_unidentified(self, state, track: TrackVotes, score: float, label: str, frame_wh, camera, needed: int) -> None:
+        from recognition.models import FaceSample
+        from recognition.services.reviews import enqueue_match_review, record_unknown
+
+        if len(track.votes) < needed or track.review_queued:
+            return
+        track.review_queued = True
+        best_score = track.best[0] if track.best else score
+        if best_score >= SOFT_MISS_SCORE:
+            enqueue_match_review(confidence=best_score, source="cctv", camera_id=state.camera_id, message="Soft miss")
+            self._save_sample(state, track, camera, frame_wh, kind=FaceSample.KIND_UNMATCHED, suggested_key=None, confidence=best_score)
+            message = "Possible match held for review"
+        else:
+            record_unknown(confidence=best_score, source="cctv", camera_id=state.camera_id, message="Unknown face")
+            message = "Unknown face"
+        state.last_events.appendleft(
+            self._event(state, track, matched=False, staff_id=None, confidence=round(best_score, 4), message=message)
+        )
+
+    def _save_sample(self, state, track: TrackVotes, camera, frame_wh, *, kind: str, suggested_key, confidence: float, frame=None) -> None:
+        from recognition.services.face_samples import crop_face, save_sample
+
+        if track.best is None:
+            return
+        if frame is None:
+            frame, _err = _fetch_camera_jpeg(camera, evidence=True)
+        crop = None
+        if frame is not None:
+            crop = crop_face(frame, _scaled_bbox(track.best[1], frame_wh, frame.shape))
+        save_sample(
+            kind=kind,
+            camera_id=state.camera_id,
+            crop=crop,
+            embedding=np.asarray(track.best[2], dtype=np.float32),
+            suggested_key=suggested_key,
+            confidence=confidence,
+            quality=float(track.best[0]),
+        )
+
+    def _punch(self, state, track: TrackVotes, staff_id: int, confidence: float, event: dict, frame_wh, camera, camera_zone: str, now: float) -> None:
+        from recognition.models import FaceSample
+        from recognition.services.face_engine import RemoteFace, get_face_engine
+        from recognition.services.reviews import record_spoof
+        from users.attendance_service import AttendanceDecisionEngine
+        from users.models import Attendance, Staff
+
+        frame, _err = _fetch_camera_jpeg(camera, evidence=True)
+        bbox = _scaled_bbox(track.best[1] if track.best else None, frame_wh, frame.shape) if frame is not None else None
+        if frame is not None and bbox is not None:
+            # Liveness of the proof frame on the ML node: a photo held up to the camera never punches.
+            try:
+                live = get_face_engine().check_liveness(frame, RemoteFace({"bbox": bbox}), source="cctv")
+            except Exception:
+                live = {"passed": True, "skipped": True}
+            if not live.get("passed", True) and not live.get("skipped"):
+                record_spoof(source="cctv", camera_id=state.camera_id, message=live.get("message") or "Spoof")
+                track.attendance_written = True
+                event.update(matched=False, staff_id=None, message=live.get("message") or "Spoof detected")
                 state.last_events.appendleft(event)
-                continue
+                return
 
-            state.match_cooldown[gallery_key] = now
-            close_old_connections()
+        gallery_key = f"staff-{staff_id}"
+        state.match_cooldown[gallery_key] = now
+        track.attendance_written = True
+        close_old_connections()
+        try:
             staff = Staff.objects.filter(pk=staff_id).select_related("user").first()
             if not staff:
-                release_db()
-                continue
+                return
             decision = AttendanceDecisionEngine.process_recognition(
                 staff=staff,
                 confidence=confidence,
                 source=Attendance.SOURCE_CCTV,
                 camera_zone=camera_zone,
             )
-            track.attendance_written = True
             event["attendance"] = {
                 "action": decision["action"],
                 "message": decision["message"],
                 "status": decision["record"].status if decision["record"] else "",
             }
-            snapshot = save_detection_snapshot(
-                staff=staff,
-                camera_id=state.camera_id,
-                camera_name=state.name,
-                frame=frame_infer,
-                confidence=confidence,
-                attendance_action=decision["action"],
-                attendance_record=(
-                    decision["record"]
-                    if decision["action"] in ("check_in", "check_out")
-                    else None
-                ),
-                bbox=bbox.tolist() if bbox is not None else None,
-            )
-            if snapshot:
-                event["snapshot"] = snapshot_to_dict(snapshot)
-                event["message"] = f"Detected on {state.name or 'Camera'}"
-            _emit_attendance_realtime(throttle_sec=1.0)
+            if frame is not None:
+                snapshot = save_detection_snapshot(
+                    staff=staff,
+                    camera_id=state.camera_id,
+                    camera_name=state.name,
+                    frame=frame,
+                    confidence=confidence,
+                    attendance_action=decision["action"],
+                    attendance_record=decision["record"] if decision["action"] in ("check_in", "check_out") else None,
+                    bbox=bbox,
+                )
+                if snapshot:
+                    event["snapshot"] = snapshot_to_dict(snapshot)
+                    event["message"] = f"Detected on {state.name or 'Camera'}"
             logger.info(
                 "Camera %s track %s: staff-%s -> %s (%.2f)",
                 state.camera_id,
@@ -695,212 +531,89 @@ class CCTVWorkerManager:
                 decision["action"],
                 confidence,
             )
+        finally:
             release_db()
-            save_sample(
-                kind=FaceSample.KIND_PUNCH,
-                camera_id=state.camera_id,
-                crop=track.extra["best_crop"][1],
-                embedding=track.anchor_embedding(),
-                suggested_key=gallery_key,
-                confidence=confidence,
-                quality=track.extra["best_crop"][0],
-            )
-            state.last_events.appendleft(event)
+        self._save_sample(state, track, camera, frame_wh, kind=FaceSample.KIND_PUNCH, suggested_key=gallery_key, confidence=confidence, frame=frame)
+        _emit_attendance_realtime(throttle_sec=1.0)
+        state.last_events.appendleft(event)
 
-    def _run_camera(
-        self,
-        state: CameraRuntimeState,
-        rtsp_url: str,
-        start_delay: float = 0.0,
-        stream_key: str = "",
-    ):
-        if start_delay > 0:
-            state.last_error = f"Waiting {start_delay:.0f}s before connect…"
-            if state.stop_event.wait(start_delay):
-                state.running = False
-                return
+    # ---- worker loop ----------------------------------------------------------------------------
 
-        engine = get_face_engine()
-        from recognition.services.byte_tracker import BYTETracker
+    def _refresh_gallery_size(self, state: CameraRuntimeState) -> None:
         from recognition.services.gallery_index import get_gallery_index
-        from recognition.services.preprocess import apply_clahe_bgr
+
+        close_old_connections()
+        try:
+            state.gallery_size = len(get_gallery_index())
+        except Exception:
+            logger.debug("Gallery size unavailable", exc_info=True)
+        finally:
+            release_db()
+
+    def _update_preview(self, state: CameraRuntimeState, camera) -> None:
+        frame, _err = _fetch_camera_jpeg(camera, evidence=True)
+        if frame is None:
+            return
+        ok, buf = cv2.imencode(".jpg", cv2.resize(frame, (640, 360)), [int(cv2.IMWRITE_JPEG_QUALITY), 70])
+        if ok:
+            state.last_jpeg = buf.tobytes()
+
+    def _run_camera(self, state: CameraRuntimeState, start_delay: float = 0.0) -> None:
+        from ml.client import MLServiceError, ml_live_detections_for_camera
         from users.attendance_service import camera_attendance_zone
 
-        tracker = BYTETracker()
-        camera_obj = _load_camera(state.camera_id)
+        if start_delay > 0 and state.stop_event.wait(start_delay):
+            state.running = False
+            return
+        camera = _load_camera(state.camera_id)
         camera_loaded_at = time.time()
-        camera_zone = camera_attendance_zone(camera_obj) if camera_obj is not None else "mixed"
-        gallery_refresh_at = 0.0
-        gallery = None
-        gallery_warned = False
-        cap = None
-        frame_index = 0
-        reconnect_delay = 5
+        camera_zone = camera_attendance_zone(camera) if camera is not None else "mixed"
         cooldown = _match_cooldown()
-        last_infer_at = 0.0
-        source = _cctv_frame_source()
-        use_snapshot = source == "snapshot"
-        # Snapshot cameras fall back to the shared ML session if the device has no ISAPI pictures.
-        use_shared = source in ("snapshot", "shared")
-        snapshot_http = None
-        snapshot_failures = 0
-        snapshot_retry_at = 0.0
-        if use_snapshot:
-            snapshot_http, reason = _snapshot_http(rtsp_url)
-            if snapshot_http is None:
-                use_snapshot = False
-                logger.info("Camera %s: no snapshots (%s), using shared session", state.camera_id, reason)
-        key = (stream_key or f"cam-{state.camera_id}").strip()
-
-        logger.info(
-            "Starting CCTV attendance worker for camera %s (%s) frame_source=%s",
-            state.camera_id,
-            state.name,
-            "snapshot" if use_snapshot else "shared-session" if use_shared else "rtsp",
-        )
+        gallery_at = 0.0
+        polls = 0
+        reconnect_delay = 5.0
+        logger.info("Starting CCTV attendance worker for camera %s (%s) — ML live face tracks", state.camera_id, state.name)
 
         while not state.stop_event.is_set():
+            started = time.time()
             try:
-                frame = None
-                if snapshot_http is not None and not use_snapshot and time.time() >= snapshot_retry_at:
-                    # Devices answer 503 while busy; try full-resolution snapshots again after a while.
-                    use_snapshot, snapshot_failures = True, 0
-                if use_snapshot:
-                    frame, err = _fetch_snapshot_frame(snapshot_http)
-                    if frame is not None:
-                        snapshot_failures = 0
-                    else:
-                        snapshot_failures += 1
-                        if snapshot_failures < 3:
-                            state.connected = False
-                            state.last_error = err
-                            state.stop_event.wait(reconnect_delay)
-                            continue
-                        use_snapshot = False
-                        snapshot_retry_at = time.time() + SNAPSHOT_RETRY_SECONDS
-                        logger.warning(
-                            "Camera %s: snapshots keep failing (%s), using shared session for 5 minutes",
-                            state.camera_id,
-                            err,
-                        )
-                if frame is None and use_shared:
-                    if camera_obj is None or time.time() - camera_loaded_at > CAMERA_REFRESH_SECONDS:
-                        camera_obj = _load_camera(state.camera_id) or camera_obj
-                        camera_loaded_at = time.time()
-                    frame, err = _fetch_shared_session_frame(camera_obj, key, rtsp_url)
-                    if frame is None:
-                        state.connected = False
-                        state.last_error = err or "Waiting for shared Camera Session…"
-                        state.stop_event.wait(reconnect_delay)
-                        continue
-                elif frame is None:
-                    if cap is None or not cap.isOpened():
-                        if cap is not None:
-                            cap.release()
-                            cap = None
-                        state.connected = False
-                        state.last_error = "Connecting to RTSP…"
-                        cap, info = open_rtsp_capture(rtsp_url)
-                        if cap is None:
-                            state.last_error = redact(info or "Cannot open RTSP stream")
-                            logger.warning("Camera %s RTSP failed: %s", state.camera_id, state.last_error)
-                            state.stop_event.wait(reconnect_delay)
-                            continue
-                        state.connected = True
-                        state.last_error = ""
-                        logger.info("Camera %s connected (%s)", state.camera_id, redact(info))
-
-                    ok, frame = cap.read()
-                    if not ok or frame is None:
-                        state.connected = False
-                        state.last_error = "Frame read failed — reconnecting"
-                        cap.release()
-                        cap = None
-                        state.stop_event.wait(reconnect_delay)
-                        continue
-
+                if camera is None or started - camera_loaded_at > CAMERA_REFRESH_SECONDS:
+                    camera = _load_camera(state.camera_id) or camera
+                    camera_loaded_at = started
+                    if camera is not None:
+                        camera_zone = camera_attendance_zone(camera)
+                if camera is None:
+                    state.connected = False
+                    state.last_error = "Camera not found"
+                    state.stop_event.wait(reconnect_delay)
+                    continue
+                if started - gallery_at > GALLERY_REFRESH_SECONDS:
+                    self._refresh_gallery_size(state)
+                    gallery_at = started
+                payload = ml_live_detections_for_camera(camera, include_embeddings=True)
                 state.connected = True
                 state.last_error = ""
                 state.last_frame_at = datetime.now().isoformat(timespec="seconds")
-                frame_index += 1
-
-                if frame_index % 3 == 0:
-                    small = cv2.resize(frame, (640, 360))
-                    ok_jpg, buf = cv2.imencode(".jpg", small, [int(cv2.IMWRITE_JPEG_QUALITY), 70])
-                    if ok_jpg:
-                        state.last_jpeg = buf.tobytes()
-
-                # Shared session: pace by scan interval (no RTSP buffer to drain).
-                # Legacy RTSP: drain continuously; only pace inference.
-                now = time.time()
-                if now - last_infer_at < self._scan_interval:
-                    if use_snapshot or use_shared:
-                        state.stop_event.wait(min(0.2, self._scan_interval))
-                    continue
-                last_infer_at = now
-                from config.worker_throttle import maybe_pause_for_cpu
-
-                maybe_pause_for_cpu(logger, label=f"cctv-{state.camera_id}")
-                if now - gallery_refresh_at > 30:
-                    # The index reloads itself when enrollments change in any process (DB fingerprint).
-                    close_old_connections()
-                    try:
-                        gallery = get_gallery_index()
-                    finally:
-                        release_db()
-                    gallery_refresh_at = now
-                    state.gallery_size = len(gallery)
-
-                if not gallery:
-                    state.gallery_size = 0
-                    if not gallery_warned:
-                        state.last_events.appendleft({
-                            "time": datetime.now().strftime("%H:%M:%S"),
-                            "camera_id": state.camera_id,
-                            "camera_name": state.name,
-                            "matched": False,
-                            "staff_id": None,
-                            "confidence": 0.0,
-                            "message": "No trained face gallery — enroll & train staff first",
-                        })
-                        gallery_warned = True
-                    continue
-
-                gallery_warned = False
-
-                # Faces are found on a detect_width copy but measured on the full frame:
-                # a desk face 30px wide at 1280 is ~90px in a 4K snapshot.
-                frame_infer = frame
-                detect_width = _detect_width()
-                det_size = _det_size_for(min(max(frame.shape[:2]), detect_width))
-                faces = engine.detect_faces(frame_infer, det_size=det_size, detect_width=detect_width)
-                # CLAHE retry only helps dim scenes; on bright empty frames it just doubles the cost.
-                if not faces and float(cv2.cvtColor(frame_infer, cv2.COLOR_BGR2GRAY).mean()) < DARK_FRAME_MEAN:
-                    faces = engine.detect_faces(apply_clahe_bgr(frame_infer), det_size=det_size, detect_width=detect_width)
                 state.frames_processed += 1
-                self._process_tracked_faces(
-                    state,
-                    engine,
-                    tracker,
-                    frame_infer,
-                    faces,
-                    now,
-                    cooldown,
-                    camera_zone,
-                )
-
-            except Exception as exc:
-                logger.exception("Camera %s error: %s", state.camera_id, redact(exc))
-                state.last_error = redact(exc)
+                polls += 1
+                if polls % PREVIEW_EVERY_N_POLLS == 1:
+                    self._update_preview(state, camera)
+                self.process_detections(state, payload, started, camera=camera, camera_zone=camera_zone, cooldown=cooldown)
+            except MLServiceError as exc:
                 state.connected = False
-                if cap is not None:
-                    cap.release()
-                    cap = None
+                state.last_error = redact(exc) or "ML node unavailable"
                 release_db()
                 state.stop_event.wait(reconnect_delay)
+                continue
+            except Exception as exc:
+                logger.exception("Camera %s error: %s", state.camera_id, redact(exc))
+                state.connected = False
+                state.last_error = redact(exc)
+                release_db()
+                state.stop_event.wait(reconnect_delay)
+                continue
+            state.stop_event.wait(max(0.05, self._scan_interval - (time.time() - started)))
 
-        if cap is not None:
-            cap.release()
         release_db()
         state.running = False
         state.connected = False

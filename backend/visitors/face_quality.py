@@ -5,7 +5,6 @@ from __future__ import annotations
 import cv2
 import numpy as np
 
-from recognition.services.quality_checker import FaceQualityChecker
 
 
 class VisitorFaceQuality:
@@ -17,7 +16,8 @@ class VisitorFaceQuality:
 
     @classmethod
     def evaluate(cls, image: np.ndarray, face) -> dict:
-        base = FaceQualityChecker.evaluate(image, face)
+        # Base metrics (det score, size, blur, exposure) come from the ML node's face engine.
+        base = dict(getattr(face, "quality", None) or {})
         bbox = face.bbox.astype(int)
         x1, y1, x2, y2 = [int(v) for v in bbox]
         h, w = image.shape[:2]

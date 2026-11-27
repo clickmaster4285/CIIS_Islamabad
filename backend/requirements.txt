@@ -30,19 +30,14 @@ python-engineio==4.14.0
 simple-websocket==1.1.0
 # Optional: multi-process Socket.IO (set SOCKETIO_REDIS_URL) needs `pip install redis`.
 
-# Backend-side computer vision (clip capture, identity clustering, InsightFace attendance)
+# Backend-side image handling (clip capture, snapshots, identity clustering). No face model here:
+# faces are recognised by the ML node's GPU face engine (ml_services/face_engine.py).
 opencv-python==4.13.0.92
 numpy==2.3.5
 
 # Optional GPU acceleration for video recovery (PyTorch CUDA + NVENC)
 # Install CUDA build: pip install torch --index-url https://download.pytorch.org/whl/cu126
 torch>=2.0.0
-
-# InsightFace attendance (webcam + CCTV) — Windows uses DirectML GPU ONNX
-insightface==1.0.1
-onnx==1.21.0
-onnxruntime-directml>=1.15.0; platform_system=="Windows"
-onnxruntime-gpu>=1.15.0; platform_system!="Windows"
 
 # TekEye agent reports (PDF / Excel export)
 reportlab==5.0.0

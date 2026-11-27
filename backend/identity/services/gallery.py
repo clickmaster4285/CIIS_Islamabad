@@ -9,10 +9,9 @@ Matching scores a probe against every entry of every employee and blends the
 best entry with the employee's centroid, so one odd photo cannot carry a match
 on its own. The in-memory copy refreshes when the DB changes (any process).
 
-One gallery per face model — embeddings from different models are not
-comparable:
-  insightface_buffalo_l (512-d)  attendance CCTV worker + webcam kiosk
-  sface_2021dec         (128-d)  ML service journey pipeline / live detections
+Every face in the system comes from one model (the ML node's InsightFace buffalo_l, 512-d).
+Approved-live entries also join the staff gallery every matcher uses
+(``recognition.services.gallery_index.collect_face_gallery``).
 """
 
 from __future__ import annotations
@@ -34,7 +33,8 @@ from identity.models import FaceGalleryEntry, GallerySource
 logger = logging.getLogger(__name__)
 
 INSIGHTFACE_MODEL = "insightface_buffalo_l"
-SFACE_MODEL = "sface_2021dec"
+# Rows of the retired SFace model (128-d) are never matched; `manage.py reembed_faces` deletes them.
+LEGACY_SFACE_MODEL = "sface_2021dec"
 
 
 def _setting(name: str, default):
@@ -96,32 +96,14 @@ class FaceGalleryIndex:
         agg = FaceGalleryEntry.objects.filter(model_name=self.model_name, is_active=True).aggregate(
             n=Count("id"), last=Max("id")
         )
-        if self.model_name == SFACE_MODEL:
-            from users.models import Staff
+        from recognition.models import FaceEnrollment
 
-            legacy = (Staff.objects.exclude(face_embeddings=[]).exclude(face_embeddings__isnull=True).count(), "")
-        else:
-            from recognition.models import FaceEnrollment
-
-            agg_l = FaceEnrollment.objects.filter(is_trained=True).aggregate(n=Count("id"), last=Max("updated_at"))
-            legacy = (agg_l["n"], str(agg_l["last"]))
+        agg_l = FaceEnrollment.objects.filter(is_trained=True).aggregate(n=Count("id"), last=Max("updated_at"))
+        legacy = (agg_l["n"], str(agg_l["last"]))
         return (agg["n"], agg["last"], *legacy)
 
     def _legacy_vectors(self) -> list[tuple[int, list]]:
         """Pre-gallery vectors, used only for staff that have no gallery entries yet."""
-        if self.model_name == SFACE_MODEL:
-            from users.models import Staff
-
-            out = []
-            for staff_id, entries in (
-                Staff.objects.exclude(face_embeddings=[])
-                .exclude(face_embeddings__isnull=True)
-                .values_list("id", "face_embeddings")
-            ):
-                for item in entries or []:
-                    if isinstance(item, dict) and item.get("embedding"):
-                        out.append((staff_id, item["embedding"]))
-            return out
         from recognition.models import FaceEnrollment
 
         return list(
@@ -247,7 +229,7 @@ def add_live_entry(
 ) -> tuple[FaceGalleryEntry | None, str]:
     """Add a human-approved live face. Returns (entry, message).
 
-    Faces without a quality score (journey/SFace) are accepted: a human
+    Faces without a quality score (journey / cluster crops) are accepted: a human
     reviewed the crop. Scored faces must clear the gallery minimum."""
     vec = _normalize(embedding)
     if vec is None:
@@ -289,8 +271,8 @@ def add_live_entry(
         approved_at=timezone.now(),
     )
     get_gallery_index(model_name).refresh(force=True)
-    if model_name == SFACE_MODEL and push_ml:
-        push_sface_gallery_to_ml_async()
+    if push_ml:
+        push_gallery_to_ml_async()
     return entry, "Added to gallery"
 
 
@@ -335,51 +317,24 @@ def rebuild_enrollment_entries(staff, engine, folder: Path) -> int:
     return len(new_rows)
 
 
-def sync_sface_enrollment_entries(staff) -> int:
-    """Mirror Staff.face_embeddings (SFace, one per staff photo) into gallery entries."""
-    rows = []
-    for item in getattr(staff, "face_embeddings", None) or []:
-        if not isinstance(item, dict):
-            continue
-        vec = _normalize(item.get("embedding") or [])
-        if vec is None:
-            continue
-        rows.append(
-            FaceGalleryEntry(
-                staff=staff,
-                model_name=SFACE_MODEL,
-                embedding=[round(float(v), 6) for v in vec],
-                source=GallerySource.ENROLLMENT,
-                quality_score=None,
-                quality={"note": "staff photo (SFace, not scored)"},
-                image_path=str(item.get("image_key") or ""),
-            )
-        )
-    FaceGalleryEntry.objects.filter(staff=staff, source=GallerySource.ENROLLMENT, model_name=SFACE_MODEL).delete()
-    if rows:
-        FaceGalleryEntry.objects.bulk_create(rows)
-    get_gallery_index(SFACE_MODEL).refresh(force=True)
-    return len(rows)
-
-
-def push_sface_gallery_to_ml_async() -> None:
-    """ML service keeps its own SFace gallery for labels — push the updated one."""
+def push_gallery_to_ml_async() -> None:
+    """Approved faces are part of the staff gallery the ML node matches against: push it."""
 
     def _push():
         from django.db import connection
 
         try:
             from ml.face_sync import push_face_embeddings_to_ml
+            from recognition.services.gallery_index import invalidate_gallery
 
+            invalidate_gallery()
             push_face_embeddings_to_ml()
         except Exception:
-            logger.warning("[identity] Could not push SFace gallery to ML", exc_info=True)
+            logger.warning("[identity] Could not push the face gallery to ML", exc_info=True)
         finally:
-            connection.close()  # thread-local connection — don't leak it
+            connection.close()  # thread-local connection: don't leak it
 
     from django.db import transaction
 
     # After commit: the push thread uses its own connection and must see the new rows.
-    transaction.on_commit(
-        lambda: threading.Thread(target=_push, daemon=True, name="identity-sface-push").start()
-    )
+    transaction.on_commit(lambda: threading.Thread(target=_push, daemon=True, name="identity-gallery-push").start())

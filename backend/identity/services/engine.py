@@ -28,7 +28,7 @@ from django.conf import settings
 from django.utils import timezone
 
 from identity.models import DecisionOutcome, IdentityDecision, ReviewStatus
-from identity.services.gallery import INSIGHTFACE_MODEL, SFACE_MODEL, Candidate, get_gallery_index
+from identity.services.gallery import INSIGHTFACE_MODEL, Candidate, get_gallery_index
 from identity.services.quality import FaceQuality
 
 logger = logging.getLogger(__name__)
@@ -39,15 +39,14 @@ def _f(name: str, default: float) -> float:
 
 
 def accept_similarity(source: str, model_name: str = INSIGHTFACE_MODEL) -> float:
-    if model_name == SFACE_MODEL:
-        return _f("IDENTITY_SFACE_ACCEPT_SIMILARITY", 0.36)
+    del model_name  # one face model in the system
     if source == "webcam":
         return _f("ATTENDANCE_WEBCAM_SIMILARITY_THRESHOLD", 0.45)
     return _f("ATTENDANCE_CCTV_SIMILARITY_THRESHOLD", 0.38)
 
 
 def review_similarity(source: str, model_name: str = INSIGHTFACE_MODEL) -> float:
-    band = _f("IDENTITY_SFACE_REVIEW_BAND", 0.06) if model_name == SFACE_MODEL else _f("IDENTITY_REVIEW_BAND", 0.08)
+    band = _f("IDENTITY_REVIEW_BAND", 0.08)
     return accept_similarity(source, model_name) - band
 
 
@@ -312,50 +311,3 @@ def record_decision(
         policy=policy or {},
         review_status=review_status,
     )
-
-
-def identify_image(image: np.ndarray, *, source: str = "webcam", record: bool = True) -> dict:
-    """Kiosk/webcam identification through the engine. Same shape as the legacy
-    ``FaceEngine.identify_from_image`` so existing callers keep working."""
-    from identity.services.quality import assess_face
-    from recognition.services.face_engine import get_face_engine
-
-    face_engine = get_face_engine()
-    face, error = face_engine.get_single_face(image)
-    if error:
-        return {"matched": False, "message": error, "confidence": 0.0}
-
-    quality = assess_face(image, face)
-    result = get_identity_engine().identify(face.embedding, quality=quality, source=source)
-    decision = None
-    if record:
-        try:
-            decision = record_decision(
-                result,
-                camera_name="Webcam" if source == "webcam" else source,
-                snapshot_path=save_face_evidence(image, face.bbox, source)
-                if result.outcome != DecisionOutcome.ACCEPTED
-                else "",
-            )
-        except Exception:
-            logger.exception("[identity] Could not record %s decision", source)
-
-    out = {
-        "confidence": result.face_similarity,
-        "identity_confidence": result.confidence,
-        "outcome": result.outcome,
-        "reason": result.reason,
-        "decision_id": decision.pk if decision else None,
-    }
-    if result.accepted:
-        out.update(
-            matched=True,
-            gallery_key=f"staff-{result.staff_id}",
-            staff_id=result.staff_id,
-            message="Face recognized",
-        )
-    elif result.outcome == DecisionOutcome.REVIEW:
-        out.update(matched=False, message="Not confident enough — look straight at the camera and try again")
-    else:
-        out.update(matched=False, message="Unknown face")
-    return out

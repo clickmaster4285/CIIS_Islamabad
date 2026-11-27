@@ -102,6 +102,9 @@ class _FakeEngine:
         self.calls.append(image.shape[:2])
         return list(self._faces_for_shape(image))
 
+    def detect_crop(self, image, **_kw):
+        return self.detect(image)
+
 
 class AnalyzeTests(unittest.TestCase):
     def test_response_shape_and_largest_first(self):
@@ -123,6 +126,7 @@ class AnalyzeTests(unittest.TestCase):
         for key in ("passed", "det_score", "face_area_ratio", "blur_score", "exposure", "checks", "message"):
             self.assertIn(key, face["quality"])
         self.assertNotIn("liveness", face)
+        self.assertEqual(out["variant_embeddings"], [])
 
     def test_dark_frame_gets_one_clahe_retry(self):
         import face_api
@@ -132,12 +136,12 @@ class AnalyzeTests(unittest.TestCase):
 
         def faces(img):
             seen.append(float(img.mean()))
-            return [] if len(seen) == 1 else [_Face([50, 50, 150, 170])]
+            return [] if len(seen) <= 2 else [_Face([50, 50, 150, 170])]
 
         with mock.patch.object(face_api, "get_face_engine", lambda: _FakeEngine(faces)):
             out = face_api.analyze_image(dark, enhance=True)
-        # 1st: nothing on the dark frame; 2nd: CLAHE copy; (3rd: exposure re-detect of the dark face)
-        self.assertGreaterEqual(len(seen), 2)
+        # nothing on the dark frame (plain + crop retry), then the CLAHE copy finds the face
+        self.assertGreaterEqual(len(seen), 3)
         self.assertEqual(out["enhanced"], "clahe")
         self.assertEqual(len(out["faces"]), 1)
 

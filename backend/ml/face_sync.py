@@ -1,4 +1,9 @@
-"""Enroll all staff photos into face_embeddings on Staff and push vectors to ML."""
+"""Staff photo embeddings (via the ML node's GPU face engine) and the gallery push to ML nodes.
+
+The vectors pushed to the ML node are exactly the backend's one staff gallery
+(``recognition.services.gallery_index.collect_face_gallery``): webcam enrollments, approved CCTV
+samples and staff photo embeddings. Live labels, journeys and CCTV attendance all use it.
+"""
 
 from __future__ import annotations
 
@@ -100,7 +105,7 @@ def _extract_embedding_for_path(path: str) -> dict[str, Any] | None:
         "image_key": path,
         "embedding": embedding,
         "dim": len(embedding),
-        "model": result.get("model") or Staff.FACE_EMBEDDING_MODEL_SFACE,
+        "model": result.get("model") or "",
     }
 
 
@@ -134,16 +139,28 @@ def unique_identity_label(staff: Staff) -> str:
 
 
 def collect_db_face_embeddings() -> list[dict[str, Any]]:
-    """Embeddings for the ML gallery. Each identity label maps to exactly one staff row.
+    """The staff gallery as ML rows ``{identity, embedding}``. Each identity label maps to one staff row.
 
     Names stay as the label (UI / overlays unchanged); when two active staff share a label,
     both are pushed as unique_identity_label() so a match can never resolve to the wrong person.
     """
+    from recognition.services.gallery_index import collect_face_gallery
+
+    by_staff: dict[int, list] = {}
+    for key, vector in collect_face_gallery():
+        if not str(key).startswith("staff-"):
+            continue
+        try:
+            by_staff.setdefault(int(str(key)[6:]), []).append(vector)
+        except ValueError:
+            continue
+    if not by_staff:
+        return []
     staff_rows: list[tuple[Staff, str]] = []
     # City copies at HQ (other location_code) never feed this server's ML matching.
-    for staff in _active_local_staff().iterator():
+    for staff in _active_local_staff().filter(pk__in=list(by_staff)).select_related("user"):
         identity = (staff.face_identity_label or staff_identity_label(staff)).strip()
-        if identity and staff_has_face_embedding(staff):
+        if identity:
             staff_rows.append((staff, identity))
 
     counts: dict[str, int] = {}
@@ -154,20 +171,8 @@ def collect_db_face_embeddings() -> list[dict[str, Any]]:
     for staff, identity in staff_rows:
         if counts[identity.casefold()] > 1:
             identity = unique_identity_label(staff)
-
-        entries = getattr(staff, "face_embeddings", None)
-        if isinstance(entries, list) and entries:
-            for item in entries:
-                if not isinstance(item, dict):
-                    continue
-                emb = item.get("embedding")
-                if isinstance(emb, list) and emb:
-                    rows.append({"identity": identity, "embedding": emb})
-            continue
-
-        emb = staff.face_embedding
-        if isinstance(emb, list) and emb:
-            rows.append({"identity": identity, "embedding": emb})
+        for vector in by_staff[staff.pk]:
+            rows.append({"identity": identity, "embedding": [float(v) for v in vector]})
     return rows
 
 
@@ -232,7 +237,7 @@ def refresh_staff_identity_label(staff: Staff) -> bool:
 
 
 def enroll_staff_faces(staff: Staff, *, push_ml: bool = True, force: bool = False) -> Staff | None:
-    """Extract SFace embeddings for every photo in staff.staff_photos."""
+    """Extract face embeddings (ML node, InsightFace) for every photo in staff.staff_photos."""
     paths = staff_photo_paths(staff)
     if not paths:
         return None

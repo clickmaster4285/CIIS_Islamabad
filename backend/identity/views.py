@@ -38,7 +38,7 @@ from identity.services.attendance_policy import (
     reject_decision,
 )
 from identity.services.clustering import assign_cluster, run_unknown_clustering
-from identity.services.gallery import INSIGHTFACE_MODEL, SFACE_MODEL, get_gallery_index
+from identity.services.gallery import INSIGHTFACE_MODEL, get_gallery_index
 from users.models import Staff
 from users.permissions import IsAdminOrHR
 
@@ -75,9 +75,9 @@ def _gallery_sizes(staff_ids=None) -> dict[tuple[int, str], int]:
 
 def _profile_data(profile, sizes: dict, pending: int | None = None) -> dict:
     data = IdentityProfileSerializer(profile).data
-    # Attendance readiness is judged on the InsightFace (attendance) gallery.
+    # One face model: the same gallery serves attendance and journeys.
     data["gallery_size"] = sizes.get((profile.staff_id, INSIGHTFACE_MODEL), 0)
-    data["journey_gallery_size"] = sizes.get((profile.staff_id, SFACE_MODEL), 0)
+    data["journey_gallery_size"] = data["gallery_size"]
     if pending is not None:
         data["pending_reviews"] = pending
     data["automatic_readiness"] = automatic_readiness(profile, data["gallery_size"])
@@ -110,10 +110,9 @@ class IdentityProfileListView(APIView):
         for staff in staff_qs.order_by("full_name"):
             rows.append(_profile_data(peek_profile(staff), sizes, pending.get(staff.pk, 0)))
         loaded = {}
-        for model in (INSIGHTFACE_MODEL, SFACE_MODEL):
-            index = get_gallery_index(model)
-            index.refresh()
-            loaded[model] = index.size
+        index = get_gallery_index(INSIGHTFACE_MODEL)
+        index.refresh()
+        loaded[INSIGHTFACE_MODEL] = index.size
         return Response({"results": rows, "gallery_loaded_staff": loaded})
 
 

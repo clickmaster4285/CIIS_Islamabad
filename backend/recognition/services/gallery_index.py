@@ -1,4 +1,12 @@
-"""ArcFace gallery search. FAISS inner-product when installed, otherwise numpy."""
+"""The one staff face gallery, and ArcFace search over it (FAISS inner-product, else numpy).
+
+``collect_face_gallery()`` is the only place staff face vectors are gathered:
+  * trained webcam enrollments (FaceEnrollment.embedding / .embeddings),
+  * HR-approved CCTV samples (FaceSample),
+  * staff photo embeddings (Staff.face_embeddings) from the current face model.
+Webcam / selfie matching (``best_match``) uses it here, and ``ml.face_sync`` pushes the same
+vectors to the ML node, which labels live faces and drives CCTV attendance with them.
+"""
 
 from __future__ import annotations
 
@@ -32,7 +40,7 @@ class GalleryIndex:
         if entries:
             self.matrix = np.stack([vec for _, vec in entries]).astype(np.float32)
         else:
-            self.matrix = np.zeros((0, 512), dtype=np.float32)
+            self.matrix = np.zeros((0, 0), dtype=np.float32)
         self._faiss = None
         if len(self.keys) > 0:
             try:
@@ -51,6 +59,8 @@ class GalleryIndex:
         if not self.keys:
             return []
         query = _normalize(probe).reshape(1, -1).astype(np.float32)
+        if query.shape[1] != self.matrix.shape[1]:
+            return []  # probe from another model / size never matches
         if self._faiss is not None:
             scores, ids = self._faiss.search(np.ascontiguousarray(query), min(k, len(self.keys)))
             hits = []
@@ -110,16 +120,35 @@ _lock = threading.Lock()
 _index: GalleryIndex | None = None
 
 
-def _load_index() -> GalleryIndex:
+def face_model_name() -> str:
+    """Tag of the ML node's face model (must equal its ML_FACE_MODEL); samples are stored with it."""
+    from django.conf import settings
+
+    return str(getattr(settings, "ATTENDANCE_INSIGHTFACE_MODEL", "buffalo_l") or "buffalo_l")
+
+
+def _is_current_model(model: str) -> bool:
+    """False only for vectors explicitly tagged with another model (old ``sface`` rows).
+
+    The ML node tags new vectors ``insightface_<model>``; untagged vectors are kept and left to the
+    size check in ``collect_face_gallery``.
+    """
+    tag = str(model or "").strip().lower()
+    if not tag:
+        return True
+    return tag.startswith("insightface") and tag.endswith(face_model_name().lower())
+
+
+def _enrollment_entries() -> tuple[list[tuple[str, np.ndarray]], set[int]]:
     from city_sync.identity import local_rows_q
     from recognition.models import FaceEnrollment
 
     entries: list[tuple[str, np.ndarray]] = []
+    trained_staff: set[int] = set()
     # Staff assigned to a city are recognized there only, not by this server's cameras.
     enrollments = FaceEnrollment.objects.filter(local_rows_q("staff__"), is_trained=True, embedding__isnull=False).only(
         "staff_id", "embedding", "embeddings"
     )
-    trained_staff = set()
     for enrollment in enrollments:
         trained_staff.add(enrollment.staff_id)
         vectors = []
@@ -130,22 +159,62 @@ def _load_index() -> GalleryIndex:
                 vectors.append(extra)
         for vector in vectors:
             arr = _normalize(vector)
-            if arr.size == 0 or float(np.linalg.norm(arr)) == 0:
-                continue
-            entries.append((enrollment.gallery_key, arr))
+            if arr.size and float(np.linalg.norm(arr)) > 0:
+                entries.append((enrollment.gallery_key, arr))
+    return entries, trained_staff
+
+
+def _photo_entries() -> list[tuple[str, np.ndarray]]:
+    """Staff photo embeddings (HR photos, extracted by the ML node) of the current face model."""
+    from city_sync.identity import local_rows_q
+    from users.models import Staff
+
+    entries: list[tuple[str, np.ndarray]] = []
+    staff_rows = Staff.objects.filter(local_rows_q(), is_deleted=False).only(
+        "id", "face_embeddings", "face_embedding", "face_embedding_model"
+    )
+    for staff in staff_rows.iterator():
+        vectors = [
+            item.get("embedding")
+            for item in (staff.face_embeddings or [])
+            if isinstance(item, dict) and _is_current_model(item.get("model"))
+        ]
+        if not staff.face_embeddings and staff.face_embedding and _is_current_model(staff.face_embedding_model):
+            vectors = [staff.face_embedding]  # single-vector rows from before per-photo embeddings
+        for vector in vectors:
+            arr = _normalize(vector or [])
+            if arr.size and float(np.linalg.norm(arr)) > 0:
+                entries.append((f"staff-{staff.pk}", arr))
+    return entries
+
+
+def collect_face_gallery() -> list[tuple[str, np.ndarray]]:
+    """Every staff face vector as (``staff-<id>``, unit vector) — the single gallery source."""
+    entries, trained_staff = _enrollment_entries()
     entries.extend(_approved_sample_entries(trained_staff))
-    index = GalleryIndex(entries)
+    entries.extend(_photo_entries())
+    dims: dict[int, int] = {}
+    for _key, vec in entries:
+        dims[vec.size] = dims.get(vec.size, 0) + 1
+    if len(dims) > 1:
+        # Mixed sizes = vectors of an old model still stored. Keep the model the ML node uses.
+        keep = max(dims, key=dims.get)
+        logger.warning("Face gallery has vectors of sizes %s; using %s-d only (run reembed_faces)", sorted(dims), keep)
+        entries = [(key, vec) for key, vec in entries if vec.size == keep]
+    return entries
+
+
+def _load_index() -> GalleryIndex:
+    index = GalleryIndex(collect_face_gallery())
     logger.info("Attendance gallery index loaded (%d vectors, faiss=%s)", len(index), index._faiss is not None)
     return index
 
 
 def _approved_sample_entries(trained_staff: set[int]) -> list[tuple[str, np.ndarray]]:
     """Approved CCTV crops for staff who also have trained photos, from the current model only."""
-    from django.conf import settings
-
     from recognition.models import FaceSample
 
-    model_name = getattr(settings, "ATTENDANCE_INSIGHTFACE_MODEL", "buffalo_l")
+    model_name = face_model_name()
     per_staff: dict[int, int] = {}
     entries: list[tuple[str, np.ndarray]] = []
     samples = FaceSample.objects.filter(
@@ -183,12 +252,20 @@ def _db_fingerprint() -> tuple:
     samples = FaceSample.objects.filter(reviewed_at__isnull=False).aggregate(
         approved=Count("id", filter=Q(status=FaceSample.STATUS_APPROVED)), reviewed=Max("reviewed_at"), last=Max("id")
     )
+    from django.db.models import Sum
+
+    from users.models import Staff
+
+    # Staff rows bump ``version`` on every synced update (photo / embedding changes included).
+    photos = Staff.objects.filter(local_rows_q(), is_deleted=False).aggregate(n=Count("id"), version=Sum("version"))
     return (
         enroll["n"],
         enroll["changed"],
         samples["approved"],
         samples["reviewed"],
         samples["last"],
+        photos["n"],
+        photos["version"],
     )
 
 
