@@ -13,7 +13,8 @@ from typing import Any
 import cv2
 import numpy as np
 
-from face_recognizer import KnownFaceDB
+from face_engine import face_engine_status
+from face_recognizer import DEFAULT_MATCH_THRESHOLD, KnownFaceDB
 
 BASE_DIR = Path(__file__).resolve().parent
 WEIGHTS_DIR = BASE_DIR / "runs" / "train" / "stage3_finetune3" / "weights"
@@ -174,8 +175,12 @@ def prefer_gpu() -> bool:
 
 
 def allow_cpu_fallback() -> bool:
-    """When false, services stay on GPU or fail instead of silently falling back to CPU."""
-    return os.getenv("ML_GPU_CPU_FALLBACK", "true").strip().lower() in ("1", "true", "yes")
+    """Off by default: with ML_DEVICE on a GPU, a missing GPU is an error, never a silent CPU run."""
+    return os.getenv("ML_GPU_CPU_FALLBACK", "false").strip().lower() in ("1", "true", "yes")
+
+
+class GpuUnavailableError(RuntimeError):
+    """ML_DEVICE asks for a GPU that torch cannot use and CPU fallback is disabled."""
 
 
 def resolve_ml_device() -> str | int:
@@ -188,10 +193,9 @@ def resolve_ml_device() -> str | int:
 
         if not torch.cuda.is_available():
             msg = "[ml] ML_DEVICE requests GPU but torch.cuda.is_available() is False"
-            if prefer_gpu() and not allow_cpu_fallback():
-                print(f"{msg} — CPU fallback disabled (ML_GPU_CPU_FALLBACK=false)")
-            else:
-                print(f"{msg} — using CPU")
+            if not allow_cpu_fallback():
+                raise GpuUnavailableError(f"{msg} — refusing to run on CPU (ML_GPU_CPU_FALLBACK=false)")
+            print(f"{msg} — using CPU (ML_GPU_CPU_FALLBACK=true)")
             return "cpu"
         if raw in ("", "cuda", "gpu", "auto"):
             return 0
@@ -200,7 +204,11 @@ def resolve_ml_device() -> str | int:
             print(f"[ml] ML_DEVICE={raw} invalid — using cuda:0")
             return 0
         return idx
+    except GpuUnavailableError:
+        raise
     except Exception as exc:
+        if not allow_cpu_fallback():
+            raise GpuUnavailableError(f"[ml] CUDA device resolution failed ({exc}) — refusing to run on CPU") from exc
         print(f"[ml] CUDA device resolution failed ({exc}) — using CPU")
         return "cpu"
 
@@ -543,8 +551,7 @@ def get_face_db() -> KnownFaceDB:
     if _face_db is None:
         with _face_db_lock:
             if _face_db is None:
-                threshold = float(os.getenv("ML_FACE_THRESHOLD", "0.32"))
-                _face_db = KnownFaceDB(threshold=threshold)
+                _face_db = KnownFaceDB(threshold=DEFAULT_MATCH_THRESHOLD)
     return _face_db
 
 
@@ -571,12 +578,32 @@ def extract_face_embedding(image: np.ndarray) -> dict[str, Any]:
         "embedding": vector,
         "dimension": dim,
         "dim": dim,
-        "model": "SFace",
+        "model": db.model,
         "quality": detail["quality"],
+        "passed": bool(detail.get("passed", True)),
     }
 
 
+MAX_IMAGE_SIDE = int(os.getenv("ML_MAX_IMAGE_SIDE", "8192"))
+
+
 def decode_image(file_bytes: bytes) -> np.ndarray:
+    """Decode an uploaded image; the header size is checked first so a huge image is never decoded."""
+    try:
+        import io
+
+        from PIL import Image
+
+        with Image.open(io.BytesIO(file_bytes)) as header:
+            width, height = header.size
+        if width <= 0 or height <= 0 or max(width, height) > MAX_IMAGE_SIDE:
+            raise ValueError(f"Image is too large (max {MAX_IMAGE_SIDE}px per side).")
+    except ImportError:
+        pass
+    except ValueError:
+        raise
+    except Exception as exc:
+        raise ValueError("Could not decode image.") from exc
     arr = np.frombuffer(file_bytes, dtype=np.uint8)
     image = cv2.imdecode(arr, cv2.IMREAD_COLOR)
     if image is None:
@@ -1117,7 +1144,7 @@ def health_status() -> dict[str, Any]:
         "known_faces": len(db.known),
         "face_matching": db.matching_stats(),
         "face_source": "database",
-        "face_models_dir": str(BASE_DIR / "models" / "face"),
+        "face_engine": face_engine_status(),
         **plate_info,
     }
 

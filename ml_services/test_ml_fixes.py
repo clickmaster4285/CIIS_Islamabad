@@ -193,13 +193,6 @@ class FreezeTests(unittest.TestCase):
 
 
 # --------------------------------------------------------------------------- face gallery swap
-class _FakeRecognizer:
-    def match(self, a, b, _mode):
-        a = np.asarray(a, dtype=np.float32).reshape(-1)
-        b = np.asarray(b, dtype=np.float32).reshape(-1)
-        return float(np.dot(a, b) / (np.linalg.norm(a) * np.linalg.norm(b) + 1e-9))
-
-
 def _fake_db():
     from face_recognizer import KnownFaceDB, TrackRecognitionCache, UnknownFaceCache, _FaissGallery
 
@@ -215,7 +208,8 @@ def _fake_db():
     db._faiss = _FaissGallery()
     db.unknown_cache = UnknownFaceCache()
     db.track_cache = TrackRecognitionCache()
-    db.recognizer = _FakeRecognizer()
+    db.embedding_dim = 0  # no engine in unit tests: accept any vector size
+    db.model = "test"
     return db
 
 
@@ -270,6 +264,35 @@ class GallerySwapTests(unittest.TestCase):
         res = db.recognize_feature(np.array([[0.0, 1.0]], dtype=np.float32), use_unknown_cache=False)
         self.assertEqual(res.identity, "unknown")
         self.assertEqual(db.unknown_cache.size, 0)
+
+    def test_vectors_of_another_model_are_skipped(self):
+        db = _fake_db()
+        db.embedding_dim = 4
+        kept = db.replace_embeddings(
+            [
+                {"identity": "Ali", "embedding": [1.0, 0.0, 0.0, 0.0]},
+                {"identity": "Old SFace", "embedding": [0.1] * 128},
+            ]
+        )
+        self.assertEqual(kept, 1)
+        self.assertEqual([r.identity for r in db.known], ["Ali"])
+
+    def test_cosine_of_different_sizes_never_matches(self):
+        from face_recognizer import cosine
+
+        self.assertEqual(cosine([1.0, 0.0], [1.0, 0.0, 0.0]), -1.0)
+        self.assertAlmostEqual(cosine([2.0, 0.0], [1.0, 0.0]), 1.0)
+
+    def test_unknown_cache_reuses_temp_id_by_cosine(self):
+        from face_recognizer import UnknownFaceCache
+
+        cache = UnknownFaceCache(match_threshold=0.5)
+        first, _ = cache.resolve(np.array([1.0, 0.0, 0.0]))
+        again, score = cache.resolve(np.array([0.9, 0.1, 0.0]))
+        other, _ = cache.resolve(np.array([0.0, 0.0, 1.0]))
+        self.assertEqual(first, again)
+        self.assertGreater(score, 0.5)
+        self.assertNotEqual(first, other)
 
 
 # --------------------------------------------------------------------------- job TTL pruning

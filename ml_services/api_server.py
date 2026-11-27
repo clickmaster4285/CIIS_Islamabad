@@ -203,8 +203,32 @@ def _boot_live_streams():
         print(f"[live] Background boot failed: {exc}")
 
 
+def _require_gpu_or_exit() -> None:
+    """GPU only: no face engine on a GPU (or a GPU ML_DEVICE torch cannot use) = do not start.
+
+    Exits the process so PM2 / the service manager shows the node as errored instead of a
+    server that quietly runs every camera on CPU. ML_GPU_CPU_FALLBACK=true is the only escape
+    hatch, and it applies to torch models (YOLO / OSNet) — the face engine never runs on CPU.
+    """
+    import sys
+
+    from face_engine import FaceEngineGpuError, init_face_engine
+    from inference_engine import GpuUnavailableError, resolve_ml_device
+
+    try:
+        engine = init_face_engine()
+        device = resolve_ml_device()
+    except (FaceEngineGpuError, GpuUnavailableError) as exc:
+        msg = f"[gpu] FATAL: {exc}"
+        _log.critical(msg)
+        print(msg, flush=True)
+        sys.exit(1)
+    print(f"[gpu] face engine on {engine.provider}; torch device {device}", flush=True)
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    _require_gpu_or_exit()
     if not _API_KEY:
         msg = (
             "[security] ML_API_KEY is not set. "
@@ -403,6 +427,40 @@ def extract_face_embedding_endpoint(image: UploadFile = File(...)):
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return result
+
+
+@app.post("/faces/analyze")
+def analyze_faces_endpoint(
+    image: UploadFile = File(...),
+    max_faces: int = Form(default=0),
+    detect_width: int = Form(default=0),
+    det_size: int = Form(default=0),
+    liveness: str = Form(default="off"),
+    enhance: bool = Form(default=False),
+):
+    """Every face in the image: box, landmarks, ArcFace embedding, head pose, quality, liveness.
+
+    The backend's enrollment, webcam / selfie attendance and visitor faces use this; the backend
+    decides what to do with the result (it has no face model of its own).
+    """
+    from face_api import analyze_image
+
+    data = _read_limited(image, MAX_IMAGE_BYTES, "Image")
+    try:
+        frame = decode_image(data)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    liveness = (liveness or "off").strip().lower()
+    if liveness not in ("off", "webcam", "cctv"):
+        raise HTTPException(status_code=400, detail="liveness must be off, webcam or cctv")
+    return analyze_image(
+        frame,
+        max_faces=max(0, min(int(max_faces), 50)),
+        detect_width=max(0, min(int(detect_width), 7680)),
+        det_size=max(0, min(int(det_size), 1920)),
+        liveness=liveness,
+        enhance=bool(enhance),
+    )
 
 
 @app.post("/reid/extract")
@@ -990,7 +1048,7 @@ def search_video(
     image: UploadFile = File(...),
     video: UploadFile | None = File(default=None),
     video_path: str = Form(default=""),
-    face_threshold: float = 0.45,
+    face_threshold: float = float(os.getenv("ML_VIDEO_SEARCH_FACE_THRESHOLD", "0.40")),
     reid_threshold: float = 0.88,
     sample_fps: float = 0.0,
     clip_seconds: float = 4.0,

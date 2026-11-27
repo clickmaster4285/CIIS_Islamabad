@@ -1324,7 +1324,8 @@ class LiveStreamManager:
         self._offline_pause = False
         # Browser preview defaults: smaller/faster JPEGs (override via env).
         self._jpeg_quality = 50
-        self._face_threshold = 0.28
+        # Same ArcFace threshold as every other face match (ML_LIVE_FACE_THRESHOLD overrides for live only).
+        self._face_threshold = float(os.getenv("ML_LIVE_FACE_THRESHOLD", os.getenv("ML_FACE_THRESHOLD", "0.40")))
         # Plate OCR: on for purpose=anpr by default; set ML_PLATE_ON_ALL=true for every camera.
         self._plate_on_all = os.getenv("ML_PLATE_ON_ALL", "false").strip().lower() in (
             "1",

@@ -22,7 +22,14 @@ pydantic==2.13.5
 python-multipart==0.0.32
 python-dotenv==1.2.3
 requests==2.34.2
-onnxruntime==1.31.1
+# Face engine (face_engine.py): InsightFace buffalo_l on the GPU — the only face model in the system.
+# GPU onnxruntime, pick ONE for the OS (they conflict; uninstall plain `onnxruntime` first):
+#   Linux / NVIDIA (CUDA 12 + cuDNN 9; reuses the torch CUDA libraries):
+onnxruntime-gpu==1.24.4; platform_system != "Windows"
+#   Windows (DirectML, any DX12 GPU):
+onnxruntime-directml==1.24.4; platform_system == "Windows"
+insightface==1.0.1
+Pillow>=11.0
 
 # /live/metrics system readings (optional at runtime, but pinned so they are present)
 psutil==7.2.2
@@ -38,9 +45,6 @@ nvidia-ml-py==13.610.43
 # Installed here: paddlepaddle==3.2.2
 paddleocr==3.7.0
 
-# Optional: for deployment / inference
-# onnx>=1.14.0
-# onnxruntime-gpu>=1.15.0
 
 # TekEye voice agent — on-prem speech-to-text
 faster-whisper==1.2.1
