@@ -459,203 +459,205 @@ export interface NavGroup {
 const ALL_NAV_ITEMS: (NavItem | NavGroup)[] = [
   { label: "Dashboard", href: ROUTES.DASHBOARD },
   { label: "City Control Grid", href: ROUTES.CITY_CONTROL_GRID },
-  {
-    label: "Visitor Management",
-    overviewHref: ROUTES.VISITOR_MANAGEMENT_OVERVIEW,
-    children: [
-      {
-        label: "Visitor Registration",
-        children: [
-          { label: "Pre-Registration", href: ROUTES.PRE_REGISTRATION },
-          { label: "Walk-In Registration", href: ROUTES.WALK_IN_REGISTRATION },
-          { label: "Calendar View", href: ROUTES.CALENDAR_VIEW },
-        ],
-      },
-      {
-        label: "Security & Screening",
-        children: [
-          { label: "Watchlist Screening", href: ROUTES.WATCHLIST_SCREENING },
-          { label: "Blacklist Management", href: ROUTES.BLACKLIST_MANAGEMENT },
-          { label: "Flagged Visitor Alerts", href: ROUTES.FLAGGED_VISITOR_ALERTS },
-        ],
-      },
-      {
-        label: "Access Control",
-        children: [
-          { label: "Zone Restrictions", href: ROUTES.ZONE_RESTRICTIONS },
-          { label: "Gate Integration", href: ROUTES.GATE_INTEGRATION },
-          { label: "Escort Requirement", href: ROUTES.ESCORT_REQUIREMENT },
-        ],
-      },
-      {
-        label: "Host & Department",
-        children: [
-          { label: "Visitor Notifications", href: ROUTES.VISITOR_NOTIFICATIONS },
-          { label: "Upcoming Visits", href: ROUTES.UPCOMING_VISITS },
-          { label: "Visitor History", href: ROUTES.VISITOR_HISTORY },
-        ],
-      },
-      { label: "Guard & Reception Panel", href: ROUTES.GUARD_RECEPTION_PANEL },
-      {
-        label: "Vehicle & Contractor",
-        children: [
-          { label: "Vehicle Registration", href: ROUTES.VEHICLE_REGISTRATION },
-          { label: "Vehicle Tracking", href: ROUTES.VEHICLE_TRACKING },
-          { label: "Contractor Passes", href: ROUTES.CONTRACTOR_PASSES },
-          { label: "Cargo/Delivery Logs", href: ROUTES.CARGO_DELIVERY_LOGS },
-        ],
-      },
-    ],
-  },
-  {
-    label: "Warehouse Management",
-    overviewHref: ROUTES.OPERATIONS_DASHBOARD,
-    children: [
-      { label: "Dashboard", href: ROUTES.OPERATIONS_DASHBOARD },
-      {
-        label: "Detentions",
-        children: [{ label: "Detention Memo", href: ROUTES.WAREHOUSE_DETENTION_MEMO }],
-      },
-      {
-        label: "Deposit Account",
-        children: [
-          { label: "Deposit Account Register", href: ROUTES.DEPOSIT_ACCOUNT_REGISTER },
-        ],
-      },
-      {
-        label: "Seizure & Receipt",
-        children: [
-          { label: "New Seizure Entry", href: ROUTES.NEW_SEIZURE_ENTRY },
-          { label: "Goods Receipt & Handover", href: ROUTES.GOODS_RECEIPT_HANDOVER },
-          { label: "AI Item Cataloging", href: ROUTES.AI_ITEM_CATALOGING },
-          { label: "QR Code Generation", href: ROUTES.QR_CODE_GENERATION },
-          { label: "Seizure Register", href: ROUTES.SEIZURE_REGISTER },
-        ],
-      },
-      { label: "Destruction", href: ROUTES.DESTRUCTION },
-      {
-        label: "Warehouse",
-        children: [
-          { label: "Warehouse Setup", href: ROUTES.WAREHOUSE_SETUP },
-          { label: "Zone & Location", href: ROUTES.ZONE_LOCATION_MANAGEMENT },
-          { label: "Storage Allocation", href: ROUTES.STORAGE_ALLOCATION },
-          { label: "Stock Reconciliation", href: ROUTES.STOCK_RECONCILIATION },
-          { label: "Release Inventory", href: ROUTES.RELEASE_INVENTORY },
-          { label: "Camera Integration", href: ROUTES.CAMERA_INTEGRATION },
-        ],
-      },
-      {
-        label: "Inventory Management",
-        children: [
-          { label: "Goods Receipt", href: ROUTES.GOODS_RECEIPT },
-          { label: "Stock Management", href: ROUTES.STOCK_MANAGEMENT },
-          { label: "Cycle Counting & Audit", href: ROUTES.CYCLE_COUNTING },
-          { label: "Inventory Valuation", href: ROUTES.INVENTORY_VALUATION },
-        ],
-      },
-      {
-        label: "Transfers & Handover",
-        children: [
-          { label: "Inter-Collectorate Transfer", href: ROUTES.INTER_COLLECTORATE_TRANSFER },
-          { label: "Internal Movement", href: ROUTES.INTERNAL_MOVEMENT },
-          { label: "Handover Requests", href: ROUTES.HANDOVER_REQUESTS },
-          { label: "Double Authentication", href: ROUTES.DOUBLE_AUTHENTICATION },
-          { label: "Transfer Tracking", href: ROUTES.TRANSFER_TRACKING },
-        ],
-      },
-      {
-        label: "Perishable Management",
-        children: [
-          { label: "Perishable Register", href: ROUTES.PERISHABLE_REGISTER },
-          { label: "Expiry Tracking", href: ROUTES.EXPIRY_TRACKING },
-          { label: "Priority Disposal Queue", href: ROUTES.PRIORITY_DISPOSAL_QUEUE },
-          { label: "Destruction Orders", href: ROUTES.DESTRUCTION_ORDERS },
-          { label: "Lot Creation", href: ROUTES.LOT_CREATION },
-          { label: "Item Valuation", href: ROUTES.ITEM_VALUATION },
-        ],
-      },
-      {
-        label: "Download Reports",
-        children: [
-          { label: "Standard Reports", href: ROUTES.STANDARD_REPORTS },
-          { label: "Custom Report Builder", href: ROUTES.CUSTOM_REPORT_BUILDER },
-          { label: "Export Center", href: ROUTES.EXPORT_CENTER },
-        ],
-      },
-      { label: "HS Codes file", href: ROUTES.HS_CODES_FILE },
-    ],
-  },
-  {
-    label: "Seizure Management",
-    overviewHref: ROUTES.SEIZURE_MANAGEMENT,
-    children: [
-      { label: "Dashboard", href: ROUTES.SEIZURE_MANAGEMENT },
-      { label: "Note Sheet", href: ROUTES.SEIZURE_MGMT_NOTE_SHEET },
-      {
-        label: "Detention",
-        children: [
-          { label: "New Detention Memo", href: ROUTES.DETENTION_MEMO },
-          { label: "Assessment", href: ROUTES.SEIZURE_MGMT_ASSESSMENT },
-          { label: "Reporting", href: ROUTES.SEIZURE_MGMT_DETENTION_REPORTING },
-        ],
-      },
-      {
-        label: "Recovery Memo",
-        children: [
-          { label: "Create Recovery Memo", href: ROUTES.SEIZURE_MGMT_RECOVERY_MEMO },
-          { label: "Reporting", href: ROUTES.SEIZURE_MGMT_RECOVERY_REPORTING },
-        ],
-      },
-      {
-        label: "Seizure Report",
-        children: [
-          { label: "Create Seizure Report", href: ROUTES.SEIZURE_MGMT_SEIZURE_REPORT },
-        ],
-      },
-      { label: "Reports", href: ROUTES.SEIZURE_MGMT_REPORTS },
-    ],
-  },
+  // {
+  //   label: "Visitor Management",
+  //   overviewHref: ROUTES.VISITOR_MANAGEMENT_OVERVIEW,
+  //   children: [
+  //     {
+  //       label: "Visitor Registration",
+  //       children: [
+  //         { label: "Pre-Registration", href: ROUTES.PRE_REGISTRATION },
+  //         { label: "Walk-In Registration", href: ROUTES.WALK_IN_REGISTRATION },
+  //         { label: "Calendar View", href: ROUTES.CALENDAR_VIEW },
+  //       ],
+  //     },
+  //     {
+  //       label: "Security & Screening",
+  //       children: [
+  //         { label: "Watchlist Screening", href: ROUTES.WATCHLIST_SCREENING },
+  //         { label: "Blacklist Management", href: ROUTES.BLACKLIST_MANAGEMENT },
+  //         { label: "Flagged Visitor Alerts", href: ROUTES.FLAGGED_VISITOR_ALERTS },
+  //       ],
+  //     },
+  //     {
+  //       label: "Access Control",
+  //       children: [
+  //         { label: "Zone Restrictions", href: ROUTES.ZONE_RESTRICTIONS },
+  //         { label: "Gate Integration", href: ROUTES.GATE_INTEGRATION },
+  //         { label: "Escort Requirement", href: ROUTES.ESCORT_REQUIREMENT },
+  //       ],
+  //     },
+  //     {
+  //       label: "Host & Department",
+  //       children: [
+  //         { label: "Visitor Notifications", href: ROUTES.VISITOR_NOTIFICATIONS },
+  //         { label: "Upcoming Visits", href: ROUTES.UPCOMING_VISITS },
+  //         { label: "Visitor History", href: ROUTES.VISITOR_HISTORY },
+  //       ],
+  //     },
+  //     { label: "Guard & Reception Panel", href: ROUTES.GUARD_RECEPTION_PANEL },
+  //     {
+  //       label: "Vehicle & Contractor",
+  //       children: [
+  //         { label: "Vehicle Registration", href: ROUTES.VEHICLE_REGISTRATION },
+  //         { label: "Vehicle Tracking", href: ROUTES.VEHICLE_TRACKING },
+  //         { label: "Contractor Passes", href: ROUTES.CONTRACTOR_PASSES },
+  //         { label: "Cargo/Delivery Logs", href: ROUTES.CARGO_DELIVERY_LOGS },
+  //       ],
+  //     },
+  //   ],
+  // },
+  // {
+  //   label: "Warehouse Management",
+  //   overviewHref: ROUTES.OPERATIONS_DASHBOARD,
+  //   children: [
+  //     { label: "Dashboard", href: ROUTES.OPERATIONS_DASHBOARD },
+  //     {
+  //       label: "Detentions",
+  //       children: [{ label: "Detention Memo", href: ROUTES.WAREHOUSE_DETENTION_MEMO }],
+  //     },
+  //     {
+  //       label: "Deposit Account",
+  //       children: [
+  //         { label: "Deposit Account Register", href: ROUTES.DEPOSIT_ACCOUNT_REGISTER },
+  //       ],
+  //     },
+  //     {
+  //       label: "Seizure & Receipt",
+  //       children: [
+  //         { label: "New Seizure Entry", href: ROUTES.NEW_SEIZURE_ENTRY },
+  //         { label: "Goods Receipt & Handover", href: ROUTES.GOODS_RECEIPT_HANDOVER },
+  //         { label: "AI Item Cataloging", href: ROUTES.AI_ITEM_CATALOGING },
+  //         { label: "QR Code Generation", href: ROUTES.QR_CODE_GENERATION },
+  //         { label: "Seizure Register", href: ROUTES.SEIZURE_REGISTER },
+  //       ],
+  //     },
+  //     { label: "Destruction", href: ROUTES.DESTRUCTION },
+  //     {
+  //       label: "Warehouse",
+  //       children: [
+  //         { label: "Warehouse Setup", href: ROUTES.WAREHOUSE_SETUP },
+  //         { label: "Zone & Location", href: ROUTES.ZONE_LOCATION_MANAGEMENT },
+  //         { label: "Storage Allocation", href: ROUTES.STORAGE_ALLOCATION },
+  //         { label: "Stock Reconciliation", href: ROUTES.STOCK_RECONCILIATION },
+  //         { label: "Release Inventory", href: ROUTES.RELEASE_INVENTORY },
+  //         { label: "Camera Integration", href: ROUTES.CAMERA_INTEGRATION },
+  //       ],
+  //     },
+  //     {
+  //       label: "Inventory Management",
+  //       children: [
+  //         { label: "Goods Receipt", href: ROUTES.GOODS_RECEIPT },
+  //         { label: "Stock Management", href: ROUTES.STOCK_MANAGEMENT },
+  //         { label: "Cycle Counting & Audit", href: ROUTES.CYCLE_COUNTING },
+  //         { label: "Inventory Valuation", href: ROUTES.INVENTORY_VALUATION },
+  //       ],
+  //     },
+  //     {
+  //       label: "Transfers & Handover",
+  //       children: [
+  //         { label: "Inter-Collectorate Transfer", href: ROUTES.INTER_COLLECTORATE_TRANSFER },
+  //         { label: "Internal Movement", href: ROUTES.INTERNAL_MOVEMENT },
+  //         { label: "Handover Requests", href: ROUTES.HANDOVER_REQUESTS },
+  //         { label: "Double Authentication", href: ROUTES.DOUBLE_AUTHENTICATION },
+  //         { label: "Transfer Tracking", href: ROUTES.TRANSFER_TRACKING },
+  //       ],
+  //     },
+  //     {
+  //       label: "Perishable Management",
+  //       children: [
+  //         { label: "Perishable Register", href: ROUTES.PERISHABLE_REGISTER },
+  //         { label: "Expiry Tracking", href: ROUTES.EXPIRY_TRACKING },
+  //         { label: "Priority Disposal Queue", href: ROUTES.PRIORITY_DISPOSAL_QUEUE },
+  //         { label: "Destruction Orders", href: ROUTES.DESTRUCTION_ORDERS },
+  //         { label: "Lot Creation", href: ROUTES.LOT_CREATION },
+  //         { label: "Item Valuation", href: ROUTES.ITEM_VALUATION },
+  //       ],
+  //     },
+  //     {
+  //       label: "Download Reports",
+  //       children: [
+  //         { label: "Standard Reports", href: ROUTES.STANDARD_REPORTS },
+  //         { label: "Custom Report Builder", href: ROUTES.CUSTOM_REPORT_BUILDER },
+  //         { label: "Export Center", href: ROUTES.EXPORT_CENTER },
+  //       ],
+  //     },
+  //     { label: "HS Codes file", href: ROUTES.HS_CODES_FILE },
+  //   ],
+  // },
+  // {
+  //   label: "Seizure Management",
+  //   overviewHref: ROUTES.SEIZURE_MANAGEMENT,
+  //   children: [
+  //     { label: "Dashboard", href: ROUTES.SEIZURE_MANAGEMENT },
+  //     { label: "Note Sheet", href: ROUTES.SEIZURE_MGMT_NOTE_SHEET },
+  //     {
+  //       label: "Detention",
+  //       children: [
+  //         { label: "New Detention Memo", href: ROUTES.DETENTION_MEMO },
+  //         { label: "Assessment", href: ROUTES.SEIZURE_MGMT_ASSESSMENT },
+  //         { label: "Reporting", href: ROUTES.SEIZURE_MGMT_DETENTION_REPORTING },
+  //       ],
+  //     },
+  //     {
+  //       label: "Recovery Memo",
+  //       children: [
+  //         { label: "Create Recovery Memo", href: ROUTES.SEIZURE_MGMT_RECOVERY_MEMO },
+  //         { label: "Reporting", href: ROUTES.SEIZURE_MGMT_RECOVERY_REPORTING },
+  //       ],
+  //     },
+  //     {
+  //       label: "Seizure Report",
+  //       children: [
+  //         { label: "Create Seizure Report", href: ROUTES.SEIZURE_MGMT_SEIZURE_REPORT },
+  //       ],
+  //     },
+  //     { label: "Reports", href: ROUTES.SEIZURE_MGMT_REPORTS },
+  //   ],
+  // },
   {
     label: "Human Resource",
     overviewHref: ROUTES.HR_DASHBOARD,
     children: [
       { label: "Employees", href: ROUTES.EMPLOYEES },
-      { label: "Mobile Alerts", href: ROUTES.MOBILE_ALERTS },
-      { label: "Phone Activity", href: ROUTES.PHONE_ACTIVITY },
+      // { label: "Mobile Alerts", href: ROUTES.MOBILE_ALERTS },
+      // { label: "Phone Activity", href: ROUTES.PHONE_ACTIVITY },
       { label: "Attendance", href: ROUTES.ATTENDANCE },
       { label: "Leave", href: ROUTES.LEAVE_MANAGEMENT },
       { label: "Payroll", href: ROUTES.PAYROLL },
       { label: "Recruitment", href: ROUTES.RECRUITMENT },
     ],
   },
-  {
-    label: "Armory",
-    children: [{ label: "Armory Dashboard", href: ROUTES.ARMORY }],
-  },
-  {
-    label: "Litigation Management",
-    children: [
-      {
-        label: "Cases",
-        children: [
-          { label: "FIR Registration", href: ROUTES.FIR_REGISTRATION },
-          { label: "Case File Creation", href: ROUTES.CASE_FILE_CREATION },
-          { label: "Court Proceedings", href: ROUTES.COURT_PROCEEDINGS },
-          { label: "Legal Documents", href: ROUTES.LEGAL_DOCUMENTS },
-          { label: "Case Status Tracking", href: ROUTES.CASE_STATUS_TRACKING },
-        ],
-      },
-    ],
-  },
-  {
-    label: "Auction Management",
-    children: [
-      { label: "ASO Portal Sync", href: ROUTES.ASO_PORTAL_SYNC },
-      { label: "Bidding Management", href: ROUTES.BIDDING_MANAGEMENT },
-      { label: "Sale Completion", href: ROUTES.SALE_COMPLETION },
-      { label: "Revenue Reports", href: ROUTES.REVENUE_REPORTS },
-    ],
-  },
+
+  // {
+  //   label: "Armory",
+  //   children: [{ label: "Armory Dashboard", href: ROUTES.ARMORY }],
+  // },
+  // {
+  //   label: "Litigation Management",
+  //   children: [
+  //     {
+  //       label: "Cases",
+  //       children: [
+  //         { label: "FIR Registration", href: ROUTES.FIR_REGISTRATION },
+  //         { label: "Case File Creation", href: ROUTES.CASE_FILE_CREATION },
+  //         { label: "Court Proceedings", href: ROUTES.COURT_PROCEEDINGS },
+  //         { label: "Legal Documents", href: ROUTES.LEGAL_DOCUMENTS },
+  //         { label: "Case Status Tracking", href: ROUTES.CASE_STATUS_TRACKING },
+  //       ],
+  //     },
+  //   ],
+  // },
+
+  // {
+  //   label: "Auction Management",
+  //   children: [
+  //     { label: "ASO Portal Sync", href: ROUTES.ASO_PORTAL_SYNC },
+  //     { label: "Bidding Management", href: ROUTES.BIDDING_MANAGEMENT },
+  //     { label: "Sale Completion", href: ROUTES.SALE_COMPLETION },
+  //     { label: "Revenue Reports", href: ROUTES.REVENUE_REPORTS },
+  //   ],
+  // },
   {
     label: "AI Monitoring & Analytics",
     children: [
