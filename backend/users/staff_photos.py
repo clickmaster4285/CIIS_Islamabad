@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import uuid
 from pathlib import Path
 
@@ -13,7 +14,7 @@ from .models import Staff
 
 logger = logging.getLogger(__name__)
 
-MAX_STAFF_PHOTOS = 5
+MAX_STAFF_PHOTOS = 8
 
 
 def _normalize_path(path: str) -> str:
@@ -44,7 +45,8 @@ def _media_file_exists(path: str) -> bool:
 
 
 def staff_display_photo_paths(staff: Staff) -> list[str]:
-    """Paths that actually exist on disk (HR photos, then face-enrollment images)."""
+    """Photos to show for this staff member: the HR photos that exist on disk; only when there
+    are none, the face-enrollment images (older staff enrolled from the Face Enrollment page)."""
     seen: set[str] = set()
     existing: list[str] = []
 
@@ -57,6 +59,10 @@ def staff_display_photo_paths(staff: Staff) -> list[str]:
 
     for path in staff_photo_paths(staff):
         _add(path)
+    if existing:
+        # The enrollment folder only holds training copies of these same photos (plus a
+        # profile crop), so listing it too would show every photo twice.
+        return existing
 
     from django.core.exceptions import ObjectDoesNotExist
 
@@ -83,11 +89,29 @@ def staff_display_photo_paths(staff: Staff) -> list[str]:
     return existing
 
 
+_POSE_NAME_RE = re.compile(r"(?:^|[_-])pose-([a-z_]+)$")
+_POSE_PATH_RE = re.compile(r"__([a-z_]+)\.[A-Za-z]+$")
+
+
+def photo_pose(path: str) -> str:
+    """Pose slot a stored staff photo was taken for ("" for older, unlabelled photos)."""
+    from recognition.services.pose import STAFF_PHOTO_POSES
+
+    m = _POSE_PATH_RE.search(path or "")
+    return m.group(1) if m and m.group(1) in STAFF_PHOTO_POSES else ""
+
+
 def _unique_staff_path(original_name: str) -> str:
+    """staff/<uuid>.<ext>, or staff/<uuid>__<pose>.<ext> when the browser named the file
+    "pose-<pose>.jpg" (guided capture), so the pose label survives with the photo."""
+    from recognition.services.pose import STAFF_PHOTO_POSES
+
     ext = Path(original_name or "photo.jpg").suffix.lower()
     if ext not in {".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp"}:
         ext = ".jpg"
-    return f"staff/{uuid.uuid4().hex}{ext}"
+    m = _POSE_NAME_RE.search(Path(original_name or "").stem.lower())
+    pose = m.group(1) if m and m.group(1) in STAFF_PHOTO_POSES else ""
+    return f"staff/{uuid.uuid4().hex}{'__' + pose if pose else ''}{ext}"
 
 
 def _save_uploaded_file(uploaded_file) -> str:
@@ -156,6 +180,13 @@ def _delete_removed_photos(staff: Staff, new_paths: list[str]) -> None:
             logger.warning("Could not delete old staff photo %s: %s", path, exc)
 
 
+def _clear_requested(request) -> bool:
+    raw = request.data.get("staff_photos_clear")
+    if raw is True:
+        return True
+    return str(raw or "").strip().lower() in {"1", "true", "yes"}
+
+
 def apply_staff_photo_uploads(staff: Staff, request) -> bool:
     """
     Merge kept paths + newly uploaded staff_photos files onto staff.staff_photos.
@@ -188,6 +219,10 @@ def apply_staff_photo_uploads(staff: Staff, request) -> bool:
             if len(merged) >= MAX_STAFF_PHOTOS:
                 break
         final_paths = merged
+    elif _clear_requested(request):
+        # Edit form: every photo was removed. Without this flag an empty keep list
+        # looks like "photos not sent" and the old photos silently stayed.
+        final_paths = []
     else:
         final_paths = staff_photo_paths(staff)
 

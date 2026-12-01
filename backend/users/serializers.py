@@ -339,19 +339,28 @@ def _apply_staff_photo_urls(data: dict, instance) -> dict:
 def attendance_face_status(staff) -> dict:
     """Attendance (InsightFace ArcFace 512-d) enrollment status shown on the staff pages."""
     from recognition.services.training import min_enrollment_images
+    from recognition.services.training_status import read_training_status
 
     required = min_enrollment_images()
     try:
         enrollment = staff.face_enrollment
     except Exception:
         enrollment = None
-    if enrollment is None:
-        return {"status": "not_enrolled", "label": "Not enrolled", "photos": 0, "required": required,
-                "model": None, "updated_at": None}
-    trained = bool(enrollment.is_trained)
-    photos = int(enrollment.total_images or 0)
-    if trained:
+    photo_checks = _staff_photo_checks(staff, enrollment)
+    # Training runs in the background after a save: "training" while it runs, "failed" (with
+    # the reason) if it could not build the embeddings.
+    job = read_training_status(staff.pk)
+    error = None
+    trained = bool(enrollment and enrollment.is_trained)
+    photos = int(enrollment.total_images or 0) if enrollment else 0
+    if job and job["state"] == "training":
+        status, label = "training", "Training…"
+    elif trained:
         status, label = "enrolled", "Enrolled"
+    elif job and job["state"] == "failed":
+        status, label, error = "failed", "Training failed", job["error"]
+    elif enrollment is None:
+        status, label = "not_enrolled", "Not enrolled"
     elif photos < required:
         status, label = "needs_photos", f"Needs {required - photos} more good photo{'s' if required - photos != 1 else ''}"
     else:
@@ -359,11 +368,41 @@ def attendance_face_status(staff) -> dict:
     return {
         "status": status,
         "label": label,
+        "error": error,
         "photos": photos,
         "required": required,
         "model": "InsightFace ArcFace (512-d)" if trained else None,
-        "updated_at": enrollment.updated_at,
+        "updated_at": enrollment.updated_at if enrollment else None,
+        "photo_checks": photo_checks,
     }
+
+
+def _staff_photo_checks(staff, enrollment) -> list[dict]:
+    """One entry per staff photo, in display order: pose slot, and whether the attendance face
+    could use it — with the reason when it could not ("pending" = not checked yet)."""
+    from pathlib import Path
+
+    from django.conf import settings
+
+    from recognition.services.training import read_photo_checks
+    from users.staff_photos import photo_pose, staff_photo_paths
+
+    prefix = settings.MEDIA_URL if str(settings.MEDIA_URL).endswith("/") else f"{settings.MEDIA_URL}/"
+    checks = {}
+    if enrollment is not None and enrollment.dataset_folder:
+        checks = read_photo_checks(Path(settings.MEDIA_ROOT) / enrollment.dataset_folder)
+    out = []
+    for i, path in enumerate(staff_photo_paths(staff)):
+        c = checks.get(path)
+        out.append({
+            "index": i,
+            "path": path,
+            "url": f"{prefix}{path.lstrip('/')}",
+            "pose": photo_pose(path),
+            "status": "pending" if c is None else ("ok" if c.get("ok") else "rejected"),
+            "message": "" if c is None else (c.get("message") or ""),
+        })
+    return out
 
 
 class StaffSerializer(serializers.ModelSerializer):

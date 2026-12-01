@@ -679,6 +679,13 @@ HQ_PUBLIC_URL = os.getenv("HQ_PUBLIC_URL", "").strip().rstrip("/")
 SYNC_API_KEY = os.getenv("SYNC_API_KEY", "").strip()
 SYNC_API_KEY_FILE = os.getenv("SYNC_API_KEY_FILE", "").strip()
 SYNC_API_KEYS = os.getenv("SYNC_API_KEYS", "").strip()
+# Alpha AI Tracker pulls the employee list from /api/integration/alpha/employees/ with this key.
+# Read-only, separate from the city-sync keys. Empty = the endpoint answers 404.
+ALPHA_INTEGRATION_API_KEY = os.getenv("ALPHA_INTEGRATION_API_KEY", "").strip()
+# After a staff save/delete, CIIS pings Alpha here so it syncs at once (users/alpha_notify.py).
+# Empty = no ping; Alpha still pulls on its own timer.
+ALPHA_SYNC_NOTIFY_URL = os.getenv("ALPHA_SYNC_NOTIFY_URL", "").strip()
+ALPHA_NOTIFY_DEBOUNCE_SEC = float(os.getenv("ALPHA_NOTIFY_DEBOUNCE_SEC", "0.2") or 0.2)
 # HQ: Ed25519 key that signs camera view passes. City: HQ's public key. Never in the DB.
 VIEW_PASS_KEY_DIR = os.getenv("VIEW_PASS_KEY_DIR", str(BASE_DIR / ".keys")).strip()
 # Key for encrypted DB columns (config/field_crypto.py). Empty = backend/.keys/field_encryption.key.

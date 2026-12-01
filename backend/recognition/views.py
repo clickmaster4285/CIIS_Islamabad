@@ -116,6 +116,33 @@ class EnrollmentStatusView(APIView):
         })
 
 
+class CheckStaffPhotoView(APIView):
+    """POST /api/recognition/check-photo/ — check one staff photo the moment it is taken.
+
+    multipart: image=<file> (a "pose" field is accepted and ignored).
+    Only checks whether the photo is blurred. This is the same check used when the attendance
+    face is built, so a photo accepted here is used. Nothing is saved. Reply: {accepted, message}.
+    """
+
+    permission_classes = [IsAdminOrHR]
+
+    def post(self, request):
+        import cv2
+        import numpy as np
+
+        upload = request.FILES.get("image")
+        if upload is None:
+            return Response({"error": "image file required"}, status=status.HTTP_400_BAD_REQUEST)
+        if upload.size > 10 * 1024 * 1024:
+            return Response({"accepted": False, "message": "Image is larger than 10 MB"})
+        image = cv2.imdecode(np.frombuffer(upload.read(), np.uint8), cv2.IMREAD_COLOR)
+        if image is None:
+            return Response({"accepted": False, "message": "Not a readable image. Use JPG or PNG"})
+
+        result = get_face_engine().check_clarity(image)
+        return Response({"accepted": bool(result.get("passed")), "message": result.get("message") or ""})
+
+
 class CaptureFaceView(APIView):
     permission_classes = [IsAdminOrHR]
 

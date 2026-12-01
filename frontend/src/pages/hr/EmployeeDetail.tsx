@@ -1,12 +1,15 @@
 import { useState } from "react"
+import { facePose } from "@/lib/face-poses"
 import { useParams, Link, useNavigate } from "react-router-dom"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   fetchStaffById,
+  refetchWhileFaceTraining,
   downloadStaffDocument,
   deleteStaff,
   resolveStaffPhotoGallery,
   resolveStaffProfileImageUrl,
+  normalizePhotoChecks,
   type StaffRecord,
 } from "@/lib/staff-api"
 import { ROUTES } from "@/routes/config"
@@ -231,6 +234,7 @@ export default function EmployeeDetailPage() {
     queryKey: ["staff", staffId],
     queryFn: () => fetchStaffById(staffId),
     enabled: Number.isInteger(staffId),
+    refetchInterval: (query) => refetchWhileFaceTraining(query.state.data),
   })
 
   if (isLoading || !id) {
@@ -255,6 +259,7 @@ export default function EmployeeDetailPage() {
   }
 
   const s = staff as StaffRecord
+  const photoChecks = normalizePhotoChecks(s.attendance_face?.photo_checks)
   const created = s.created_at ? new Date(s.created_at).toLocaleString() : "—"
 
   return (
@@ -401,7 +406,15 @@ export default function EmployeeDetailPage() {
         >
           <div className="flex flex-wrap items-center gap-3">
             <AttendanceFaceBadge face={s.attendance_face} className="text-sm" />
-            {s.attendance_face?.status !== "enrolled" && (
+            {s.attendance_face?.status === "failed" ? (
+              <span className="text-sm text-red-700">
+                {s.attendance_face.error || "Training failed"}. Save the photos again to retry.
+              </span>
+            ) : s.attendance_face?.status === "training" ? (
+              <span className="text-sm text-muted-foreground">
+                Building the attendance face from the photos. This page updates by itself.
+              </span>
+            ) : s.attendance_face?.status !== "enrolled" && (
               <span className="text-sm text-muted-foreground">
                 Edit the employee and add clear, front-facing photos (one face per photo).
               </span>
@@ -423,6 +436,51 @@ export default function EmployeeDetailPage() {
               ],
             ]}
           />
+          {photoChecks.length > 0 && (
+            <div className="mt-4">
+              <p className="mb-2 text-sm font-medium">Photo check</p>
+              <ul className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {photoChecks.map((c, i) => (
+                  <li
+                    key={c.path}
+                    title={c.ok !== true ? c.reason : undefined}
+                    className={
+                      "overflow-hidden rounded-md border text-xs " +
+                      (c.ok === false
+                        ? "border-red-200 bg-red-50"
+                        : c.ok
+                          ? "border-emerald-200 bg-emerald-50"
+                          : "border-border bg-muted/40")
+                    }
+                  >
+                    <img
+                      src={resolveStaffProfileImageUrl(c.url) ?? c.url}
+                      alt={`Photo ${i + 1}`}
+                      className="aspect-video w-full bg-muted object-cover"
+                      loading="lazy"
+                    />
+                    <div className="px-2 py-1">
+                      <p className="truncate font-medium">
+                        {i + 1}. {facePose(c.pose)?.label ?? "Uploaded"}
+                      </p>
+                      {c.ok === false ? (
+                        <p className="text-red-700 line-clamp-2">Not accepted: {c.reason}</p>
+                      ) : c.ok ? (
+                        <p className="text-emerald-700">Accepted</p>
+                      ) : (
+                        <p className="text-muted-foreground">Not checked yet</p>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+              {photoChecks.some((c) => c.ok === false) && (
+                <p className="mt-2 text-xs text-muted-foreground">
+                  Edit the employee, remove the photos marked "Not accepted" and add new ones.
+                </p>
+              )}
+            </div>
+          )}
         </DetailSection>
 
         <DetailSection title="Personal information" icon={User}>

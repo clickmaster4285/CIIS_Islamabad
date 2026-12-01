@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/table"
 import {
   fetchEmployeesDirectory,
+  refetchWhileFaceTraining,
   deleteStaff,
   type StaffRecord,
 } from "@/lib/staff-api"
@@ -59,6 +60,7 @@ export default function EmployeesPage() {
   } = useQuery({
     queryKey: ["staff", "directory"],
     queryFn: fetchEmployeesDirectory,
+    refetchInterval: (query) => refetchWhileFaceTraining(query.state.data),
   })
 
   const error = queryError instanceof Error ? queryError.message : queryError ? String(queryError) : null

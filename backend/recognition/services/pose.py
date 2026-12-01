@@ -29,3 +29,44 @@ def yaw_bucket(yaw: float) -> str:
     if abs(yaw) < FRONT_YAW_DEG:
         return "front"
     return "side_a" if yaw > 0 else "side_b"
+
+
+# ── Guided staff photos (Add / Edit Staff) ─────────────────────────────────────────────
+# Eight labelled shots per person. Left/right and up/down are checked by how far the head is
+# turned or tilted, not by direction: webcam previews are often mirrored, so the sign of yaw
+# cannot tell the person's left from their right. All angles stay inside the enrollment limits
+# (face_engine.ENROLL_MAX_YAW_DEG / ENROLL_MAX_PITCH_DEG), so an accepted shot is also usable
+# for the attendance face.
+STAFF_PHOTO_POSES = (
+    "front", "left_slight", "left", "right_slight", "right", "up", "down", "front_return",
+)
+
+
+def check_staff_pose(pose: str, yaw: float, pitch: float) -> tuple[bool, str]:
+    """Does a photo's head angle match the pose slot it was taken for? Returns (ok, reason)."""
+    ay, ap = abs(yaw), abs(pitch)
+    if pose in ("front", "front_return"):
+        if ay > 12 or ap > 15:
+            return False, "Not facing the camera. Look straight at the camera"
+        return True, ""
+    if pose in ("left_slight", "right_slight"):
+        if ap > 20:
+            return False, "Keep your chin level while turning"
+        if ay < 8:
+            return False, "Turn your head a little to the side"
+        if ay > 25:
+            return False, "Turned too far for a slight turn. Turn back a little"
+        return True, ""
+    if pose in ("left", "right"):
+        if ap > 20:
+            return False, "Keep your chin level while turning"
+        if ay < 20:
+            return False, "Turn your head further to the side"
+        return True, ""
+    if pose in ("up", "down"):
+        if ay > 15:
+            return False, "Keep your face toward the camera while tilting"
+        if ap < 8:
+            return False, "Tilt your chin {} a little more".format("up" if pose == "up" else "down")
+        return True, ""
+    return True, ""  # unlabelled photo: quality check only

@@ -48,7 +48,7 @@ import { fetchPayrollRuns, type PayrollRunRecord } from "@/lib/payroll-api"
 import { REALTIME_INVALIDATE_EVENT } from "@/lib/realtime-socket"
 import { recognitionApi } from "@/lib/recognition-api"
 import { ALL_SOURCE_LOCATIONS, useSourceLocations } from "@/lib/source-location"
-import { fetchEmployeesDirectory, type StaffRecord } from "@/lib/staff-api"
+import { fetchEmployeesDirectory, refetchWhileFaceTraining, type StaffRecord } from "@/lib/staff-api"
 import { ROUTES, getEmployeeDetailPath } from "@/routes/config"
 
 const attendanceChartConfig = {
@@ -123,6 +123,7 @@ export default function HrDashboardPage() {
   const staffQuery = useQuery({
     queryKey: ["hr", "dashboard", "staff"],
     queryFn: fetchEmployeesDirectory,
+    refetchInterval: (query) => refetchWhileFaceTraining(query.state.data),
   })
   const attendanceQuery = useQuery({
     queryKey: ["hr", "dashboard", "attendance"],
@@ -263,7 +264,7 @@ export default function HrDashboardPage() {
       if (faceStatus === "enrolled") {
         enrolledFaces += 1
         row.enrolled += 1
-      } else if (faceStatus === "needs_photos" || faceStatus === "not_trained") {
+      } else if (faceStatus === "needs_photos" || faceStatus === "not_trained" || faceStatus === "training" || faceStatus === "failed") {
         pendingFaces += 1
       } else {
         notEnrolledFaces += 1

@@ -42,7 +42,30 @@ def train_enrollment(enrollment) -> dict:
 STAFF_PHOTO_PREFIX = "staffphoto_"
 
 
-def enroll_from_staff_photos(staff) -> dict:
+PHOTO_CHECKS_FILE = "photo_checks.json"
+
+
+def read_photo_checks(folder: Path) -> dict[str, dict]:
+    """Last enrollment result per staff photo path: {"ok": bool, "message": str}."""
+    import json
+
+    try:
+        data = json.loads((Path(folder) / PHOTO_CHECKS_FILE).read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def write_photo_checks(folder: Path, checks: dict[str, dict]) -> None:
+    import json
+
+    try:
+        (Path(folder) / PHOTO_CHECKS_FILE).write_text(json.dumps(checks), encoding="utf-8")
+    except OSError:
+        logger.warning("Could not write %s in %s", PHOTO_CHECKS_FILE, folder)
+
+
+def enroll_from_staff_photos(staff, *, recheck: bool = False) -> dict:
     """
     Build the attendance (InsightFace ArcFace 512-d) enrollment from the photos uploaded in Add / Edit Staff.
 
@@ -50,6 +73,9 @@ def enroll_from_staff_photos(staff) -> dict:
     enrollment folder as ``staffphoto_<hash>.jpg`` (webcam captures from the Face Enrollment page
     stay alongside it), photos removed from the staff record are dropped, and the enrollment is
     retrained. Fewer usable photos than ATTENDANCE_MIN_ENROLLMENT_IMAGES leaves it untrained.
+
+    ``recheck=True`` checks every photo again, including ones already copied (after the photo
+    rules change); a copy that now fails is removed so it is not trained on.
     """
     import hashlib
 
@@ -69,28 +95,39 @@ def enroll_from_staff_photos(staff) -> dict:
 
     wanted: set[str] = set()
     rejected: list[str] = []
+    previous_checks = read_photo_checks(folder)
+    checks: dict[str, dict] = {}  # per staff photo: usable or not, and why (shown on the staff page)
     for rel in paths:
         name = f"{STAFF_PHOTO_PREFIX}{hashlib.sha1(rel.encode('utf-8')).hexdigest()[:12]}.jpg"
         dest = folder / name
-        if dest.exists():
+        if dest.exists() and not recheck:
             wanted.add(name)
+            checks[rel] = previous_checks.get(rel) or {"ok": True, "message": ""}
             continue
         image = cv2.imread(str(Path(settings.MEDIA_ROOT) / rel))
         if image is None:
             rejected.append(f"{rel}: unreadable")
+            checks[rel] = {"ok": False, "message": "File could not be read. Upload it again"}
             continue
-        quality = engine.check_quality(image)
+        quality = engine.check_clarity(image)  # blur-only check, same as at capture
         save_image = quality.pop("image", None)
         if not quality.get("passed"):
-            rejected.append(f"{rel}: {quality.get('message') or 'quality check failed'}")
+            reason = quality.get("message") or "quality check failed"
+            rejected.append(f"{rel}: {reason}")
+            checks[rel] = {"ok": False, "message": reason}
+            dest.unlink(missing_ok=True)  # recheck: drop a copy accepted under the old rules
             continue
+        checks[rel] = {"ok": True, "message": ""}
         cv2.imwrite(str(dest), save_image if save_image is not None else engine.resize_max(image, 640))
         wanted.add(name)
-        if not enrollment.profile_image:
+        checks[rel] = {"ok": True, "reason": "Accepted"}
+        if not enrollment.profile_image and not recheck:
             enrollment.profile_image = engine.save_profile_image(
                 save_image if save_image is not None else image, staff.pk
             )
             enrollment.save(update_fields=["profile_image", "updated_at"])
+
+    write_photo_checks(folder, checks)
 
     for old in folder.glob(f"{STAFF_PHOTO_PREFIX}*.jpg"):
         if old.name not in wanted:
