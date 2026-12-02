@@ -42,24 +42,10 @@ def score_health(
 
     # Visibility subscore — purpose weighted; empty scene does not tank score hard
     vis_parts: list[float] = []
-    if visibility.get("expects_plate"):
-        if visibility.get("plate_detected"):
-            readable = str(visibility.get("plate_readable") or "POOR")
-            base = float(visibility.get("plate_visibility") or 0) * 100.0
-            if readable == "POOR":
-                base *= 0.55
-            elif readable == "FAIR":
-                base *= 0.8
-            vis_parts.append(base)
-        else:
-            # No plate in frame — mild penalty only (scene may be empty)
-            vis_parts.append(70.0)
     if visibility.get("expects_face"):
         vis_parts.append(float(visibility.get("face_visibility") or 0) * 100.0 if visibility.get("face_detected") else 70.0)
-    if visibility.get("expects_person") and "anpr" not in purposes_l:
+    if visibility.get("expects_person"):
         vis_parts.append(float(visibility.get("person_visibility") or 0) * 100.0 if visibility.get("person_detected") else 75.0)
-    if visibility.get("expects_vehicle"):
-        vis_parts.append(float(visibility.get("vehicle_visibility") or 0) * 100.0 if visibility.get("vehicle_detected") else 75.0)
     visibility_score = _clamp(sum(vis_parts) / len(vis_parts)) if vis_parts else 80.0
 
     overall = _clamp(0.45 * image_score + 0.30 * stream_score + 0.25 * visibility_score)

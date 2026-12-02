@@ -44,7 +44,6 @@ const TOOL_LABELS: Record<string, string> = {
   search_cameras: "Searched cameras",
   camera_details: "Checked camera",
   search_detections: "Searched detections",
-  search_vehicles: "Searched ANPR",
   search_people: "Searched people",
   person_journey: "Traced journey",
   officer_locations: "Located officers",

@@ -76,7 +76,7 @@ export function AiAnalyticsPanel({ data, rangeLabel }: { data?: AnalyticsData; r
   const byClass = (data?.by_class ?? []).map((r) => ({ label: r.name, count: r.count }))
   const topCams = (data?.top_alert_cameras ?? []).map((r) => ({ label: `${r.camera} · ${r.location}`, count: r.count }))
   const overTime = data?.over_time ?? []
-  const hasTrend = overTime.some((r) => r.people || r.vehicles || r.weapons || r.plates)
+  const hasTrend = overTime.some((r) => r.people)
   const bucket = data?.range.bucket === "hour" ? "per hour" : "per day"
 
   return (
@@ -90,7 +90,7 @@ export function AiAnalyticsPanel({ data, rangeLabel }: { data?: AnalyticsData; r
           <Panel title="Detections by object type" note="Top 8 + other">
             <RankBars rows={byClass} name="Detections" />
           </Panel>
-          <Panel title="Top alert cameras" note="Weapons + AI alerts">
+          <Panel title="Top alert cameras" note="AI alerts">
             <RankBars rows={topCams} name="Alerts" />
           </Panel>
         </div>

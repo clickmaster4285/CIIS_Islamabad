@@ -18,7 +18,7 @@ import {
 } from "@/components/ui/select"
 import { ScrollArea } from "@/components/ui/scroll-area"
 
-const TRIGGER_EVENTS = ["Intrusion", "Line cross", "Loitering", "Face match", "LPR hit", "Fire", "Fighting", "Fall"]
+const TRIGGER_EVENTS = ["Intrusion", "Line cross", "Loitering", "Face match", "Phone use", "Fighting", "Fall"]
 const SEVERITIES = ["Critical", "High", "Medium", "Low"]
 const ALERT_ACTIONS = ["Email", "SMS", "App", "Webhook", "Record"]
 

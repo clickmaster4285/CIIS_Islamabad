@@ -247,7 +247,6 @@ const ROLE_PATH_RULES: Record<RestrictedRole, PathRule> = {
       ROUTES.VEHICLE_TRACKING,
       ROUTES.CONTRACTOR_PASSES,
       ROUTES.CARGO_DELIVERY_LOGS,
-      ROUTES.VEHICLE_DATABASE,
     ],
     patterns: [
       /^\/goods-receipt\/[^/]+$/,
@@ -257,8 +256,6 @@ const ROLE_PATH_RULES: Record<RestrictedRole, PathRule> = {
       // allow incident management subpaths
       /^\/incident-management(\/.*)?$/,
       /^\/ai-incident-management(\/.*)?$/,
-      // allow vehicle database details
-      /^\/vehicle-database(\/.*)?$/,
     ],
   },
   EXAMINATION_OFFICER: {

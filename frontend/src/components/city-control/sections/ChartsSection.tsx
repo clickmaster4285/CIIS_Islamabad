@@ -43,9 +43,6 @@ export function ChartsSection({ cityId }: { cityId: string }) {
                 <Tooltip />
                 <Legend wrapperStyle={{ fontSize: 11 }} />
                 <Line type="monotone" dataKey="people" name="People" stroke="#7552E8" strokeWidth={2} dot={false} />
-                <Line type="monotone" dataKey="vehicles" name="Vehicles" stroke="#0875E1" strokeWidth={2} dot={false} />
-                <Line type="monotone" dataKey="weapons" name="Weapons" stroke="#FF4D59" strokeWidth={2} dot={false} />
-                <Line type="monotone" dataKey="plates" name="Plates" stroke="#12A66A" strokeWidth={2} dot={false} />
               </LineChart>
             </ResponsiveContainer>
           </div>

@@ -312,7 +312,7 @@ function JourneyPath({ stops }: { stops: JourneyStop[] }) {
 
 function TimelineItem({ event, stepLabel }: { event: JourneyEventRecord; stepLabel?: string }) {
   const iconType = journeyEventIconType(event.event_type)
-  const isWeapon = event.event_type === "weapon_detected"
+  const isPhoneUse = (event.event_type || "").includes("phone")
   const snapshot = eventSnapshotUrl(event)
   const isCameraEvent = iconType === "camera" || iconType === "user"
 
@@ -321,7 +321,7 @@ function TimelineItem({ event, stepLabel }: { event: JourneyEventRecord; stepLab
       <div className="flex flex-col items-center">
         <div
           className={`flex h-9 w-9 items-center justify-center rounded-full border ${
-            isWeapon ? "bg-red-100 border-red-300 text-red-700" : "bg-muted"
+            isPhoneUse ? "bg-amber-100 border-amber-300 text-amber-700" : "bg-muted"
           }`}
         >
           <EventIcon type={iconType} />
@@ -338,9 +338,9 @@ function TimelineItem({ event, stepLabel }: { event: JourneyEventRecord; stepLab
                 </span>
               ) : null}
               <p className="font-medium text-sm">{plainEventTitle(event)}</p>
-              {isWeapon ? (
+              {isPhoneUse ? (
                 <Badge variant="destructive" className="text-[10px]">
-                  Security alert
+                  Using phone
                 </Badge>
               ) : null}
             </div>

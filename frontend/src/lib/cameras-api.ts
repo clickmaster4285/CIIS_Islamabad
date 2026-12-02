@@ -1,29 +1,25 @@
 import { API_BASE_URL, getAuthHeaders, getAuthHeadersFormData, getStoredToken, withUrlToken } from "@/lib/api";
 
-export type CameraPurpose =
-  | "general_objects"
-  | "custom_objects"
-  | "smoke_fire"
-  | "weapon"
-  | "face_recognition"
-  | "attendance"
-  | "anpr"
-  // Legacy (normalized server-side)
-  | "object_detection"
-  | "surveillance"
-  | "zone_monitoring"
-  | "thermal";
+export type CameraPurpose = "face_recognition" | "attendance" | "phone_detection";
 
-/** All selectable AI models — default when creating a camera. */
-export const ALL_CAMERA_PURPOSES: CameraPurpose[] = [
-  "general_objects",
-  "custom_objects",
-  "smoke_fire",
-  "weapon",
-  "face_recognition",
-  "attendance",
-  "anpr",
-];
+/** Selectable AI models, with their display labels. */
+export const ALL_CAMERA_PURPOSES: CameraPurpose[] = ["face_recognition", "attendance", "phone_detection"];
+
+export const CAMERA_PURPOSE_LABELS: Record<CameraPurpose, string> = {
+  face_recognition: "Face Recognition",
+  attendance: "Attendance Check-in",
+  phone_detection: "Mobile Phone Detection",
+};
+
+/** One-line explanation shown under each service in the camera form. */
+export const CAMERA_PURPOSE_HINTS: Record<CameraPurpose, string> = {
+  face_recognition: "Track people and identify known / unknown faces.",
+  attendance: "Mark staff check-in when a known face is seen.",
+  phone_detection: "Detect mobile phones and alert when a person is using one.",
+};
+
+/** Default AI models for a newly created camera. */
+export const DEFAULT_CAMERA_PURPOSES: CameraPurpose[] = ["face_recognition"];
 
 export type NvrBrand = "hikvision" | "dahua" | "uniview" | "generic";
 
@@ -194,7 +190,6 @@ export type DetectionEventsQuery = {
   q?: string;
   is_alert?: boolean;
   class_name?: string;
-  vehicle_only?: boolean;
   as_of?: string;
   as_of_id?: number;
   /** Location code from Locations & Sync (HQ Super Admin only). */
@@ -492,7 +487,17 @@ export async function fetchCameras(params?: {
 export async function fetchCameraPurposes(): Promise<CameraPurposeOption[]> {
   const res = await fetch(`${API}/cameras/purposes/`, { headers: getAuthHeaders() });
   if (!res.ok) throw new Error("Failed to load camera purposes");
-  return res.json();
+  const rows = (await res.json()) as CameraPurposeOption[];
+  // Only the supported AI models; fall back to local labels if the server list is empty/stale.
+  const known = (Array.isArray(rows) ? rows : []).filter((o) => ALL_CAMERA_PURPOSES.includes(o.value));
+  return known.length
+    ? known
+    : ALL_CAMERA_PURPOSES.map((value) => ({ value, label: CAMERA_PURPOSE_LABELS[value] }));
+}
+
+/** Display label for a camera purpose code. */
+export function cameraPurposeLabel(value: string): string {
+  return CAMERA_PURPOSE_LABELS[value as CameraPurpose] ?? value;
 }
 
 export async function createCamera(payload: CameraWritePayload): Promise<CameraRecord> {
@@ -503,8 +508,8 @@ export async function createCamera(payload: CameraWritePayload): Promise<CameraR
       status: "Online",
       is_active: true,
       zone: "",
-      purpose: ALL_CAMERA_PURPOSES[0],
-      purposes: [...ALL_CAMERA_PURPOSES],
+      purpose: DEFAULT_CAMERA_PURPOSES[0],
+      purposes: [...DEFAULT_CAMERA_PURPOSES],
       ...payload,
     }),
   });
@@ -537,6 +542,9 @@ export async function fetchMlLiveDetections(cameraId: number): Promise<{
     alert?: boolean;
     track_id?: number | null;
     person_qr?: string | null;
+    /** Person detections only: true when the person is holding / using a phone. */
+    using_phone?: boolean;
+    phone_conf?: number;
   }>;
   count: number;
   frame_width?: number;
@@ -590,7 +598,6 @@ export async function fetchDetectionEventsPage(
   if (query.date_to) params.set("date_to", query.date_to);
   if (query.q?.trim()) params.set("q", query.q.trim());
   if (query.class_name?.trim()) params.set("class_name", query.class_name.trim());
-  if (query.vehicle_only) params.set("vehicle_only", "true");
   if (query.is_alert === true) params.set("is_alert", "true");
   if (query.is_alert === false) params.set("is_alert", "false");
   if (query.as_of) params.set("as_of", query.as_of);
@@ -864,150 +871,6 @@ export async function fetchPersonIdentities(limit = 50): Promise<{
     cache: "no-store",
   });
   if (!res.ok) throw new Error(`Failed to load persons (${res.status})`);
-  return res.json();
-}
-
-export type PlateCapture = {
-  timestamp: string;
-  camera_key: string;
-  plate_number: string;
-  det_conf: number;
-  ocr_conf: number;
-  plate_image: string;
-  frame_image: string;
-  accepted: boolean;
-};
-
-export type PlateCaptureSummary = {
-  anpr_cameras: number;
-  reads_today: number;
-  accepted_today: number;
-  unique_plates_today: number;
-  match_rate: number;
-  total_captures: number;
-};
-
-export async function fetchPlateCaptures(opts?: {
-  page?: number;
-  page_size?: number;
-  camera_key?: string;
-  q?: string;
-  plate_number?: string;
-  date_from?: string;
-  date_to?: string;
-  cleanup?: boolean;
-}): Promise<{
-  count: number;
-  page: number;
-  page_size: number;
-  total_pages: number;
-  summary: PlateCaptureSummary;
-  cleanup?: { removed_rows: number; deleted_files: number };
-  results: PlateCapture[];
-}> {
-  const params = new URLSearchParams();
-  params.set("page", String(opts?.page ?? 1));
-  params.set("page_size", String(opts?.page_size ?? 25));
-  if (opts?.camera_key) params.set("camera_key", opts.camera_key);
-  if (opts?.q) params.set("q", opts.q);
-  if (opts?.plate_number) params.set("plate_number", opts.plate_number);
-  if (opts?.date_from) params.set("date_from", opts.date_from);
-  if (opts?.date_to) params.set("date_to", opts.date_to);
-  params.set("cleanup", opts?.cleanup === true ? "true" : "false");
-  const res = await fetch(`${API}/cameras/plate-captures/?${params.toString()}`, {
-    headers: getAuthHeaders(),
-    cache: "no-store",
-  });
-  if (!res.ok) throw new Error(`Failed to load plate captures (${res.status})`);
-  return res.json();
-}
-
-export type VehicleJourneySighting = {
-  index: number;
-  timestamp: string;
-  camera_key: string;
-  camera_name: string;
-  camera_code: string;
-  location: string;
-  zone: string;
-  plate_number: string;
-  det_conf: number;
-  ocr_conf: number;
-  plate_image: string;
-  frame_image: string;
-};
-
-export type VehicleJourneyCamera = {
-  camera_key: string;
-  camera_name: string;
-  location: string;
-  zone: string;
-};
-
-export type VehicleJourney = {
-  plate_key: string;
-  plate_number: string;
-  ocr_variants: string[];
-  sighting_count: number;
-  pass_count: number;
-  camera_count: number;
-  cameras: VehicleJourneyCamera[];
-  route: string[];
-  first_seen: string;
-  last_seen: string;
-  first_camera: string;
-  last_camera: string;
-  plate_image: string;
-  frame_image: string;
-  path?: VehicleJourneySighting[];
-};
-
-export type VehicleJourneySummary = {
-  total_vehicles: number;
-  repeat_vehicles: number;
-  multi_camera: number;
-  total_sightings: number;
-};
-
-export async function fetchVehicleJourneys(opts?: {
-  page?: number;
-  page_size?: number;
-  q?: string;
-  min_passes?: number;
-  date_from?: string;
-  date_to?: string;
-}): Promise<{
-  count: number;
-  page: number;
-  page_size: number;
-  total_pages: number;
-  min_passes: number;
-  summary: VehicleJourneySummary;
-  results: VehicleJourney[];
-}> {
-  const params = new URLSearchParams();
-  params.set("page", String(opts?.page ?? 1));
-  params.set("page_size", String(opts?.page_size ?? 25));
-  params.set("min_passes", String(opts?.min_passes ?? 2));
-  if (opts?.q) params.set("q", opts.q);
-  if (opts?.date_from) params.set("date_from", opts.date_from);
-  if (opts?.date_to) params.set("date_to", opts.date_to);
-  const res = await fetch(`${API}/cameras/vehicle-journeys/?${params.toString()}`, {
-    headers: getAuthHeaders(),
-    cache: "no-store",
-  });
-  if (!res.ok) throw new Error(`Failed to load vehicle journeys (${res.status})`);
-  return res.json();
-}
-
-export async function fetchVehicleJourney(plateKey: string): Promise<VehicleJourney> {
-  const key = encodeURIComponent(plateKey.trim());
-  const res = await fetch(`${API}/cameras/vehicle-journeys/${key}/`, {
-    headers: getAuthHeaders(),
-    cache: "no-store",
-  });
-  if (res.status === 404) throw new Error("No journey found for this plate.");
-  if (!res.ok) throw new Error(`Failed to load vehicle journey (${res.status})`);
   return res.json();
 }
 

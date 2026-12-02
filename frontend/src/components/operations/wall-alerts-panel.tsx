@@ -28,16 +28,11 @@ import { cn } from "@/lib/utils"
 
 function isCritical(className: string): boolean {
   const cls = (className || "").toLowerCase()
-  return (
-    cls.includes("weapon") ||
-    cls === "gun" ||
-    cls === "fire" ||
-    cls.includes("flame") ||
-    cls === "crowd"
-  )
+  return cls.includes("phone") || cls === "crowd"
 }
 
 function titleFor(className: string): string {
+  if ((className || "").toLowerCase().includes("phone")) return "Using Phone"
   const pretty = (className || "").trim().replace(/[_-]+/g, " ")
   if (!pretty) return "Detection"
   return pretty.replace(/\b\w/g, (c) => c.toUpperCase())

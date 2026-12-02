@@ -1,5 +1,4 @@
 import { useState } from "react"
-import { Flame } from "lucide-react"
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts"
 import type { CityCustomsSection, CityRangeDays } from "@/lib/city-section-api"
 import { cn } from "@/lib/utils"
@@ -39,20 +38,20 @@ export function CustomsSection({ cityId }: { cityId: string }) {
   const { data, error, loading } = useCitySection<CityCustomsSection>(cityId, "customs", { days })
 
   if (!data) return <LoadState error={error} loading={loading} />
-  const { warehouse, distributions, destruction_alerts: fire, gate_today: gate, security_alerts: sec } = data
+  const { warehouse, distributions, gate_today: gate, security_alerts: sec } = data
   const totalScans = gate.scans_allowed + gate.scans_denied
 
   return (
     <div className="space-y-4">
       <SectionHeader
         title={`Customs Operations — ${data.city.name}`}
-        subtitle={`Distributions & alerts: ${data.range_label} · Gate: today · Warehouse: current stock`}
+        subtitle={`Distributions & security alerts: ${data.range_label} · Gate: today · Warehouse: current stock`}
         loading={loading}
       >
         <RangePicker value={days} onChange={setDays} />
       </SectionHeader>
 
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-6">
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-5">
         <StatTile label="Warehouse items" value={warehouse.items.toLocaleString()} tone="blue" note="In stock records" />
         <StatTile
           label="Distributions"
@@ -60,7 +59,6 @@ export function CustomsSection({ cityId }: { cityId: string }) {
           tone="purple"
           note={`${distributions.destructed} destructed · ${distributions.inventory} to inventory`}
         />
-        <StatTile label="Fire / smoke alerts" value={fire.open} tone={fire.open ? "red" : "gray"} note={`open · ${fire.in_range} this period`} />
         <StatTile label="Visitors today" value={gate.visitors} tone="green" note={`${gate.on_premises} on premises · ${gate.exited} exited`} />
         <StatTile label="Vehicles today" value={gate.vehicles} tone="blue" note="Registered at the gate" />
         <StatTile label="Security alerts" value={sec.open} tone={sec.open ? "orange" : "gray"} note={`open · ${sec.in_range} this period`} />
@@ -159,7 +157,7 @@ export function CustomsSection({ cityId }: { cityId: string }) {
         </div>
       </Card>
 
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4">
         <Card title="Memo distributions (latest 10)">
           <table className="w-full text-left text-[12px]">
             <thead>
@@ -179,7 +177,6 @@ export function CustomsSection({ cityId }: { cityId: string }) {
                   <tr key={`${r.at}-${i}`} className="border-b border-[#F2F7FC]">
                     <td className="py-2 pr-2 font-semibold text-[#102C55]">
                       {r.case_no || "—"}
-                      {r.smoke_fire ? <Flame className="ml-1 inline h-3.5 w-3.5 text-[#FF4D59]" aria-label="Smoke / fire detected" /> : null}
                     </td>
                     <td className="py-2 pr-2 text-[#607DA5]">{r.outcome}</td>
                     <td className="py-2 pr-2 text-[#607DA5]">{r.status}</td>
@@ -190,28 +187,6 @@ export function CustomsSection({ cityId }: { cityId: string }) {
               )}
             </tbody>
           </table>
-        </Card>
-
-        <Card title="Fire / smoke alerts (latest 10)">
-          {fire.recent.length === 0 ? (
-            <p className="py-6 text-center text-[13px] text-[#607DA5]">No fire or smoke alerts in this period.</p>
-          ) : (
-            <ul className="space-y-2">
-              {fire.recent.map((r, i) => (
-                <li key={`${r.at}-${i}`} className="rounded-lg border border-[#F2F7FC] p-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[12px] font-semibold text-[#102C55]">{r.case_no || "No case no."}</span>
-                    <div className="flex items-center gap-2">
-                      <SeverityPill severity={r.severity} />
-                      <AckPill acknowledged={r.acknowledged} />
-                    </div>
-                  </div>
-                  <p className="mt-1 text-[12px] text-[#607DA5]">{r.message}</p>
-                  <p className="mt-0.5 text-[11px] text-[#90A7C4]">{r.time} · {r.ago}</p>
-                </li>
-              ))}
-            </ul>
-          )}
         </Card>
       </div>
 

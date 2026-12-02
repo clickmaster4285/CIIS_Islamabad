@@ -51,7 +51,7 @@ import {
 const LAYOUTS = ["1x1", "2x2", "3x3", "4x4", "6x6", "Custom"]
 const CAMERA_TYPES = ["Fixed", "PTZ", "Thermal", "360"]
 const CAMERA_STATUSES = ["Online", "Offline", "Recording", "Alert"]
-const TRACK_TYPES = ["Person", "Vehicle", "Any"]
+const TRACK_TYPES = ["Person", "Mobile phone", "Any"]
 const DE_NOISE = ["Off", "Low", "Med", "High"]
 const ROTATIONS = ["0", "90", "180", "270"]
 const ASPECT_RATIOS = ["4:3", "16:9", "Original"]

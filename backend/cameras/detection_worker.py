@@ -107,7 +107,7 @@ def _poll_camera(camera_id: int) -> int:
 
     detections = result.get("detections") or []
     if not detections:
-        # Empty frame still clears crowd / fire / smoke / weapon alerts and counts as a
+        # Empty frame still clears crowd / phone-use alerts and counts as a
         # missed poll toward object exits.
         return save_detection_batch(camera, [])
 

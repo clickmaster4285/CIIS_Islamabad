@@ -107,10 +107,10 @@ def main() -> int:
     time.sleep(1.0)
 
     purposes = [
-        ["general_objects", "custom_objects", "smoke_fire", "weapon", "face_recognition", "attendance", "anpr"],
+        ["face_recognition", "attendance", "phone_detection"],
         ["face_recognition", "attendance"],
-        ["general_objects"],
-        ["anpr", "smoke_fire"],
+        ["face_recognition"],
+        ["phone_detection"],
     ]
     totals: dict[str, list[int]] = {}
     for start in range(0, len(frames), args.batch):
@@ -146,17 +146,6 @@ def main() -> int:
                         )[0],
                     )
                 )
-            if "custom" in pre:
-                ids = live_stream.custom_only_class_ids(mgr._custom_model)
-                checks.append(("custom", mgr._predict(mgr._custom_model, infer_frame, classes=ids or None, tag="custom")[0]))
-            if "smoke" in pre:
-                checks.append(
-                    ("smoke", mgr._predict(mgr._smoke_model, infer_frame, min_conf=live_stream.SMOKE_FIRE_MIN_CONF, tag="smoke")[0])
-                )
-            if "weapon" in pre:
-                checks.append(
-                    ("weapon", mgr._predict(mgr._weapon_model, infer_frame, min_conf=live_stream.WEAPON_MIN_CONF, tag="weapon")[0])
-                )
             # Coco with people must have pose prefetched (pose needs persons)
             coco_has_person = "coco" in pre and 0 in (pre["coco"].boxes.cls.int().tolist() if len(pre["coco"].boxes) else [])
             if coco_has_person and mgr._pose_model is not None:
@@ -173,7 +162,6 @@ def main() -> int:
                 if ids is not None:
                     got = set(pre["coco"].boxes.cls.int().tolist())
                     assert got <= set(ids), f"{key}: classes {got - set(ids)} outside filter"
-        mgr._specialist_count.clear()
 
     ok = True
     for tag, (m, a, b) in totals.items():

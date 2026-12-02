@@ -464,7 +464,7 @@ OBJECT_STALE_VISIT_MINUTES = int(os.getenv("OBJECT_STALE_VISIT_MINUTES", "10"))
 # Motion clips: ML nodes record 10-30 s video when objects move; background workers collect them
 MOTION_CLIP_PULL_ENABLED = os.getenv("MOTION_CLIP_PULL_ENABLED", "True").lower() in ("true", "1", "yes")
 MOTION_CLIP_PULL_INTERVAL_SEC = float(os.getenv("MOTION_CLIP_PULL_INTERVAL_SEC", "10"))
-# Clips older than this are deleted (0 = keep forever); weapon / fire / smoke clips kept longer
+# Clips older than this are deleted (0 = keep forever); legacy "danger" clips (old weapon / fire alerts) kept longer
 MOTION_CLIP_RETENTION_DAYS = int(os.getenv("MOTION_CLIP_RETENTION_DAYS", "7"))
 MOTION_CLIP_DANGER_RETENTION_DAYS = int(os.getenv("MOTION_CLIP_DANGER_RETENTION_DAYS", "90"))
 # All clips together stay under this size; oldest normal clips go first (0 = no cap)
@@ -473,10 +473,11 @@ MOTION_CLIP_MAX_GB = float(os.getenv("MOTION_CLIP_MAX_GB", "200"))
 CROWD_ALERT_ENABLED = os.getenv("CROWD_ALERT_ENABLED", "true").strip().lower() in ("true", "1", "yes")
 CROWD_ALERT_THRESHOLD = int(os.getenv("CROWD_ALERT_THRESHOLD", "10"))
 CROWD_ALERT_MIN_CONFIDENCE = float(os.getenv("CROWD_ALERT_MIN_CONFIDENCE", "0.25"))
-# Same episode technique for fire / smoke / weapon alerts (save once + notify once)
+# Same episode technique for phone-use alerts (person using a phone on phone_detection cameras:
+# save once + notify once per episode)
 ALERT_EPISODE_ENABLED = os.getenv("ALERT_EPISODE_ENABLED", "true").strip().lower() in ("true", "1", "yes")
 ALERT_EPISODE_MIN_CONFIDENCE = float(os.getenv("ALERT_EPISODE_MIN_CONFIDENCE", "0.25"))
-# Fire / smoke / weapon staying at the same spot on a camera is alerted once per this many hours (0 = off)
+# A phone-use alert at the same spot on a camera is raised once per this many hours (0 = off)
 ALERT_SAME_SPOT_HOURS = float(os.getenv("ALERT_SAME_SPOT_HOURS", "12"))
 
 # Attendance — decision engine. Faces are recognised by the ML node's GPU face engine

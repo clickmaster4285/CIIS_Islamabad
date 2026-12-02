@@ -24,3 +24,7 @@ for _env_key, _env_val in (
 def load_ml_env() -> None:
     if _ENV_FILE.is_file():
         load_dotenv(dotenv_path=_ENV_FILE)
+    # Small, non-spinning ONNX Runtime thread pools (see ort_tuning.py).
+    from ort_tuning import install as _install_ort_tuning
+
+    _install_ort_tuning()

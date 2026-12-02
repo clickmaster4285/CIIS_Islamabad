@@ -13,11 +13,10 @@ from users.models import User
 from .distribution_service import (
     StockSyncError,
     complete_distribution,
-    report_destruction_detection,
     start_distribution_recording,
     sync_stock_items,
 )
-from .models import DestructionAlert, FireSmokeDetectionLog, MemoDistribution, WarehouseStockItem
+from .models import DestructionAlert, MemoDistribution, WarehouseStockItem
 from .permissions import (
     DESTRUCTION_ALERT_ROLES,
     CanWriteWarehouse,
@@ -29,7 +28,6 @@ from .permissions import (
 )
 from .serializers import (
     DestructionAlertSerializer,
-    FireSmokeDetectionLogSerializer,
     MemoDistributionSerializer,
     WarehouseStockItemSerializer,
 )
@@ -177,43 +175,6 @@ class MemoDistributionCompleteAPIView(APIView):
         return Response(MemoDistributionSerializer(session, context={"request": request}).data)
 
 
-class MemoDistributionDetectionAPIView(APIView):
-    """Report smoke/fire ML detections during an active destruction session."""
-
-    permission_classes = WAREHOUSE_WRITE
-
-    def post(self, request, session_id):
-        camera_id = request.data.get("camera_id")
-        detections = request.data.get("detections") or []
-        if camera_id in (None, ""):
-            return Response({"detail": "camera_id is required."}, status=status.HTTP_400_BAD_REQUEST)
-        parsed = _int_list(camera_id)
-        if not parsed:
-            return Response({"detail": "camera_id must be a number."}, status=status.HTTP_400_BAD_REQUEST)
-        if not isinstance(detections, list) or not all(isinstance(d, dict) for d in detections):
-            return Response({"detail": "detections must be a list of objects."}, status=status.HTTP_400_BAD_REQUEST)
-        if _scoped_session(request, session_id) is None:
-            return Response({"detail": "Destruction record not found."}, status=status.HTTP_404_NOT_FOUND)
-        try:
-            log, alert = report_destruction_detection(
-                str(session_id),
-                camera_id=parsed[0],
-                detections=detections,
-            )
-        except ValueError as exc:
-            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
-        if log is None:
-            return Response({"log_created": False, "alert_created": False})
-        payload = {
-            "log_created": True,
-            "log": FireSmokeDetectionLogSerializer(log, context={"request": request}).data,
-            "alert_created": alert is not None,
-        }
-        if alert is not None:
-            payload["alert"] = DestructionAlertSerializer(alert, context={"request": request}).data
-        return Response(payload, status=status.HTTP_201_CREATED)
-
-
 class MemoDistributionListAPIView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
@@ -278,46 +239,6 @@ class DestructionAlertListAPIView(APIView):
 
         return Response(
             DestructionAlertSerializer(qs[:100], many=True, context={"request": request}).data
-        )
-
-
-class FireSmokeLogListAPIView(APIView):
-    permission_classes = [permissions.IsAuthenticated]
-
-    def get(self, request):
-        user: User = request.user
-        role = getattr(user, "role", "") or ""
-        location = getattr(user, "location", "") or ""
-        qs = FireSmokeDetectionLog.objects.select_related("camera", "distribution").order_by("-created_at")
-
-        if role == "ADMIN":
-            pass
-        elif role in DESTRUCTION_ALERT_ROLES:
-            if location:
-                qs = qs.filter(location_code=location)
-        else:
-            qs = qs.filter(performed_by=getattr(user, "username", "") or "")
-
-        for param, field in (("distribution_id", "distribution_id"), ("detention_memo_id", "detention_memo_id")):
-            value = (request.query_params.get(param) or "").strip()
-            if value:
-                if not _is_uuid(value):
-                    return Response({"detail": f"{param} must be a UUID."}, status=status.HTTP_400_BAD_REQUEST)
-                qs = qs.filter(**{field: value})
-
-        camera_id = (request.query_params.get("camera_id") or "").strip()
-        if camera_id:
-            parsed = _int_list(camera_id)
-            if not parsed:
-                return Response({"detail": "camera_id must be a number."}, status=status.HTTP_400_BAD_REQUEST)
-            qs = qs.filter(camera_id=parsed[0])
-
-        location_code = (request.query_params.get("location_code") or "").strip()
-        if location_code:
-            qs = qs.filter(location_code=location_code)
-
-        return Response(
-            FireSmokeDetectionLogSerializer(qs[:200], many=True, context={"request": request}).data
         )
 
 

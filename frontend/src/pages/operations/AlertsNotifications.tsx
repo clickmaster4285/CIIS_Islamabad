@@ -32,7 +32,7 @@ import { CameraSelectItems } from "@/components/cameras/camera-select-items"
 import { useCameras } from "@/hooks/use-cameras"
 
 const SEVERITIES = ["Critical", "High", "Medium", "Low"]
-const ALERT_TYPES = ["Thermal", "Zone", "System", "Intrusion", "Fire", "LPR", "Face"]
+const ALERT_TYPES = ["Thermal", "Zone", "System", "Intrusion", "Face", "Phone use"]
 const ALERT_STATUSES = ["New", "Assigned", "Acknowledged", "Escalated"]
 const SORT_OPTIONS = ["Time", "Severity", "Type", "Camera"]
 const RESOLUTION_STATUSES = ["New", "Acknowledged", "In Progress", "Resolved"]

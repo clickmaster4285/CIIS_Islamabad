@@ -127,7 +127,7 @@ export default function PredictiveInsightsPage() {
   // Mock data for model drift
   const modelDriftMetrics: ModelDriftMetric[] = [
     { 
-      modelName: 'License Plate Recognition', 
+      modelName: 'Phone Use Detection',
       accuracy: 94.2, 
       baselineAccuracy: 96.8, 
       driftPercentage: -2.6,

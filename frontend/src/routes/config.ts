@@ -68,7 +68,6 @@ export const ROUTES = {
   OPERATIONS_DASHBOARD: "/operations-dashboard",
   ANALYTICS_DASHBOARD: "/analytics-dashboard",
   LIVE_CAMERA_GRID: "/analytics/live-camera-grid",
-  VEHICLE_DETECTION: "/analytics/vehicle-detection",
   AI_MODELS: "/analytics/ai-models",
   AI_ZONES: "/analytics/zones",
   AI_RULES: "/analytics/rules",
@@ -100,13 +99,6 @@ export const ROUTES = {
   PERSON_JOURNEY_DETAIL: "/person-journey/:uuid",
   GPS_TRACKING: "/gps-tracking",
   VIDEO_RECOVERY: "/video-recovery",
-  ANPR_SETTINGS: "/anpr-settings",
-  ANPR_VEHICLE_TRACKING: "/anpr-vehicle-tracking",
-  VEHICLE_JOURNEY: "/vehicle-journey",
-  VEHICLE_JOURNEY_DETAIL: "/vehicle-journey/:plateKey",
-  /** Vehicle detection log (car/truck/bus/etc.). Legacy path kept for bookmarks. */
-  NUMBER_PLATE_DETECTION: "/vehicle-detection",
-  NUMBER_PLATE_DETECTION_LEGACY: "/number-plate-detection",
   ANOMALY_DETECTION: "/anomaly-detection",
 
   // Detentions
@@ -123,7 +115,6 @@ export const ROUTES = {
   SEIZED_INVENTORY: "/seized-inventory",
   // Seizures & cases
   NEW_SEIZURE_ENTRY: "/new-seizure-entry",
-  JCP_TOLL_PLAZA_ENTRY: "/jcp-toll-plaza-entry",
   GOODS_RECEIPT_HANDOVER: "/goods-receipt-handover",
   AI_ITEM_CATALOGING: "/ai-item-cataloging",
   SEIZURE_REGISTER: "/seizure-register",
@@ -225,7 +216,6 @@ export const ROUTES = {
   // Additional modules (from full module spec)
   TABLE_OF_CONTENTS: "/table-of-contents",
   PLAYBACK_SEARCH: "/playback-search",
-  THERMAL_IMAGING: "/thermal-imaging",
   ALERTS_NOTIFICATIONS: "/alerts-notifications",
   INCIDENT_CREATION: "/incident-management",
   INCIDENT_MANAGEMENT: "/incident-management",
@@ -233,13 +223,10 @@ export const ROUTES = {
   PEOPLE_DATABASE: "/people-database",
   /** Person detail page for People Database */
   PEOPLE_DATABASE_DETAIL: "/people-database/:id",
-  VEHICLE_DATABASE: "/vehicle-database",
-  VEHICLE_DATABASE_DETAIL: "/vehicle-database/:id",
   MOBILE_APP: "/mobile-app",
   DATABASE_TABLES: "/database-tables",
 
   AI_MONITORING: "/ai-detection-alerts",
-  AI_ALERTS_DASHBOARD: "/ai-thermal-alerts",
   AI_ALERTS_HISTORY: "/ai-zone-alerts",
   AI_ALERTS_CONFIGURATION: "/system-alerts",
 
@@ -309,12 +296,6 @@ export function getObjectTrackingDetailPath(uuid: string): string {
   return `/object-tracking/${encodeURIComponent(uuid)}`
 }
 
-export function getVehicleJourneyPath(plateKey?: string): string {
-  const key = (plateKey || "").replace(/[^A-Za-z0-9]/g, "").toUpperCase()
-  if (!key) return ROUTES.VEHICLE_JOURNEY
-  return `/vehicle-journey/${encodeURIComponent(key)}`
-}
-
 /** Build path to user detail page */
 export function getUserDetailPath(id: number): string {
   return `/settings/users/${id}`
@@ -323,10 +304,6 @@ export function getUserDetailPath(id: number): string {
 /** Build path to edit user page */
 export function getUserEditPath(id: number): string {
   return `/settings/users/${id}/edit`
-}
-
-export function getVehicleDatabaseDetailPath(id: string): string {
-  return `/vehicle-database/${encodeURIComponent(id)}`
 }
 
 /** Build path to Inventory Management detail pages */
@@ -680,27 +657,17 @@ const ALL_NAV_ITEMS: (NavItem | NavGroup)[] = [
           { label: "Video AI Test", href: ROUTES.VIDEO_AI_TEST },
           { label: "Person Journey", href: ROUTES.PERSON_JOURNEY },
           { label: "GPS Tracking", href: ROUTES.GPS_TRACKING },
-          { label: "ANPR Settings", href: ROUTES.ANPR_SETTINGS },
-          { label: "Number Plate Tracking", href: ROUTES.ANPR_VEHICLE_TRACKING },
-          { label: "Vehicle Journey", href: ROUTES.VEHICLE_JOURNEY },
-          { label: "Vehicle Detection", href: ROUTES.NUMBER_PLATE_DETECTION },
           { label: "Anomaly Detection", href: ROUTES.ANOMALY_DETECTION },
         ],
-      },
-      {
-        label: "AI JCP/Toll Operations",
-        children: [{ label: "Plaza Entry (ANPR)", href: ROUTES.JCP_TOLL_PLAZA_ENTRY }],
       },
       {
         label: "AI Surveillance & Monitoring",
         children: [
           { label: "Live View", href: ROUTES.LIVE_CAMERA_GRID },
-          { label: "LPR/ANPR", href: ROUTES.JCP_TOLL_PLAZA_ENTRY },
           { label: "Playback & Search", href: ROUTES.PLAYBACK_SEARCH },
           { label: "Video Recovery", href: ROUTES.VIDEO_RECOVERY },
           { label: "Find in Video", href: ROUTES.VIDEO_IMAGE_SEARCH },
           { label: "Video AI Test", href: ROUTES.VIDEO_AI_TEST },
-          { label: "Thermal Imaging", href: ROUTES.THERMAL_IMAGING },
         ],
       },
       {
@@ -722,8 +689,6 @@ const ALL_NAV_ITEMS: (NavItem | NavGroup)[] = [
         label: "AI Databases",
         children: [
           { label: "People Database", href: ROUTES.PEOPLE_DATABASE },
-          { label: "Vehicle Database", href: ROUTES.VEHICLE_DATABASE },
-          { label: "Vehicle Detection", href: ROUTES.VEHICLE_DETECTION },
           { label: "Database Tables", href: ROUTES.DATABASE_TABLES },
         ],
       },
@@ -732,7 +697,6 @@ const ALL_NAV_ITEMS: (NavItem | NavGroup)[] = [
         children: [
           { label: "Alerts & Notifications", href: ROUTES.ALERTS_NOTIFICATIONS },
           { label: "AI Detection Alerts", href: ROUTES.AI_MONITORING },
-          { label: "Thermal Alerts", href: ROUTES.AI_ALERTS_DASHBOARD },
           { label: "Zone Alerts", href: ROUTES.AI_ALERTS_HISTORY },
           { label: "System Alerts", href: ROUTES.AI_ALERTS_CONFIGURATION },
         ],

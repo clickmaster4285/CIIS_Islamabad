@@ -18,6 +18,8 @@ type DetectionBox = {
   confidence: number
   bbox: [number, number, number, number]
   alert?: boolean
+  using_phone?: boolean
+  phone_conf?: number
 }
 
 type MlCameraFeedProps = {
@@ -130,6 +132,8 @@ export function MlCameraFeed({
           confidence: d.confidence,
           bbox: d.bbox,
           alert: d.alert,
+          using_phone: d.using_phone,
+          phone_conf: d.phone_conf,
         }))
         setMlError(null)
         onDetections?.(next)

@@ -1,6 +1,7 @@
 """
-Live RTSP streams with purpose-gated multi-model YOLO inference + optional plate OCR.
-Only models relevant to each camera's purpose run on that feed.
+Live RTSP streams: people (tracking, face recognition, attendance) and cell phones
+(who is using a phone). One YOLO detector limited to person + cell phone, plus pose.
+Each camera's purposes decide what runs on its feed.
 
 Shared Camera Session ingest (one decode per camera):
   NVR main stream ──► ONE FFmpeg NVDEC ──► SHARED FRAME BUFFER
@@ -51,31 +52,27 @@ from face_recognizer import KnownFaceDB
 from face_track_gate import FaceTrackGate, is_face_target
 from inference_engine import (
     ALLOWED_COCO_CLASS_IDS,
-    SMOKE_FIRE_MIN_CONF,
-    WEAPON_MIN_CONF,
-    custom_only_class_ids,
+    PERSON_CLASS_ID,
+    PHONE_CLASS_ID,
+    PHONE_IMGSZ,
+    PHONE_MIN_CONF,
     get_cuda_status,
     get_face_db,
+    get_phone_model,
     get_yolo_coco_model,
-    get_yolo_custom_model,
-    get_yolo_smoke_model,
-    get_yolo_weapon_model,
-    gpu_predict_lock,
-    keep_custom_classes_only,
-    merge_triple_detections,
+    model_predict_lock,
+    parse_phone_result,
     parse_yolo_result,
+    phone_class_ids,
     resolve_coco_weights_path,
-    resolve_custom_weights_path,
     resolve_ml_device,
-    resolve_smoke_weights_path,
-    resolve_weapon_weights_path,
 )
 from live_metrics import get_live_metrics
 from motion_clips import MotionClipRecorder
 from motion_state import MotionRegistry
 from pose_estimator import POSE_CONF, POSE_IMGSZ, attach_poses, get_pose_model, is_person, parse_pose_result
 from object_identity import face_bbox_key, face_result_from_detection, get_object_identity_registry
-from plate_recognizer import PlateEngine, get_plate_engine
+from phone_use import PhoneUseHold, is_phone, mark_phone_users
 
 
 def build_rtsp_url(
@@ -611,7 +608,7 @@ class FfmpegCameraStream:
         self._logged_res = False
         self._use_nvdec = _use_nvdec(ffmpeg_path)
         # Prefer GPU scale when NVDEC is on; fall back to CPU scale on ffmpeg errors.
-        # Native/4K ANPR path skips FFmpeg scale entirely.
+        # Native/4K path skips FFmpeg scale entirely.
         self._use_cuda_scale = self._use_nvdec and not self.keep_native
         self._last_stderr = ""
         # Stall watchdog: wall time the current ffmpeg started / last produced a frame.
@@ -641,7 +638,7 @@ class FfmpegCameraStream:
         """
         Decode with NVDEC when available.
         Default: scale to 1080p in FFmpeg, then MJPEG pipe.
-        ANPR (keep_native): leave the original 4K frame in the buffer.
+        Native (keep_native): leave the original 4K frame in the buffer.
         """
         cmd: list[str] = [
             self.ffmpeg_path,
@@ -971,9 +968,11 @@ def draw_detections(frame: np.ndarray, detections: list[dict[str, Any]], label_s
             or name.lower().startswith("unknown")
             or bool(_OBJECT_ID_LABEL.match(name))
         )
-        is_alert = bool(det.get("alert"))
+        is_alert = bool(det.get("alert")) or bool(det.get("using_phone"))
         if is_alert:
             color = (0, 0, 255)
+        elif is_phone(det):
+            color = (255, 0, 255)
         elif is_unknown:
             color = (0, 140, 255)
         else:
@@ -984,7 +983,8 @@ def draw_detections(frame: np.ndarray, detections: list[dict[str, Any]], label_s
         if det.get("motion_path"):
             draw_motion_path(output, det["motion_path"], max(2, box_thickness + 1))
         posture_word = str(det.get("posture") or "").strip()
-        label = f"{_overlay_text(det)} {conf:.2f}{' ' + posture_word if posture_word else ''}".strip()
+        phone_word = " USING PHONE" if det.get("using_phone") else ""
+        label = f"{_overlay_text(det)} {conf:.2f}{' ' + posture_word if posture_word else ''}{phone_word}".strip()
         (text_w, text_h), baseline = cv2.getTextSize(label, font, font_scale, thickness)
         text_x = int(x1)
         text_y = max(text_h + 4, int(y1) - 4)
@@ -1044,14 +1044,11 @@ def filter_enrolled_staff_detections(detections: list[dict[str, Any]]) -> list[d
         if det.get("alert"):
             kept.append(det)
             continue
-        # Always keep license-plate OCR overlays
-        if str(det.get("model") or "").strip().lower() == "plate":
+        # Always keep phones and people using one
+        if is_phone(det) or det.get("using_phone"):
             kept.append(det)
             continue
         cls = str(det.get("class_name") or det.get("label") or "").strip().lower()
-        if cls in ("license_plate", "license plate", "number_plate", "number plate"):
-            kept.append(det)
-            continue
         if cls not in ("person", "face"):
             continue
         label = str(det.get("label") or "").strip()
@@ -1061,94 +1058,45 @@ def filter_enrolled_staff_detections(detections: list[dict[str, Any]]) -> list[d
     return kept
 
 
-# COCO class ids for ANPR vehicle association (car / motorcycle / bus / truck)
-_ANPR_VEHICLE_CLASS_IDS: frozenset[int] = frozenset({2, 3, 5, 7})
-_ANPR_VEHICLE_NAMES: frozenset[str] = frozenset({"car", "motorcycle", "bus", "truck", "vehicle"})
-_FACE_PURPOSE_CLASS_IDS: frozenset[int] = frozenset({0})  # person
-# General objects = COCO allowlist WITHOUT vehicles (vehicles only when ANPR is selected)
-_GENERAL_OBJECT_CLASS_IDS: frozenset[int] = frozenset(
-    cid for cid in ALLOWED_COCO_CLASS_IDS if cid not in _ANPR_VEHICLE_CLASS_IDS
-)
+_PERSON_PURPOSES: frozenset[str] = frozenset({"face_recognition", "attendance", "phone_detection"})
+_FACE_PURPOSES: frozenset[str] = frozenset({"face_recognition", "attendance"})
+_PHONE_PURPOSE = "phone_detection"
 
-# Legacy purpose codes → model-centric codes (must match Django PURPOSE_ALIASES)
+# Legacy purpose codes (must match Django PURPOSE_ALIASES). Removed models
+# (custom objects, smoke/fire, weapon, ANPR) have no alias: they are dropped.
 _PURPOSE_ALIASES: dict[str, str] = {
-    "object_detection": "general_objects",
-    "surveillance": "general_objects",
-    "zone_monitoring": "general_objects",
-    "thermal": "smoke_fire",
+    "general_objects": "face_recognition",
+    "object_detection": "face_recognition",
+    "surveillance": "face_recognition",
+    "zone_monitoring": "face_recognition",
 }
-
-_SMOKE_FIRE_NAMES: frozenset[str] = frozenset({"smoke", "fire", "flame", "burning"})
-_WEAPON_NAMES: frozenset[str] = frozenset(
-    {
-        "weapon",
-        "gun",
-        "pistol",
-        "rifle",
-        "firearm",
-        "knife",
-        "knife_weapon",
-        "sword",
-        "machete",
-        "heavy-weapon",
-    }
-)
-_PLATE_NAMES: frozenset[str] = frozenset(
-    {
-        "license_plate",
-        "license plate",
-        "number_plate",
-        "number plate",
-        "plate",
-    }
-)
 
 
 def filter_detections_for_purposes(
     detections: list[dict[str, Any]],
     purposes: list[str] | set[str],
 ) -> list[dict[str, Any]]:
-    """Hard gate: keep only detections that belong to the selected model purposes."""
+    """Hard gate: people for any purpose, cell phones only for phone_detection."""
     purpose_set = {
         _PURPOSE_ALIASES.get(str(p).strip().lower(), str(p).strip().lower())
         for p in (purposes or [])
         if str(p).strip()
     }
-    if not purpose_set:
+    if not purpose_set & _PERSON_PURPOSES:
         return []
+    phones_on = _PHONE_PURPOSE in purpose_set
 
     kept: list[dict[str, Any]] = []
     for det in detections or []:
-        tag = str(det.get("model_tag") or det.get("model") or "").strip().lower()
         cls = str(det.get("class_name") or "").strip().lower()
         label = str(det.get("label") or "").strip().lower()
-        allow = False
-
-        if "general_objects" in purpose_set:
-            if tag in ("", "coco") and cls and cls not in _ANPR_VEHICLE_NAMES and cls not in _PLATE_NAMES:
-                if cls not in _SMOKE_FIRE_NAMES and tag not in ("smoke", "weapon", "custom", "plate"):
-                    allow = True
-
-        if "custom_objects" in purpose_set and tag == "custom":
-            allow = True
-
-        if "smoke_fire" in purpose_set and (tag == "smoke" or cls in _SMOKE_FIRE_NAMES or label in _SMOKE_FIRE_NAMES):
-            allow = True
-
-        if "weapon" in purpose_set and (tag == "weapon" or cls in _WEAPON_NAMES or label in _WEAPON_NAMES):
-            allow = True
-
-        if purpose_set & {"face_recognition", "attendance"}:
-            if cls in ("person", "face") or label in ("person", "face") or (
-                tag in ("", "coco") and cls == "person"
-            ):
-                allow = True
-
-        if "anpr" in purpose_set:
-            if tag == "plate" or cls in _PLATE_NAMES or cls in _ANPR_VEHICLE_NAMES:
-                allow = True
-
-        if allow:
+        if is_phone(det):
+            if phones_on:
+                kept.append(det)
+        elif cls in ("person", "face") or label in ("person", "face"):
+            if not phones_on:
+                for key in ("using_phone", "phone_conf", "phone_bbox"):
+                    det.pop(key, None)
             kept.append(det)
     return kept
 
@@ -1295,19 +1243,16 @@ class LiveStreamManager:
             ffmpeg_path=_resolve_ffmpeg_path,
             frame_sources=lambda: {key: s.stream for key, s in list(self._sessions.items())},
             pose_batch=self._clip_pose_batch,
-            vehicle_batch=self._clip_vehicle_batch,
         )
         self._infer_executor: ThreadPoolExecutor | None = None
         self._infer_futures: list[Future] = []
         self._render_thread: threading.Thread | None = None
         self._running = False
         self._face_db: KnownFaceDB | None = None
-        self._plate_engine: PlateEngine | None = None
         self._coco_model = None
-        self._custom_model = None
-        self._smoke_model = None
-        self._weapon_model = None
         self._pose_model = None
+        self._phone_model = None  # stage-1 face/phone detector (None = COCO cell phone)
+        self._phone_hold = PhoneUseHold()
         self._device: str | int = 0
         self._conf = 0.12
         self._iou = 0.45
@@ -1326,22 +1271,8 @@ class LiveStreamManager:
         self._jpeg_quality = 50
         # Same ArcFace threshold as every other face match (ML_LIVE_FACE_THRESHOLD overrides for live only).
         self._face_threshold = float(os.getenv("ML_LIVE_FACE_THRESHOLD", os.getenv("ML_FACE_THRESHOLD", "0.40")))
-        # Plate OCR: on for purpose=anpr by default; set ML_PLATE_ON_ALL=true for every camera.
-        self._plate_on_all = os.getenv("ML_PLATE_ON_ALL", "false").strip().lower() in (
-            "1",
-            "true",
-            "yes",
-        )
-        self._plate_ocr_every = max(1, _env_int("ML_PLATE_OCR_EVERY", 3))
-        self._plate_frame_counters: dict[str, int] = {}
-        self._plate_counter_lock = threading.Lock()
-        self._last_plate_dets: dict[str, list[dict[str, Any]]] = {}
-        # Alarm-type models (custom / smoke-fire / weapon) run every Nth frame per camera;
-        # object detection + pose (what movement needs) run on every frame. Between runs the
-        # last alarm-model boxes are reused so overlays and alerts do not flicker.
-        self._specialist_every = max(1, _env_int("ML_SPECIALIST_EVERY_N", 3))
         # Stage 2.1: reuse face pass 1 (coco parse) in the identity step instead of running
-        # YuNet + SFace again on the same box inside the shared registry lock. Off = old path.
+        # face detection + recognition again on the same box inside the shared registry lock. Off = old path.
         self._face_dedupe = os.getenv("ML_FACE_DEDUPE", "false").strip().lower() in ("1", "true", "yes")
         # Stage 2.3: face recognition after ByteTrack, once per track id (see face_track_gate.py).
         self._face_track_cache = os.getenv("ML_FACE_TRACK_CACHE", "false").strip().lower() in ("1", "true", "yes")
@@ -1364,8 +1295,6 @@ class LiveStreamManager:
         )
         self._render_grace = max(0.5, _env_float("ML_LIVE_RENDER_VIEWER_GRACE", 5.0))
         self._osd_enrolled_staff_only = False  # real value set in _load_infer_settings
-        self._specialist_count: dict[str, int] = {}
-        self._last_specialist: dict[str, tuple[list, list, list]] = {}
         # 0 = native 4K passthrough for browser preview (override via ML_LIVE_MAX_WIDTH/HEIGHT).
         self._max_width = 0
         self._max_height = 0
@@ -1454,11 +1383,6 @@ class LiveStreamManager:
             self._evidence_frame.pop(key, None)
             self._evidence_jpeg.pop(key, None)
             self._evidence_wh.pop(key, None)
-        with self._plate_counter_lock:
-            self._plate_frame_counters.pop(key, None)
-        self._last_plate_dets.pop(key, None)
-        self._specialist_count.pop(key, None)
-        self._last_specialist.pop(key, None)
         if session is not None:
             session.closed = True
             with session.infer_lock:
@@ -1474,11 +1398,7 @@ class LiveStreamManager:
             self._object_identity.forget_camera(key)
         except Exception as exc:
             print(f"[live] identity reset failed [{key}]: {exc}")
-        if self._plate_engine is not None:
-            try:
-                self._plate_engine.clear_camera_tracks(key)
-            except Exception:
-                pass
+        self._phone_hold.clear_camera(key)
         # Release shared ingest (one FFmpeg per camera) — do not stop stream twice.
         try:
             from camera_session import get_camera_session_manager
@@ -1760,25 +1680,15 @@ class LiveStreamManager:
             try:
                 self._load_infer_settings()
                 coco_weights = resolve_coco_weights_path()
-                custom_weights = resolve_custom_weights_path()
-                smoke_weights = resolve_smoke_weights_path()
-                weapon_weights = resolve_weapon_weights_path()
-                if not any([coco_weights, custom_weights, smoke_weights, weapon_weights]):
+                if not coco_weights:
                     print("[live] No YOLO weights — live annotated streams disabled.")
                     return
 
                 self._coco_model = get_yolo_coco_model()
-                self._custom_model = get_yolo_custom_model()
-                self._smoke_model = get_yolo_smoke_model()
-                self._weapon_model = get_yolo_weapon_model()
                 self._pose_model = get_pose_model()
-                if (
-                    self._coco_model is None
-                    and self._custom_model is None
-                    and self._smoke_model is None
-                    and self._weapon_model is None
-                ):
-                    print("[live] YOLO models unavailable.")
+                self._phone_model = get_phone_model()
+                if self._coco_model is None:
+                    print("[live] YOLO model unavailable.")
                     return
 
                 self._device = resolve_ml_device()
@@ -1786,12 +1696,6 @@ class LiveStreamManager:
                 self._face_db = get_face_db()
                 if hasattr(self._face_db, "threshold"):
                     self._face_db.threshold = self._face_threshold
-                try:
-                    self._plate_engine = get_plate_engine()
-                except Exception as exc:
-                    print(f"[live] Plate engine unavailable: {exc}")
-                    self._plate_engine = None
-                plate_ok = bool(self._plate_engine and self._plate_engine.available)
                 self._running = True
                 self._infer_futures = []
                 self._infer_executor = ThreadPoolExecutor(
@@ -1829,9 +1733,9 @@ class LiveStreamManager:
                     f"conf={self._conf}, imgsz={self._imgsz}, display={max_label}, "
                     f"osd_enrolled_staff_only={self._osd_enrolled_staff_only}, "
                     f"rtsp_decode={_rtsp_decode_backend()}, "
-                    f"coco={coco_weights or 'off'}, custom={custom_weights or 'off'}, "
-                    f"smoke={smoke_weights or 'off'}, weapon={weapon_weights or 'off'}, "
-                    f"plate={'on' if plate_ok else 'off'}, plate_on_all={self._plate_on_all})"
+                    f"yolo={coco_weights} (person), "
+                    f"phone={'stage-1 model' if self._phone_model is not None else 'COCO cell phone'}, "
+                    f"pose={'on' if self._pose_model is not None else 'off'})"
                 )
             except Exception as exc:
                 print(f"[live] start failed: {exc}")
@@ -1898,25 +1802,9 @@ class LiveStreamManager:
         return {
             "running": self._running,
             "inference_device": self._device,
-            "plate_only_mode": False,
-            "plate_model_loaded": bool(self._plate_engine and self._plate_engine.available),
-            "triple_model_mode": (
-                self._coco_model is not None
-                and self._custom_model is not None
-                and self._smoke_model is not None
-            ),
-            "quad_model_mode": (
-                self._coco_model is not None
-                and self._custom_model is not None
-                and self._smoke_model is not None
-                and self._weapon_model is not None
-            ),
             "coco_model_loaded": self._coco_model is not None,
-            "custom_model_loaded": self._custom_model is not None,
-            "smoke_model_loaded": self._smoke_model is not None,
-            "weapon_model_loaded": self._weapon_model is not None,
             "pose_model_loaded": self._pose_model is not None,
-            "dual_model_mode": self._coco_model is not None and self._smoke_model is not None,
+            "phone_model_loaded": self._phone_model is not None,
             "general_model_loaded": self._coco_model is not None,
             "infer_workers": self._infer_workers,
             "camera_count": len(cameras),
@@ -2094,7 +1982,7 @@ class LiveStreamManager:
     def _prepare_frame(self, frame: np.ndarray):
         """
         Other YOLO models stay on the live AI size (~1080p).
-        Native/4K ANPR buffers are scaled here; boxes map back via sx/sy.
+        Native/4K buffers are scaled here; boxes map back via sx/sy.
         """
         h, w = frame.shape[:2]
         max_w, max_h = _rtsp_scale_size()
@@ -2116,8 +2004,8 @@ class LiveStreamManager:
         """
         Native 4K live is opt-in only.
 
-        Default: always scale to ML_RTSP_SCALE_* (1280x720) — including ANPR —
-        so 24+ camera MJPEG does not flood CPU/RAM. NVR recording stays 4K.
+        Default: always scale to ML_RTSP_SCALE_* (1280x720) so 24+ camera MJPEG does not
+        flood CPU/RAM. NVR recording stays 4K.
 
         Exception: ``attendance`` cameras keep the native main stream (ML_ATTENDANCE_NATIVE, default
         on). CCTV attendance is recognised here now (the backend has no face model), and desk /
@@ -2132,11 +2020,7 @@ class LiveStreamManager:
         if not _allow_native_rtsp():
             return False
         w, h = _rtsp_scale_size()
-        if w > 0 or h > 0:
-            return False
-        if self._plate_on_all:
-            return True
-        return "anpr" in self._purposes_for(camera_key)
+        return not (w > 0 or h > 0)
 
     def _open_session_locked(self, key: str, url: str) -> None:
         """Open via CameraSessionManager so every feature shares one decode."""
@@ -2184,7 +2068,7 @@ class LiveStreamManager:
         if classes is not None:
             kwargs["classes"] = list(classes)
         t0 = time.perf_counter()
-        with gpu_predict_lock():
+        with model_predict_lock(model):
             t1 = time.perf_counter()
             result = model.predict(frame, **kwargs)
         t2 = time.perf_counter()
@@ -2209,7 +2093,7 @@ class LiveStreamManager:
         if self._pose_model is None or not images:
             return [[] for _ in images]
         t0 = time.perf_counter()
-        with gpu_predict_lock():
+        with model_predict_lock(self._pose_model):
             t1 = time.perf_counter()
             results = self._pose_model.predict(
                 images,
@@ -2226,42 +2110,6 @@ class LiveStreamManager:
         )
         return [parse_pose_result(r) for r in results]
 
-    def _clip_vehicle_batch(self, images: list[np.ndarray]) -> list[list[dict[str, Any]]]:
-        """YOLO vehicle boxes (car / motorcycle / bus / truck) on a few clip frames."""
-        if self._coco_model is None or not images:
-            return [[] for _ in images]
-        t0 = time.perf_counter()
-        with gpu_predict_lock():
-            t1 = time.perf_counter()
-            results = self._coco_model.predict(
-                images,
-                device=self._device,
-                conf=self._conf,
-                iou=self._iou,
-                imgsz=self._imgsz,
-                classes=sorted(_ANPR_VEHICLE_CLASS_IDS),
-                half=self._device != "cpu",
-                verbose=False,
-            )
-        self._timing.add("gpu_lock_wait", t1 - t0)
-        self._timing.add("clip_vehicles", time.perf_counter() - t1)
-        self._metrics.record_model(
-            "clip_vehicle", images=len(images), latency=time.perf_counter() - t1, lock_wait=t1 - t0
-        )
-        out: list[list[dict[str, Any]]] = []
-        for img, r in zip(images, results):
-            dets = []
-            boxes = getattr(r, "boxes", None)
-            if boxes is not None and len(boxes):
-                for b, c in zip(boxes.xyxy.tolist(), boxes.conf.tolist()):
-                    dets.append({"bbox": [float(v) for v in b[:4]], "score": float(c)})
-            if self._osd_filter:
-                h, w = img.shape[:2]
-                dets = filter_osd_detections(dets, h, w, top_frac=self._osd_top, left_frac=self._osd_left,
-                                             right_frac=self._osd_right, bottom_frac=self._osd_bottom)
-            out.append(dets)
-        return out
-
     def _purposes_for(self, camera_key: str) -> list[str]:
         values = self._purposes.get(camera_key) or []
         if isinstance(values, str):
@@ -2274,75 +2122,21 @@ class LiveStreamManager:
                 out.append(code)
         return out
 
-    def _should_run_plates(self, camera_key: str) -> bool:
-        if self._plate_engine is None or not self._plate_engine.available:
-            return False
-        if self._plate_on_all:
-            return True
-        return "anpr" in self._purposes_for(camera_key)
-
     def _purpose_pipeline(self, camera_key: str) -> dict[str, Any]:
-        """
-        Run ONLY the models that are explicitly selected on this camera.
-        Each purpose maps 1:1 to a model (union when multiple are checked).
-        """
+        """What runs on this camera: people always (any purpose), phones for phone_detection,
+        face recognition for face_recognition / attendance."""
         purposes = set(self._purposes_for(camera_key))
-        # No purposes registered yet → run nothing (do NOT fall back to general objects)
-        if not purposes:
-            return {
-                "coco": False,
-                "coco_classes": [],
-                "recognize_faces": False,
-                "custom": False,
-                "smoke": False,
-                "weapon": False,
-                "plates": False,
-                "purposes": [],
-            }
-
-        coco = False
-        recognize_faces = False
-        custom = False
-        smoke = False
-        weapon = False
-        coco_ids: set[int] = set()
-
-        # General Objects (YOLO) — non-vehicle COCO classes only
-        if "general_objects" in purposes:
-            coco = True
-            coco_ids |= set(_GENERAL_OBJECT_CLASS_IDS)
-
-        # Custom trained objects model
-        if "custom_objects" in purposes:
-            custom = True
-
-        # Fire & Smoke specialist — nothing else
-        if "smoke_fire" in purposes:
-            smoke = True
-
-        # Weapon specialist — nothing else
-        if "weapon" in purposes:
-            weapon = True
-
-        # Face / Attendance — person + face recognition only
-        if purposes & {"face_recognition", "attendance"}:
-            coco = True
-            recognize_faces = True
-            coco_ids |= set(_FACE_PURPOSE_CLASS_IDS)
-
-        # ANPR — vehicles + plate OCR only
-        if "anpr" in purposes:
-            coco = True
-            coco_ids |= set(_ANPR_VEHICLE_CLASS_IDS)
-
+        if not purposes & _PERSON_PURPOSES:
+            # No (valid) purposes registered yet → run nothing
+            return {"coco": False, "coco_classes": [], "recognize_faces": False, "phones": False, "purposes": []}
+        phones = _PHONE_PURPOSE in purposes
+        # Phones come from the phone model; COCO "cell phone" only when it is not loaded.
+        coco_ids = {PERSON_CLASS_ID} | ({PHONE_CLASS_ID} if phones and self._phone_model is None else set())
         return {
-            "coco": coco,
-            "coco_classes": sorted(coco_ids) if coco_ids else ([] if coco else None),
-            "recognize_faces": recognize_faces,
-            "custom": custom,
-            "smoke": smoke,
-            "weapon": weapon,
-            "plates": self._should_run_plates(camera_key),
+            "coco": True,
+            "coco_classes": sorted(coco_ids),
+            "recognize_faces": bool(purposes & _FACE_PURPOSES),
+            "phones": phones,
             "purposes": sorted(purposes),
         }
 
@@ -2351,20 +2145,14 @@ class LiveStreamManager:
         frame: np.ndarray,
         *,
         camera_key: str = "",
-        run_plates: bool = False,
     ) -> list[dict[str, Any]]:
         t_prep = time.perf_counter()
         infer_frame, sx, sy = self._prepare_frame(frame)
         self._metrics.record_stage("pre.prepare_frame_resize", time.perf_counter() - t_prep)
         pipeline = self._purpose_pipeline(camera_key)
-        # Caller may force plates off; purpose may force on
-        do_plates = bool(run_plates and pipeline.get("plates"))
 
         coco_detections: list[dict[str, Any]] = []
         face_results: dict[tuple[int, int, int, int], tuple[str, float, list[float]]] = {}
-        custom_detections: list[dict[str, Any]] = []
-        smoke_detections: list[dict[str, Any]] = []
-        weapon_detections: list[dict[str, Any]] = []
 
         mark = time.perf_counter()
 
@@ -2394,7 +2182,6 @@ class LiveStreamManager:
                     sx=sx,
                     sy=sy,
                     recognize_faces=bool(pipeline.get("recognize_faces")),
-                    smoke_model=False,
                     model_tag="coco",
                     face_db=self._face_db if pipeline.get("recognize_faces") and not gate_faces else None,
                 )
@@ -2422,113 +2209,22 @@ class LiveStreamManager:
                     print(f"[pose] Pose error [{camera_key}]: {exc}")
                 _step("pose")
 
-        n = self._specialist_count.get(camera_key, 0)
-        self._specialist_count[camera_key] = n + 1
-        run_specialists = n % self._specialist_every == 0
-        if not run_specialists and camera_key in self._last_specialist:
-            # Reused boxes from the last specialist run: marked stale so they can keep an
-            # overlay / running danger clip alive but never start a new alert or clip.
-            last_custom, last_smoke, last_weapon = self._last_specialist[camera_key]
-            custom_detections = [{**d, "stale": True} for d in last_custom]
-            smoke_detections = [{**d, "stale": True} for d in last_smoke]
-            weapon_detections = [{**d, "stale": True} for d in last_weapon]
-        else:
-            run_specialists = True
-
-        if run_specialists and pipeline.get("custom") and self._custom_model is not None:
-            custom_ids = custom_only_class_ids(self._custom_model)
-            results = self._predict(
-                self._custom_model,
-                infer_frame,
-                classes=custom_ids or None,
-                tag="custom",
-            )
-            custom_detections = keep_custom_classes_only(
-                parse_yolo_result(
-                    frame,
-                    results[0],
-                    sx=sx,
-                    sy=sy,
-                    recognize_faces=False,
-                    smoke_model=False,
-                    model_tag="custom",
-                    face_db=None,
+        detections = coco_detections
+        if pipeline.get("phones"):
+            if self._phone_model is not None:
+                results = self._predict(
+                    self._phone_model,
+                    infer_frame,
+                    min_conf=PHONE_MIN_CONF,
+                    classes=phone_class_ids(self._phone_model),
+                    imgsz=PHONE_IMGSZ,
+                    tag="phone",
                 )
-            )
-            _step("custom_model")
-
-        if run_specialists and pipeline.get("smoke") and self._smoke_model is not None:
-            results = self._predict(self._smoke_model, infer_frame, min_conf=SMOKE_FIRE_MIN_CONF, tag="smoke")
-            smoke_detections = parse_yolo_result(
-                frame,
-                results[0],
-                sx=sx,
-                sy=sy,
-                recognize_faces=False,
-                smoke_model=True,
-                model_tag="smoke",
-                face_db=None,
-            )
-            _step("smoke_model")
-
-        if run_specialists and pipeline.get("weapon") and self._weapon_model is not None:
-            results = self._predict(self._weapon_model, infer_frame, min_conf=WEAPON_MIN_CONF, tag="weapon")
-            weapon_detections = parse_yolo_result(
-                frame,
-                results[0],
-                sx=sx,
-                sy=sy,
-                recognize_faces=False,
-                weapon_model=True,
-                model_tag="weapon",
-                face_db=None,
-            )
-            _step("weapon_model")
-
-        if run_specialists:
-            self._last_specialist[camera_key] = (
-                [dict(d) for d in custom_detections],
-                [dict(d) for d in smoke_detections],
-                [dict(d) for d in weapon_detections],
-            )
-
-        detections = merge_triple_detections(coco_detections, custom_detections, smoke_detections)
-        detections.extend(weapon_detections)
-
-        vehicle_boxes: list[list[float]] = []
-        for det in coco_detections:
-            cls = str(det.get("class_name") or det.get("label") or "").strip().lower()
-            if cls in _ANPR_VEHICLE_NAMES:
-                bbox = det.get("bbox") or []
-                if len(bbox) >= 4:
-                    vehicle_boxes.append([float(bbox[0]), float(bbox[1]), float(bbox[2]), float(bbox[3])])
-
-        if do_plates and self._plate_engine is not None:
-            with self._plate_counter_lock:
-                counter = self._plate_frame_counters.get(camera_key, 0) + 1
-                self._plate_frame_counters[camera_key] = counter
-            # Plate YOLO every N infer cycles; PaddleOCR PP-OCRv5 runs inside PlateEngine.
-            if counter % self._plate_ocr_every == 0:
-                t_plate = time.perf_counter()
-                try:
-                    plate_dets = self._plate_engine.detect_and_read(
-                        frame,
-                        camera_key=camera_key,
-                        save=True,
-                        vehicle_boxes=vehicle_boxes,
-                    )
-                    self._last_plate_dets[camera_key] = plate_dets
-                    detections.extend(plate_dets)
-                except Exception as exc:
-                    print(f"[live] Plate OCR error [{camera_key}]: {exc}")
-                    detections.extend(self._last_plate_dets.get(camera_key, []))
-                self._metrics.record_model(
-                    "plate_total", images=1, latency=time.perf_counter() - t_plate, kind="mixed"
-                )
-            else:
-                # Keep last plate boxes on screen between detect cycles
-                detections.extend(self._last_plate_dets.get(camera_key, []))
-            _step("plates")
+                detections.extend(parse_phone_result(results[0], sx=sx, sy=sy))
+                _step("phone_model")
+            # Needs pose keypoints (attached above) for hand / face distance.
+            mark_phone_users(detections)
+            _step("phone_use")
 
         if self._osd_filter:
             h, w = frame.shape[:2]
@@ -2549,6 +2245,8 @@ class LiveStreamManager:
         _step("filters")
         detections = self._byte_trackers.assign_track_ids(camera_key, detections, frame)
         _step("bytetrack")
+        if pipeline.get("phones"):
+            self._phone_hold.apply(camera_key, detections)
         if gate_faces:
             self._face_gate.label(camera_key, frame, detections, self._face_db)
             # Identity step reuses these results instead of running face recognition again.
@@ -2617,8 +2315,6 @@ class LiveStreamManager:
             "device": str(self._device),
             "infer_workers": self._infer_workers,
             "infer_interval_sec": self._infer_interval,
-            "specialist_every_n": self._specialist_every,
-            "plate_ocr_every": self._plate_ocr_every,
             "scheduler": self._scheduler_mode,
             "batch_max": self._batch_max,
             "imgsz": self._imgsz,
@@ -2735,11 +2431,7 @@ class LiveStreamManager:
         started_wall = started_at if started_at is not None else time.time()
         try:
             t_infer = time.perf_counter()
-            detections = self._infer_frame(
-                frame,
-                camera_key=session.ip,
-                run_plates=self._should_run_plates(session.ip),
-            )
+            detections = self._infer_frame(frame, camera_key=session.ip)
             self._timing.add("infer_frame_total", time.perf_counter() - t_infer)
             fh, fw = frame.shape[:2]
             for det in detections:
@@ -2849,7 +2541,7 @@ class LiveStreamManager:
         if classes is not None:
             kwargs["classes"] = sorted(int(c) for c in classes)
         t0 = time.perf_counter()
-        with gpu_predict_lock():
+        with model_predict_lock(model):
             t1 = time.perf_counter()
             results = model.predict(frames, **kwargs)
         t2 = time.perf_counter()
@@ -2872,7 +2564,7 @@ class LiveStreamManager:
 
     def _gpu_prefetch(self, claimed: list[dict[str, Any]]) -> None:
         """Run each needed model once over all claimed frames; per-item results go to item['pre']."""
-        groups: dict[str, list[dict[str, Any]]] = {"coco": [], "custom": [], "smoke": [], "weapon": []}
+        groups: dict[str, list[dict[str, Any]]] = {"coco": []}
         for item in claimed:
             key = item["session"].ip
             item["pre"] = {}
@@ -2884,16 +2576,8 @@ class LiveStreamManager:
                 if class_filter:
                     item["coco_classes"] = frozenset(class_filter)
                     groups["coco"].append(item)
-            # Same rule _infer_frame applies (it increments the counter itself).
-            n = self._specialist_count.get(key, 0)
-            specialists_due = n % self._specialist_every == 0 or key not in self._last_specialist
-            if specialists_due:
-                if pipeline.get("custom") and self._custom_model is not None:
-                    groups["custom"].append(item)
-                if pipeline.get("smoke") and self._smoke_model is not None:
-                    groups["smoke"].append(item)
-                if pipeline.get("weapon") and self._weapon_model is not None:
-                    groups["weapon"].append(item)
+            if pipeline.get("phones") and self._phone_model is not None:
+                groups.setdefault("phone", []).append(item)
 
         if groups["coco"]:
             union: set[int] = set()
@@ -2925,26 +2609,17 @@ class LiveStreamManager:
                 for item, r in zip(pose_items, results):
                     item["pre"]["pose"] = r
 
-        if groups["custom"]:
-            custom_ids = custom_only_class_ids(self._custom_model)
+        if groups.get("phone"):
             results = self._predict_batch(
-                self._custom_model,
-                [i["infer_frame"] for i in groups["custom"]],
-                classes=custom_ids or None,
-                tag="custom",
+                self._phone_model,
+                [i["infer_frame"] for i in groups["phone"]],
+                min_conf=PHONE_MIN_CONF,
+                classes=phone_class_ids(self._phone_model),
+                imgsz=PHONE_IMGSZ,
+                tag="phone",
             )
-            for item, r in zip(groups["custom"], results):
-                item["pre"]["custom"] = r
-        for tag, model, min_conf in (
-            ("smoke", self._smoke_model, SMOKE_FIRE_MIN_CONF),
-            ("weapon", self._weapon_model, WEAPON_MIN_CONF),
-        ):
-            if groups[tag]:
-                results = self._predict_batch(
-                    model, [i["infer_frame"] for i in groups[tag]], min_conf=min_conf, tag=tag
-                )
-                for item, r in zip(groups[tag], results):
-                    item["pre"][tag] = r
+            for item, r in zip(groups["phone"], results):
+                item["pre"]["phone"] = r
 
     def _batched_post(self, item: dict[str, Any], claimed_at: float) -> None:
         """CPU side for one camera: parse / faces / tracking / identity / publish."""

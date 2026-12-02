@@ -128,7 +128,7 @@ export default function VideoImageSearchPage() {
               Search files
             </CardTitle>
             <CardDescription>
-              Use a clear front-facing photo of the person (preferred) or vehicle. Matches are verified twice to reduce wrong clips.
+              Use a clear front-facing photo of the person. Matches are verified twice to reduce wrong clips.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -149,7 +149,7 @@ export default function VideoImageSearchPage() {
               ) : (
                 <div className="mt-2 flex h-36 items-center justify-center rounded-md border border-dashed text-xs text-muted-foreground">
                   <ImagePlus className="mr-2 h-4 w-4" />
-                  Face, full body, or vehicle photo
+                  Face or full body photo
                 </div>
               )}
             </div>
@@ -202,7 +202,7 @@ export default function VideoImageSearchPage() {
                   {progressMessage || "Scanning…"} ({progress}%)
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  A 1-hour recording usually takes 5–15 minutes (face photo) or 15–25 minutes (vehicle/object). Keep this page open.
+                  A 1-hour recording usually takes 5–15 minutes (face photo). Keep this page open.
                 </p>
               </div>
             ) : null}

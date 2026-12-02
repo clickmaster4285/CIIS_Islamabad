@@ -10,7 +10,7 @@ function timeOf(iso: string): string {
   return Number.isNaN(d.getTime()) ? "" : d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })
 }
 
-/** Weapon and AI alerts from the last 24 hours, newest first, with the detection picture. */
+/** AI alerts from the last 24 hours, newest first, with the detection picture. */
 export function DashboardAlertFeed({ alerts, loading }: { alerts: AnalyticsDetection[]; loading: boolean }) {
   return (
     <Card className="flex flex-col">

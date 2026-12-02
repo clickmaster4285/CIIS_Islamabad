@@ -292,7 +292,7 @@ export default function DataVisualizationPage() {
                       </div>
                       <div className="flex items-center gap-2 text-xs">
                         <div className="w-2 h-2 rounded-full bg-amber-500"></div>
-                        <span>License Plate: 96.5%</span>
+                        <span>Phone Detection: 96.5%</span>
                       </div>
                     </div>
                   </div>
@@ -312,21 +312,21 @@ export default function DataVisualizationPage() {
                     <div>Model Version</div>
                     <div>Object Detection</div>
                     <div>Face Recognition</div>
-                    <div>License Plate</div>
+                    <div>Phone Detection</div>
                     <div>Thermal</div>
                     <div>Overall</div>
                   </div>
                   <Separator />
                   {[
-                    { version: "v2.5.0", object: 99.2, face: 97.8, plate: 96.5, thermal: 98.2, overall: 98.5 },
-                    { version: "v2.4.0", object: 98.1, face: 96.5, plate: 95.2, thermal: 97.1, overall: 97.2 },
-                    { version: "v2.3.0", object: 97.5, face: 95.2, plate: 93.8, thermal: 96.0, overall: 95.8 },
+                    { version: "v2.5.0", object: 99.2, face: 97.8, phone: 96.5, thermal: 98.2, overall: 98.5 },
+                    { version: "v2.4.0", object: 98.1, face: 96.5, phone: 95.2, thermal: 97.1, overall: 97.2 },
+                    { version: "v2.3.0", object: 97.5, face: 95.2, phone: 93.8, thermal: 96.0, overall: 95.8 },
                   ].map((model, i) => (
                     <div key={i} className="grid grid-cols-6 gap-4 p-4 text-sm hover:bg-muted/30">
                       <div className="font-medium">{model.version}</div>
                       <div>{model.object}%</div>
                       <div>{model.face}%</div>
-                      <div>{model.plate}%</div>
+                      <div>{model.phone}%</div>
                       <div>{model.thermal}%</div>
                       <div className="flex items-center gap-2">
                         <span className="font-semibold">{model.overall}%</span>

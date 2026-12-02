@@ -191,12 +191,6 @@ def _boot_live_streams():
     except Exception as exc:
         print(f"[live] Model warmup failed (continuing): {exc}")
     try:
-        from plate_recognizer import get_plate_engine
-
-        get_plate_engine()
-    except Exception as exc:
-        print(f"[live] Plate engine failed (ANPR off): {exc}")
-    try:
         _live.configure_from_env()
         _live.ensure_started()
     except Exception as exc:
@@ -591,43 +585,6 @@ def camera_health_analyze(
 # camera key → {"seq", "ts", "streak", "at"} from the previous /camera-health/analyze call
 _health_prev: dict[str, dict[str, Any]] = {}
 _health_prev_lock = threading.Lock()
-
-
-@app.post("/plates/detect")
-def detect_plates(
-    image: UploadFile = File(...),
-    conf: float | None = None,
-    save: bool = True,
-    camera_key: str = "",
-):
-    """License plate YOLO + PaddleOCR PP-OCRv5. Saves accepted plates under media/licence plates/."""
-    from plate_recognizer import get_plate_engine
-
-    data = _read_limited(image, MAX_IMAGE_BYTES, "Image")
-    try:
-        frame = decode_image(data)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-    engine = get_plate_engine()
-    if not engine.available:
-        raise HTTPException(
-            status_code=503,
-            detail="Plate model/OCR unavailable. Install paddleocr (+ paddlepaddle-gpu) and ensure plate weights exist.",
-        )
-    detections = engine.detect_and_read(
-        frame,
-        camera_key=camera_key.strip(),
-        conf=conf,
-        save=save,
-        force_save=True,
-    )
-    return {
-        "detections": detections,
-        "count": len(detections),
-        "accepted": sum(1 for d in detections if d.get("accepted")),
-        "media_dir": "licence plates",
-    }
 
 
 @app.post("/voice/transcribe")
@@ -1116,22 +1073,16 @@ def analyze_video(
     video: UploadFile | None = File(default=None),
     video_path: str = Form(default=""),
     person: str = Form(default="true"),
-    vehicle: str = Form(default="true"),
-    weapon: str = Form(default="true"),
-    fire: str = Form(default="true"),
+    phone: str = Form(default="true"),
     match_staff: str = Form(default="true"),
-    plate: str = Form(default="false"),
     sample_fps: float = Form(default=0.5),
 ):
-    """Tag an uploaded video with person / vehicle / weapon / fire / licence plate detections."""
+    """Tag an uploaded video with people (known staff / unknown) and cell-phone use."""
     from video_analyze_jobs import copy_upload, new_upload_dir, start_analyze_job
 
     want_person = _form_flag(person)
-    want_vehicle = _form_flag(vehicle)
-    want_weapon = _form_flag(weapon)
-    want_fire = _form_flag(fire)
-    want_plate = _form_flag(plate)
-    if not any([want_person, want_vehicle, want_weapon, want_fire, want_plate]):
+    want_phone = _form_flag(phone)
+    if not (want_person or want_phone):
         raise HTTPException(status_code=400, detail="Select at least one detection type.")
 
     # Validate before creating the job folder (a 400 used to leave an empty tmp dir behind).
@@ -1156,13 +1107,10 @@ def analyze_video(
         job_id = start_analyze_job(
             stored_video,
             person=want_person,
-            vehicle=want_vehicle,
-            weapon=want_weapon,
-            fire=want_fire,
+            phone=want_phone,
             match_staff=_form_flag(match_staff),
             sample_fps=max(0.5, min(float(sample_fps or 0.5), 4.0)),
             cleanup_video=cleanup_video,
-            plate=want_plate,
         )
     except BaseException:
         if upload_dir is not None:

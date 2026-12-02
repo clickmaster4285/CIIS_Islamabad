@@ -1,7 +1,7 @@
 """
 Stage 2.3 — recognise faces once per ByteTrack id instead of on every frame.
 
-Live inference used to run YuNet + SFace on every person box of every frame (two crops
+Live inference used to run face detection + recognition on every person box of every frame (two crops
 when the head crop finds no face). With ~20 people in view that is most of the frame time.
 
 The gate keeps the last face result per (camera, track id):

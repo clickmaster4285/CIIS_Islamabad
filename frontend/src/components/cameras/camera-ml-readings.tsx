@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { Activity, AlertTriangle, Scan } from "lucide-react"
+import { Activity, AlertTriangle, Scan, Smartphone } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import {
@@ -13,10 +13,14 @@ import {
 import type { CameraRecord } from "@/lib/cameras-api"
 
 export type MlReading = {
+  class_name?: string
   label: string
   confidence: number
   bbox: [number, number, number, number]
   alert?: boolean
+  /** Person detections: holding / using a mobile phone. */
+  using_phone?: boolean
+  phone_conf?: number
 }
 
 type CameraMlReadingsProps = {
@@ -107,9 +111,18 @@ export function CameraMlReadings({
                           <Badge variant="outline" className="text-amber-700 border-amber-300">
                             unknown
                           </Badge>
+                        ) : r.class_name === "cell phone" ? (
+                          "Mobile phone"
                         ) : (
                           r.label
                         )}
+                        {r.using_phone ? (
+                          <Badge variant="outline" className="ml-2 gap-1 text-amber-700 border-amber-300">
+                            <Smartphone className="h-3 w-3" />
+                            Using phone
+                            {typeof r.phone_conf === "number" ? ` ${(r.phone_conf * 100).toFixed(0)}%` : ""}
+                          </Badge>
+                        ) : null}
                       </TableCell>
                       <TableCell>{(r.confidence * 100).toFixed(0)}%</TableCell>
                       <TableCell>

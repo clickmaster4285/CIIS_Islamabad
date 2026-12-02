@@ -29,9 +29,6 @@ load_ml_env()  # read ml_services/.env BEFORE inference_engine reads its env at 
 
 from inference_engine import (  # noqa: E402
     get_yolo_coco_model,
-    get_yolo_custom_model,
-    get_yolo_smoke_model,
-    get_yolo_weapon_model,
     resolve_ml_device,
 )
 from pose_estimator import get_pose_model  # noqa: E402
@@ -98,7 +95,7 @@ def bench(model, frames, *, batch: int, half: bool, imgsz: int, device, iters: i
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--video", required=True)
-    ap.add_argument("--models", default="coco,pose,custom,smoke,weapon")
+    ap.add_argument("--models", default="coco,pose")
     ap.add_argument("--batches", default="1,2,4,8")
     ap.add_argument("--half", default="both", choices=["both", "true", "false"])
     ap.add_argument("--imgsz", type=int, default=0, help="0 = ML_YOLO_IMGSZ (pose uses its own)")
@@ -117,9 +114,6 @@ def main() -> None:
     loaders = {
         "coco": get_yolo_coco_model,
         "pose": get_pose_model,
-        "custom": get_yolo_custom_model,
-        "smoke": get_yolo_smoke_model,
-        "weapon": get_yolo_weapon_model,
     }
     halves = {"both": [True, False], "true": [True], "false": [False]}[args.half]
     batches = [int(b) for b in args.batches.split(",") if b.strip()]

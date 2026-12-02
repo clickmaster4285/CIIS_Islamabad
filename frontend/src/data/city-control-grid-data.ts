@@ -74,7 +74,7 @@ export const CITY_CONTROL_KPIS: CityControlKpi[] = [
     label: "AI Detections (24h)",
     value: "1,892",
     delta: "12%",
-    support: "People · Vehicles · Weapons · Plates",
+    support: "People detected",
     tone: "purple",
   },
   {
@@ -213,11 +213,9 @@ export const CITY_CONTROL_ROWS: CityControlRow[] = [
 ]
 
 export const CITY_CONTROL_ALERTS: CityControlAlert[] = [
-  // { id: "a1", time: "16:03", city: "Kohat", title: "AI detection: Knife weapon", severity: "High" },  // Islamabad deployment
   // { id: "a2", time: "15:47", city: "Abbottabad", title: "Camera offline", severity: "Critical" },  // Islamabad deployment
   // { id: "a3", time: "15:22", city: "Swat", title: "Low connectivity", severity: "Medium" },  // Islamabad deployment
   // { id: "a4", time: "14:56", city: "Mardan", title: "Seizure recorded", severity: "Info" },  // Islamabad deployment
-  { id: "a5", time: "13:18", city: "Islamabad", title: "New license plate detected", severity: "Info" },
 ]
 
 export const CITY_MAP_MARKERS: { id: string; city: string; status: CityStatus; x: number; y: number }[] = [
@@ -231,7 +229,7 @@ export const CITY_MAP_MARKERS: { id: string; city: string; status: CityStatus; x
   // { id: "swat", city: "Swat", status: "Degraded", x: 58, y: 22 },  // Islamabad deployment
 ]
 
-export type CityDetectionType = "License Plate" | "Person" | "Vehicle" | "Weapon"
+export type CityDetectionType = "Person"
 
 export type CityRecentDetection = {
   time: string
@@ -258,7 +256,7 @@ export type CityDetailExtras = {
   detentionDelta: string
   lastSyncFull: string
   detections: CityRecentDetection[]
-  trend: { day: string; people: number; vehicles: number; weapons: number; plates: number }[]
+  trend: { day: string; people: number }[]
   opsBars: { day: string; seizures: number; detentions: number }[]
 }
 
@@ -269,7 +267,7 @@ function emptyTrend(): CityDetailExtras["trend"] {
   for (let i = 6; i >= 0; i--) {
     const d = new Date()
     d.setDate(d.getDate() - i)
-    out.push({ day: DAY_LABELS[d.getDay()], people: 0, vehicles: 0, weapons: 0, plates: 0 })
+    out.push({ day: DAY_LABELS[d.getDay()], people: 0 })
   }
   return out
 }
@@ -354,7 +352,7 @@ export function zeroCityControlKpis(): CityControlKpi[] {
       id: "ai",
       label: "AI Detections (24h)",
       value: "0",
-      support: "People · Vehicles · Weapons · Plates",
+      support: "People detected",
       tone: "purple",
     },
     { id: "seizures", label: "Seizures (30d)", value: "0", support: "All cities combined", tone: "red" },
@@ -399,7 +397,7 @@ function mapBoardCity(city: CityControlBoardCity): CityControlRow {
   }
 }
 
-const DETECTION_TYPES: CityDetectionType[] = ["License Plate", "Person", "Vehicle", "Weapon"]
+const DETECTION_TYPES: CityDetectionType[] = ["Person"]
 
 /** Fill the detail page from data the city synced to this HQ (recent detections, 7-day charts). */
 function withSyncedDetail(base: CityDetailExtras, city: CityControlBoardCity): CityDetailExtras {

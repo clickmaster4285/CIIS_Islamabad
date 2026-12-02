@@ -62,7 +62,6 @@ function formatDateTime(iso: string | null | undefined): string {
 
 function typeBadge(type: string): "default" | "secondary" | "outline" {
   if (type === "person") return "default"
-  if (type === "vehicle") return "secondary"
   return "outline"
 }
 
@@ -349,7 +348,6 @@ export default function ObjectTrackingPage() {
                 <SelectContent>
                   <SelectItem value="all">All types</SelectItem>
                   <SelectItem value="person">Person</SelectItem>
-                  <SelectItem value="vehicle">Vehicle</SelectItem>
                   <SelectItem value="object">Object</SelectItem>
                 </SelectContent>
               </Select>

@@ -33,115 +33,6 @@ class UnknownLabelTests(unittest.TestCase):
             self.assertFalse(is_unknown_label(label), label)
 
 
-# --------------------------------------------------------------------------- plates
-class PlateKeyTests(unittest.TestCase):
-    def setUp(self):
-        import plate_recognizer as pr
-
-        self.pr = pr
-
-    def test_isb_and_ict_series_stay_distinct(self):
-        pr = self.pr
-        self.assertEqual(pr.canonicalize_plate("ISB123"), "ISB123")
-        self.assertEqual(pr.canonicalize_plate("ICT123"), "ICT123")
-        self.assertFalse(pr.plates_are_same_vehicle("ISB123", "ICT123", 0.9, 0.9))
-        self.assertNotEqual(pr.canonicalize_plate("ISB 123"), pr.canonicalize_plate("ICT 123"))
-
-    def test_region_words_stripped_only_at_edges(self):
-        pr = self.pr
-        self.assertEqual(pr.canonicalize_plate("ICT ABC 123"), "ABC123")
-        self.assertEqual(pr.canonicalize_plate("LEA 1234 PUNJAB"), "LEA1234")
-        self.assertEqual(pr.canonicalize_plate("PUNJABLEA1234"), "LEA1234")  # long word glued
-        self.assertEqual(pr.canonicalize_plate("ABC PAK 123"), "ABCPAK123")  # mid-plate kept
-        self.assertEqual(pr.canonicalize_plate("APICT12"), "APICT12")  # substring never removed
-
-    def test_canonicalize_is_idempotent(self):
-        pr = self.pr
-        for text in ("ICT ABC 123", "LEA 1234", "ISB123", "MAR 123"):
-            key = pr.canonicalize_plate(text)
-            self.assertEqual(pr.canonicalize_plate(pr.format_plate_display(key)), key, text)
-
-    def test_month_and_weekday_series_are_valid_plates(self):
-        pr = self.pr
-        for plate in ("MAR 123", "SUN 4567", "MAR123", "LEA 2019"):
-            self.assertFalse(pr.looks_like_datetime_ocr(plate), plate)
-            self.assertTrue(pr.is_valid_plate(plate, min_len=4), plate)
-
-    def test_whole_date_text_is_rejected(self):
-        pr = self.pr
-        for text in ("TUE 23 NOV 2026", "05082026", "2026 11 23", "MON 2026", "12:30:45"):
-            self.assertTrue(pr.looks_like_datetime_ocr(text), text)
-            self.assertFalse(pr.is_valid_plate(text, min_len=4), text)
-
-    def test_osd_band_text_uses_aggressive_filter(self):
-        pr = self.pr
-        self.assertFalse(pr.looks_like_datetime_ocr("TUE 014"))
-        self.assertTrue(pr.looks_like_datetime_ocr("TUE 014", from_osd_band=True))
-        self.assertFalse(pr.is_valid_plate("MAR123", min_len=4, from_osd_band=True))
-
-
-class CaptureCsvLockTests(unittest.TestCase):
-    def setUp(self):
-        import plate_recognizer as pr
-
-        self.pr = pr
-        self.dir = Path(tempfile.mkdtemp(prefix="plate-csv-"))
-        self.csv = self.dir / "captures.csv"
-
-    def test_lock_file_protocol(self):
-        with self.pr.captures_csv_lock(self.csv) as lock_path:
-            self.assertEqual(lock_path.name, "captures.csv.lock")
-            pid, ts = lock_path.read_text(encoding="ascii").split()
-            self.assertEqual(int(pid), os.getpid())
-            self.assertAlmostEqual(int(ts), time.time(), delta=5)
-            with self.assertRaises(self.pr.CsvLockTimeout):
-                with self.pr.captures_csv_lock(self.csv, timeout=0.2):
-                    pass
-        self.assertFalse((self.dir / "captures.csv.lock").exists())
-
-    def test_stale_lock_is_broken(self):
-        lock = self.dir / "captures.csv.lock"
-        lock.write_text("999999 0\n", encoding="ascii")
-        old = time.time() - 120
-        os.utime(lock, (old, old))
-        with self.pr.captures_csv_lock(self.csv, timeout=1.0, stale_after=30):
-            self.assertTrue(lock.exists())
-        self.assertFalse(lock.exists())
-
-    def test_atomic_write_and_upsert(self):
-        pr = self.pr
-        rows = [{"timestamp": "2026-11-23T10:00:00", "camera_key": "cam-1", "plate_number": "ABC 123",
-                 "det_conf": 0.9, "ocr_conf": 0.8, "plate_image": "licence plates/plates/a.jpg",
-                 "frame_image": "licence plates/frames/a.jpg"}]
-        pr.write_csv_atomic(self.csv, rows)
-        self.assertEqual(list(self.dir.glob(".captures.csv.*.tmp")), [])
-        engine = pr.PlateEngine.__new__(pr.PlateEngine)
-        engine._captures_csv = lambda: self.csv  # type: ignore[method-assign]
-        engine._upsert_csv_row({**rows[0], "ocr_conf": 0.95}, match_plate_rel="licence plates/plates/a.jpg")
-        engine._upsert_csv_row({**rows[0], "plate_number": "XYZ 9", "plate_image": "b.jpg"})
-        import csv
-
-        with self.csv.open(encoding="utf-8", newline="") as f:
-            got = list(csv.DictReader(f))
-        self.assertEqual([r["plate_number"] for r in got], ["ABC 123", "XYZ 9"])
-        self.assertEqual(got[0]["ocr_conf"], "0.95")
-        self.assertFalse((self.dir / "captures.csv.lock").exists())
-
-    def test_clear_camera_tracks_takes_save_lock(self):
-        pr = self.pr
-        engine = pr.PlateEngine.__new__(pr.PlateEngine)
-        engine._save_lock = threading.Lock()
-        engine._visits = {"a": {"camera_key": "cam-1"}, "b": {"camera_key": "cam-2"}}
-        engine._save_lock.acquire()
-        t = threading.Thread(target=engine.clear_camera_tracks, args=("cam-1",))
-        t.start()
-        time.sleep(0.1)
-        self.assertIn("a", engine._visits)  # blocked on the lock
-        engine._save_lock.release()
-        t.join(2)
-        self.assertEqual(list(engine._visits), ["b"])
-
-
 # --------------------------------------------------------------------------- freeze
 class FreezeTests(unittest.TestCase):
     def test_low_fps_alone_is_not_a_freeze(self):
@@ -366,9 +257,8 @@ class JobPruneTests(unittest.TestCase):
         src = Path(tempfile.mkdtemp(prefix="vaj-src-")) / "clip.mp4"
         with mock.patch.object(mod, "_TMP", root), mock.patch.dict(mod._JOBS, clear=True), \
                 mock.patch.object(mod, "_EXECUTOR") as executor:
-            job_id = mod.start_analyze_job(str(src), person=True, vehicle=False, weapon=False,
-                                           fire=False, match_staff=False, sample_fps=1.0,
-                                           cleanup_video=False)
+            job_id = mod.start_analyze_job(str(src), person=True, phone=False, match_staff=False,
+                                           sample_fps=1.0, cleanup_video=False)
             out = Path(mod._JOBS[job_id]["output_path"])
             self.assertEqual(out.parent, root / "outputs")
             self.assertNotEqual(out.parent, src.parent)

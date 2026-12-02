@@ -58,7 +58,7 @@ class _Box:
 class _Result:
     def __init__(self, boxes):
         self.boxes = boxes
-        self.names = {0: "person", 2: "car"}
+        self.names = {0: "person", 2: "car", 67: "cell phone"}
 
 
 def yolo_result():
@@ -67,7 +67,8 @@ def yolo_result():
             _Box(0, 0.9, [10, 10, 60, 120]),  # Alice
             _Box(0, 0.8, [150, 20, 200, 140]),  # unknown:U0007 (real UnknownFaceCache id format)
             _Box(0, 0.7, [400, 30, 450, 160]),  # no face
-            _Box(2, 0.85, [500, 200, 620, 260]),  # car (no face work)
+            _Box(2, 0.85, [500, 200, 620, 260]),  # car: not detected any more (person + phone only)
+            _Box(67, 0.80, [700, 200, 720, 240]),  # cell phone (no face work)
         ]
     )
 
@@ -117,7 +118,9 @@ class FaceDedupeTests(unittest.TestCase):
         self.assertEqual(by_x[10]["face_identity_key"], "face:alice")
         self.assertEqual(by_x[150]["face_identity_key"], "face:unknown:u0007")
         self.assertNotIn("face_identity_key", by_x[400])
-        self.assertEqual(by_x[500]["object_type"], "vehicle")
+        self.assertNotIn(500, by_x)  # vehicles are dropped at parse time
+        self.assertNotIn("global_object_id", by_x[700])  # phones get no global identity
+        self.assertNotIn("face_identity_key", by_x[700])
 
     def test_unmatched_box_still_recognised(self):
         """A person box that pass 1 did not see (e.g. custom-model face) still gets pass 2."""

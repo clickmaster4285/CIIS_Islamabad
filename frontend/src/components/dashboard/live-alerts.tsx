@@ -27,20 +27,8 @@ type LiveAlertItem = {
 function alertTitle(className: string): string {
   const cls = (className || "").toLowerCase()
   if (cls === "crowd") return "Crowd Alert"
-  if (cls === "fire" || cls.includes("flame") || cls.includes("burning")) return "Fire Alert"
-  if (cls === "smoke") return "Smoke Alert"
-  if (
-    cls === "weapon" ||
-    cls.includes("weapon") ||
-    cls === "gun" ||
-    cls === "pistol" ||
-    cls === "rifle" ||
-    cls === "firearm" ||
-    cls === "knife" ||
-    cls === "knife_weapon"
-  ) {
-    return "Weapon Alert"
-  }
+  // "cell phone" detections / persons flagged using_phone
+  if (cls.includes("phone")) return "Using Phone"
   const pretty = (className || "").trim().replace(/[_-]+/g, " ")
   if (!pretty) return "Security Alert"
   return `${pretty.replace(/\b\w/g, (c) => c.toUpperCase())} Alert`
@@ -48,22 +36,7 @@ function alertTitle(className: string): string {
 
 function alertType(className: string): AlertType {
   const cls = (className || "").toLowerCase()
-  if (
-    cls === "weapon" ||
-    cls.includes("weapon") ||
-    cls === "gun" ||
-    cls === "pistol" ||
-    cls === "rifle" ||
-    cls === "firearm" ||
-    cls === "knife" ||
-    cls === "knife_weapon" ||
-    cls === "fire" ||
-    cls.includes("flame") ||
-    cls.includes("burning")
-  ) {
-    return "critical"
-  }
-  if (cls === "smoke" || cls === "crowd") return "warning"
+  if (cls.includes("phone") || cls === "crowd") return "warning"
   return "info"
 }
 

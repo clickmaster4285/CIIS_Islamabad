@@ -54,6 +54,8 @@ import {
   updateNvr,
   updateSite,
   ALL_CAMERA_PURPOSES,
+  CAMERA_PURPOSE_HINTS,
+  DEFAULT_CAMERA_PURPOSES,
   type CameraPurpose,
   type CameraRecord,
   type CameraWritePayload,
@@ -90,8 +92,8 @@ const emptyCameraForm = (nvrId?: number): CameraWritePayload => ({
   nvr: nvrId ?? 0,
   channel: 1,
   zone: "",
-  purpose: ALL_CAMERA_PURPOSES[0],
-  purposes: [...ALL_CAMERA_PURPOSES],
+  purpose: DEFAULT_CAMERA_PURPOSES[0],
+  purposes: [...DEFAULT_CAMERA_PURPOSES],
 })
 
 export function CameraManagementContent({
@@ -356,7 +358,7 @@ export function CameraManagementContent({
           ? cameraForm.purposes
           : cameraForm.purpose
             ? [cameraForm.purpose]
-            : [...ALL_CAMERA_PURPOSES],
+            : [...DEFAULT_CAMERA_PURPOSES],
         purpose: cameraForm.purpose,
       })
       await load()
@@ -736,7 +738,7 @@ export function CameraManagementContent({
                     )}
                   </div>
                   <div className="space-y-2">
-                    <Label>AI purposes / models</Label>
+                    <Label>AI services on this camera</Label>
                     <div className="rounded-md border p-3 space-y-2 max-h-56 overflow-y-auto">
                       <label className="flex items-start gap-2 text-sm cursor-pointer border-b pb-2 mb-1 font-medium">
                         <Checkbox
@@ -764,14 +766,21 @@ export function CameraManagementContent({
                               onCheckedChange={(v) => togglePurpose(p.value, v === true)}
                               className="mt-0.5"
                             />
-                            <span>{p.label}</span>
+                            <span>
+                              {p.label}
+                              {CAMERA_PURPOSE_HINTS[p.value] && (
+                                <span className="block text-xs text-muted-foreground">
+                                  {CAMERA_PURPOSE_HINTS[p.value]}
+                                </span>
+                              )}
+                            </span>
                           </label>
                         )
                       })}
                     </div>
                     <p className="text-xs text-muted-foreground">
-                      All models are selected by default. Use Select all / Deselect all,
-                      or check only the models you want on this camera.
+                      Face Recognition is on by default. Tick only the services this camera
+                      needs; each extra service adds GPU load.
                     </p>
                   </div>
 
@@ -871,13 +880,17 @@ export function CameraManagementContent({
                               </Button>
                               <Button variant="ghost" size="icon" onClick={() => {
                                 setEditingCameraId(cam.id)
+                                // Drop retired AI models (general objects, ANPR, fire, ...) from old records.
+                                const camPurposes = (cam.purposes?.length ? cam.purposes : [cam.purpose]).filter(
+                                  (p) => ALL_CAMERA_PURPOSES.includes(p),
+                                )
                                 setCameraForm({
                                   name: cam.name,
                                   nvr: cam.nvr,
                                   channel: cam.channel,
                                   zone: cam.zone,
-                                  purpose: cam.purpose,
-                                  purposes: cam.purposes?.length ? cam.purposes : [cam.purpose],
+                                  purpose: camPurposes[0] ?? DEFAULT_CAMERA_PURPOSES[0],
+                                  purposes: camPurposes.length ? camPurposes : [...DEFAULT_CAMERA_PURPOSES],
                                 })
                                 setTab("cameras")
                               }}>

@@ -7,7 +7,7 @@ import { API_BASE_URL, getAuthHeaders } from "@/lib/api"
 export const ALL_LOCATIONS = "ALL"
 
 export type Severity = "Critical" | "High" | "Medium" | "Low"
-export type DetectionKind = "Person" | "Vehicle" | "Weapon" | "License Plate" | "Other"
+export type DetectionKind = "Person" | "Other"
 
 export type AnalyticsQuery = { location: string; from: string; to: string }
 
@@ -44,16 +44,13 @@ export type AnalyticsData = {
   }
   stats: {
     people: number
-    vehicles: number
-    weapons: number
-    plates: number
     total: number
     face_matches: number
     blacklist_encounters: number
   }
   by_class: { name: string; count: number }[]
   top_alert_cameras: { camera: string; location: string; count: number }[]
-  over_time: { label: string; people: number; vehicles: number; weapons: number; plates: number; other: number }[]
+  over_time: { label: string; people: number; other: number }[]
   activity_by_hour: { label: string; count: number }[]
   activity_by_weekday: { label: string; count: number }[]
   confidence_trend: { label: string; avg_confidence: number; count: number }[]

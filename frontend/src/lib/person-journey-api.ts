@@ -273,7 +273,7 @@ export function journeyPersonTypeLabel(type: JourneyPersonType): string {
 export function journeyEventIconType(eventType: string): "camera" | "user" | "zone" | "alert" | "attendance" {
   if (eventType.includes("attendance")) return "attendance";
   if (eventType.includes("zone")) return "zone";
-  if (eventType.includes("weapon") || eventType.includes("alert") || eventType.includes("watchlist")) return "alert";
+  if (eventType.includes("alert") || eventType.includes("watchlist")) return "alert";
   if (eventType.includes("staff") || eventType.includes("recognized")) return "user";
   return "camera";
 }

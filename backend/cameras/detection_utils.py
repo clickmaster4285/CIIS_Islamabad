@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import os
 import threading
 from datetime import timedelta
 from typing import Any
@@ -18,162 +17,65 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_MIN_CONFIDENCE = 0.45
 _GENERIC_EMPLOYEE_LABELS = frozenset({"unknown", "person", "face", ""})
-_ANPR_CLASS_NAMES = frozenset(
-    {
-        "car",
-        "truck",
-        "bus",
-        "motorcycle",
-        "bicycle",
-        "vehicle",
-        "license plate",
-        "license_plate",
-        "number plate",
-        "number_plate",
-        "plate",
-    }
-)
-_VEHICLE_CLASS_NAMES = frozenset({"car", "truck", "bus", "motorcycle", "vehicle"})
-_SMOKE_FIRE_NAMES = frozenset({"smoke", "fire", "flame", "burning"})
-_WEAPON_NAMES = frozenset(
-    {
-        "weapon",
-        "gun",
-        "pistol",
-        "rifle",
-        "firearm",
-        "knife",
-        "knife_weapon",
-        "sword",
-        "machete",
-        "heavy-weapon",
-    }
-)
-# Must match ml_services/inference_engine.py ALLOWED_COCO_CLASS_NAMES (yolo26l allowlist).
-# Extra COCO classes are dropped at ML inference; this is a safety net when saving events.
-_ALLOWED_COCO_CLASS_NAMES = frozenset(
-    {
-        # High priority
-        "person",
-        "car",
-        "truck",
-        "bus",
-        "motorcycle",
-        "backpack",
-        "handbag",
-        "suitcase",
-        "cell phone",
-        "laptop",
-        "knife",
-        # Medium priority
-        "bicycle",
-        "dining table",
-        "bottle",
-    }
-)
-_SPECIALIST_MODEL_TAGS = frozenset({"custom", "smoke", "weapon", "plate"})
+# The CCTV AI only reports people (tracking + faces) and mobile phones. Every other class
+# (vehicles, weapons, fire / smoke, custom objects, plates) was removed; dets of other
+# classes or from other models are dropped here as a safety net.
+_PERSON_CLASS_NAMES = frozenset({"person", "face"})
+_PHONE_CLASS_NAMES = frozenset({"cell phone", "cell_phone", "mobile phone", "phone"})
+PHONE_USE_CLASS_NAME = "phone_use"
+# Specialist models that no longer exist; anything still tagged with them is ignored.
+_REMOVED_MODEL_TAGS = frozenset({"custom", "smoke", "weapon", "plate"})
 
 # Crowd alert state: camera_id → currently in a crowd episode (above threshold).
 _crowd_active: dict[int, bool] = {}
 _crowd_lock = threading.Lock()
 
-# Specialist / class alerts (fire, smoke, weapon, …): (camera_id, alert_key) → active.
+# Episode alerts (phone use): (camera_id, alert_key) → active.
 _alert_active: dict[tuple[int, str], bool] = {}
 _alert_lock = threading.Lock()
-
-
-def _coco_max_class_id() -> int:
-    try:
-        return int(os.getenv("ML_COCO_MAX_CLASS_ID", "79"))
-    except (TypeError, ValueError):
-        return 79
 
 
 def _model_tag(det: dict[str, Any]) -> str:
     return str(det.get("model_tag") or det.get("model") or "").strip().lower()
 
 
-def is_coco_detection(det: dict[str, Any]) -> bool:
-    """True for generic COCO model hits — not custom / smoke / weapon specialists."""
-    tag = _model_tag(det)
-    if tag in _SPECIALIST_MODEL_TAGS:
+def _det_class(det: dict[str, Any]) -> str:
+    return str(det.get("class_name") or det.get("label") or "").strip().lower()
+
+
+def is_phone_detection(det: dict[str, Any]) -> bool:
+    """A COCO cell-phone box (class_name "cell phone", class_id 67, model_tag "coco")."""
+    if _model_tag(det) in _REMOVED_MODEL_TAGS:
         return False
-    if tag == "coco":
-        return True
-    try:
-        cls_id = int(det.get("class_id", -1))
-    except (TypeError, ValueError):
-        cls_id = -1
-    return 0 <= cls_id <= _coco_max_class_id()
+    return str(det.get("class_name") or "").strip().lower() in _PHONE_CLASS_NAMES
 
 
-def is_allowed_coco_class(det: dict[str, Any]) -> bool:
-    """True when a COCO detection is in the high/medium priority allowlist."""
-    cls = str(det.get("class_name") or det.get("label") or "").strip().lower()
-    return cls in _ALLOWED_COCO_CLASS_NAMES
+def is_person_using_phone(det: dict[str, Any]) -> bool:
+    """A person box the ML node flagged with ``using_phone: true``."""
+    return str(det.get("class_name") or "").strip().lower() == "person" and det.get("using_phone") is True
 
 
 def filter_detections_for_camera(camera: Camera, detections: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Keep only detections for models selected on this camera (strict 1:1)."""
+    """Keep only detections for the AI purposes selected on this camera.
+
+    face_recognition / attendance → person + face boxes.
+    phone_detection               → cell-phone boxes + person boxes (to see who is using one).
+    """
     purposes = set(camera.purpose_list())
+    want_people = bool(
+        purposes & {CameraPurpose.FACE_RECOGNITION, CameraPurpose.ATTENDANCE, CameraPurpose.PHONE_DETECTION}
+    )
+    want_phones = CameraPurpose.PHONE_DETECTION in purposes
     kept: list[dict[str, Any]] = []
-    seen: set[int] = set()
-
-    for idx, det in enumerate(detections or []):
-        if det.get("alert"):
-            # Alerts still must match a selected specialist model
-            tag = _model_tag(det)
-            cls = str(det.get("class_name") or det.get("label") or "").strip().lower()
-            if CameraPurpose.SMOKE_FIRE in purposes and (tag == "smoke" or cls in _SMOKE_FIRE_NAMES):
-                kept.append(det)
-                seen.add(idx)
-            elif CameraPurpose.WEAPON in purposes and (tag == "weapon" or cls in _WEAPON_NAMES):
-                kept.append(det)
-                seen.add(idx)
-            elif CameraPurpose.ANPR in purposes and (tag == "plate" or cls in _ANPR_CLASS_NAMES):
-                kept.append(det)
-                seen.add(idx)
+    for det in detections or []:
+        if not isinstance(det, dict):
             continue
-
-        cls = str(det.get("class_name") or det.get("label") or "").strip().lower()
-        tag = _model_tag(det)
-        keep = False
-
-        if CameraPurpose.GENERAL_OBJECTS in purposes:
-            if (
-                is_coco_detection(det)
-                and is_allowed_coco_class(det)
-                and cls not in _VEHICLE_CLASS_NAMES
-            ):
-                keep = True
-
-        if CameraPurpose.CUSTOM_OBJECTS in purposes and tag == "custom":
-            keep = True
-
-        if CameraPurpose.SMOKE_FIRE in purposes and (
-            tag == "smoke" or cls in _SMOKE_FIRE_NAMES
-        ):
-            keep = True
-
-        if CameraPurpose.WEAPON in purposes and (
-            tag == "weapon" or cls in _WEAPON_NAMES
-        ):
-            keep = True
-
-        if purposes & {CameraPurpose.FACE_RECOGNITION, CameraPurpose.ATTENDANCE}:
-            if cls in ("person", "face"):
-                keep = True
-
-        if CameraPurpose.ANPR in purposes:
-            if tag == "plate" and not det.get("accepted", False):
-                pass
-            elif cls in _ANPR_CLASS_NAMES or tag == "plate":
-                keep = True
-
-        if keep and idx not in seen:
+        if _model_tag(det) in _REMOVED_MODEL_TAGS:
+            continue
+        if want_people and _det_class(det) in _PERSON_CLASS_NAMES:
             kept.append(det)
-            seen.add(idx)
-
+        elif want_phones and is_phone_detection(det):
+            kept.append(det)
     return kept
 
 
@@ -257,31 +159,6 @@ def count_persons(detections: list[dict[str, Any]], *, min_confidence: float | N
     return total
 
 
-def _classify_alert_key(det: dict[str, Any]) -> str | None:
-    """Map a detection to an episode alert key, or None if not an alert class.
-
-    Only covers specialist fire/smoke/weapon (excluded from identity saves) and
-    other detections already flagged alert from custom/smoke/weapon models —
-    so existing COCO object saves (e.g. knife) stay unchanged.
-    """
-    cls = str(det.get("class_name") or det.get("label") or "").strip().lower()
-    tag = _model_tag(det)
-
-    if tag == "smoke" or cls in _SMOKE_FIRE_NAMES or "fire" in cls or "smoke" in cls or "flame" in cls:
-        if cls == "smoke" or "smoke" in cls:
-            return "smoke"
-        return "fire"
-
-    if tag == "weapon" or cls in {"weapon", "gun", "pistol", "rifle", "firearm", "knife_weapon", "heavy-weapon"}:
-        return "weapon"
-
-    # Custom-model alert flags (not COCO identity path)
-    if bool(det.get("alert")) and tag in ("custom", "smoke", "weapon"):
-        if cls and cls not in ("person", "face", "crowd"):
-            return f"alert:{cls[:40]}"
-    return None
-
-
 def _box_iou(a: list[Any], b: list[Any]) -> float:
     try:
         a = [float(v) for v in a[:4]]
@@ -300,8 +177,8 @@ def _box_iou(a: list[Any], b: list[Any]) -> float:
 def same_spot_alert_exists(camera: Camera, class_name: str, bbox: list[Any] | None) -> bool:
     """An alert of this kind was already raised on this camera at (about) this spot recently.
 
-    A weapon / fire / smoke that stays in place is alerted once, not again every time the
-    detection flickers off and on between polls. Moved → a new alert.
+    Someone using a phone in the same place (e.g. at a desk) is alerted once, not again every
+    time the detection flickers off and on between polls. Moved → a new alert.
     """
     hours = float(getattr(settings, "ALERT_SAME_SPOT_HOURS", 12) or 0)
     if hours <= 0 or not bbox or len(bbox) < 4:
@@ -409,122 +286,104 @@ def maybe_emit_crowd_alert(camera: Camera, detections: list[dict[str, Any]]) -> 
     return 1
 
 
-def maybe_emit_specialist_alerts(camera: Camera, detections: list[dict[str, Any]]) -> int:
-    """Same episode technique as crowd for fire / smoke / weapon / other alert flags.
+def _phone_conf(det: dict[str, Any]) -> float:
+    """Confidence of a phone-use flag: the phone box score, else the person box score."""
+    for key in ("phone_conf", "confidence"):
+        try:
+            value = det.get(key)
+            if value is not None:
+                return float(value)
+        except (TypeError, ValueError):
+            continue
+    return 0.0
 
-    Does not change the normal person/object save loop. Smoke & weapon stay excluded
-    from ReID identity capture; this only writes one alert DetectionEvent per episode.
+
+def maybe_emit_phone_use_alerts(camera: Camera, detections: list[dict[str, Any]]) -> int:
+    """One "phone_use" alert per episode when a person is using a mobile phone.
+
+    Only on cameras with the phone_detection purpose. Uses the same episode technique as
+    crowd (save + notify once while it lasts, re-arm once it clears) and the same-spot rule
+    (ALERT_SAME_SPOT_HOURS), so a person sitting with a phone is not re-alerted every poll.
     """
     if not bool(getattr(settings, "ALERT_EPISODE_ENABLED", True)):
         return 0
+    if not camera.has_purpose(CameraPurpose.PHONE_DETECTION):
+        return 0
 
+    key = PHONE_USE_CLASS_NAME
     conf_floor = _alert_min_confidence()
     cam_id = int(camera.pk)
+    state_key = (cam_id, key)
+
+    # Best person-using-phone this frame (fresh hits before stale re-published boxes).
+    best: dict[str, Any] | None = None
+    for det in detections or []:
+        if not is_person_using_phone(det):
+            continue
+        confidence = _phone_conf(det)
+        if confidence < conf_floor:
+            continue
+        if (
+            best is None
+            or (best.get("stale") and not det.get("stale"))
+            or (bool(best.get("stale")) == bool(det.get("stale")) and confidence >= _phone_conf(best))
+        ):
+            best = det
+
     zone = (camera.zone or "").strip() or "—"
     cam_name = (camera.name or camera.code or f"cam-{cam_id}").strip()
 
-    # Best detection per alert key this frame (highest confidence).
-    present: dict[str, dict[str, Any]] = {}
-    for det in detections or []:
-        key = _classify_alert_key(det)
-        if not key:
-            continue
-        try:
-            confidence = float(det.get("confidence", 0))
-        except (TypeError, ValueError):
-            continue
-        if confidence < conf_floor:
-            continue
-        prev = present.get(key)
-        # Prefer a fresh model hit over a box ML re-published from an earlier run (stale).
-        if (
-            prev is None
-            or (prev.get("stale") and not det.get("stale"))
-            or (bool(prev.get("stale")) == bool(det.get("stale")) and confidence >= float(prev.get("confidence") or 0))
-        ):
-            present[key] = det
+    if best is None:
+        with _alert_lock:
+            was_active = _alert_active.pop(state_key, False)
+        if was_active:
+            logger.info("Alert cleared key=%s camera=%s name=%s zone=%s", key, cam_id, cam_name, zone)
+        return 0
 
-    saved = 0
-    # Keys that were active but are gone this frame → clear episode.
     with _alert_lock:
-        previously_active = [k for (cid, k), on in _alert_active.items() if cid == cam_id and on]
+        # A stale box may keep an episode alive but never opens a new one.
+        if _alert_active.get(state_key, False) or best.get("stale"):
+            return 0
+        _alert_active[state_key] = True
 
-    for key in previously_active:
-        if key in present:
-            continue
-        with _alert_lock:
-            _alert_active[(cam_id, key)] = False
-        logger.info(
-            "Alert cleared key=%s camera=%s name=%s zone=%s",
-            key,
-            cam_id,
-            cam_name,
-            zone,
-        )
+    bbox = best.get("bbox") or []
+    if same_spot_alert_exists(camera, key, bbox):
+        return 0
 
-    for key, det in present.items():
-        should_create = False
-        with _alert_lock:
-            state_key = (cam_id, key)
-            # A stale box (weapon/fire model not re-run this cycle) may keep an episode
-            # alive but never opens a new one.
-            if not _alert_active.get(state_key, False) and not det.get("stale"):
-                _alert_active[state_key] = True
-                should_create = True
-        if not should_create:
-            continue
-
-        cls = str(det.get("class_name") or det.get("label") or key).strip() or key
-        try:
-            confidence = float(det.get("confidence", 0))
-        except (TypeError, ValueError):
-            confidence = 0.0
-        title = {
-            "fire": "Fire Detected",
-            "smoke": "Smoke Detected",
-            "weapon": "Weapon Detected",
-        }.get(key, f"Alert: {cls}")
-        label = f"{title} @ {cam_name} / {zone}"[:120]
-        class_name = {
-            "fire": "fire",
-            "smoke": "smoke",
-            "weapon": "weapon",
-        }.get(key, cls[:80])
-        if same_spot_alert_exists(camera, class_name, det.get("bbox") or []):
-            continue
-
-        event = _create_alert_detection_event(
-            camera,
-            class_name=class_name,
-            label=label,
-            confidence=confidence,
-            bbox=det.get("bbox") or [],
-            track_event="alert",
-        )
-        logger.warning(
-            "Alert saved key=%s event=%s camera=%s zone=%s conf=%.3f",
-            key,
-            event.pk,
-            cam_name,
-            zone,
-            confidence,
-        )
-        saved += 1
-
-    return saved
+    confidence = _phone_conf(best)
+    who = str(best.get("label") or "").strip()
+    who_text = f" ({who})" if who and who.lower() not in _GENERIC_EMPLOYEE_LABELS else ""
+    label = f"Phone in use{who_text} @ {cam_name} / {zone}"[:120]
+    event = _create_alert_detection_event(
+        camera,
+        class_name=key,
+        label=label,
+        confidence=confidence,
+        bbox=bbox,
+        track_event="alert",
+    )
+    logger.warning(
+        "Alert saved key=%s event=%s camera=%s zone=%s conf=%.3f",
+        key,
+        event.pk,
+        cam_name,
+        zone,
+        confidence,
+    )
+    return 1
 
 
 def evaluate_camera_alerts(camera: Camera, detections: list[dict[str, Any]]) -> int:
-    """Run all episode-based alerts (crowd + fire/smoke/weapon). Additive only."""
+    """Run all episode-based alerts (crowd + phone use). Additive only."""
     total = 0
     try:
         total += maybe_emit_crowd_alert(camera, detections)
     except Exception:
         logger.exception("Crowd alert evaluation failed for camera %s", camera.pk)
     try:
-        total += maybe_emit_specialist_alerts(camera, detections)
+        total += maybe_emit_phone_use_alerts(camera, detections)
     except Exception:
-        logger.exception("Specialist alert evaluation failed for camera %s", camera.pk)
+        logger.exception("Phone-use alert evaluation failed for camera %s", camera.pk)
     return total
 
 
@@ -594,7 +453,7 @@ def save_detection_batch(
     """Save detections from a live ML poll. Returns number of new rows created.
 
     Uses ByteTrack local track id + ReID global object id so the same object is
-    captured once (smoke/fire/weapon are excluded from this identity flow).
+    captured once.
     Call it for empty polls too — they count as misses toward an object's exit.
     """
     detections = filter_detections_for_camera(camera, detections or [])

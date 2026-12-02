@@ -17,29 +17,8 @@ import numpy as np
 from live_metrics import get_live_metrics, ml_node_id
 from reid_extractor import extract_reid_embedding, extract_reid_embeddings  # noqa: F401
 
-VEHICLE_CLASSES = frozenset(
-    {
-        "car",
-        "truck",
-        "bus",
-        "motorcycle",
-        "bicycle",
-        "vehicle",
-    }
-)
+# Only people get ReID + a global ID (GP...). Phones keep their ByteTrack id only.
 PERSON_CLASSES = frozenset({"person", "face"})
-EXCLUDED_MODELS = frozenset({"smoke", "weapon"})
-EXCLUDED_CLASS_NAMES = frozenset(
-    {
-        "smoke",
-        "fire",
-        "flame",
-        "weapon",
-        "gun",
-        "pistol",
-        "rifle",
-    }
-)
 
 # Tight thresholds — prefer new IDs over wrong merges (was 0.85).
 def _env_float(name: str, default: float) -> float:
@@ -51,7 +30,6 @@ def _env_float(name: str, default: float) -> float:
 
 REID_MATCH_THRESHOLD = _env_float("ML_REID_MATCH_THRESHOLD", 0.94)
 PERSON_REID_MATCH_THRESHOLD = _env_float("ML_PERSON_REID_MATCH_THRESHOLD", 0.95)
-VEHICLE_REID_MATCH_THRESHOLD = _env_float("ML_VEHICLE_REID_MATCH_THRESHOLD", 0.93)
 # Only blend embeddings when the match was this strong (stops polluted gallery).
 REID_EMA_MIN_SCORE = _env_float("ML_REID_EMA_MIN_SCORE", 0.96)
 GALLERY_TTL_SEC = 6 * 60 * 60
@@ -66,8 +44,6 @@ def object_type_for_class(class_name: str) -> str:
     name = (class_name or "").strip().lower()
     if name in PERSON_CLASSES:
         return "person"
-    if name in VEHICLE_CLASSES:
-        return "vehicle"
     return "object"
 
 
@@ -78,20 +54,16 @@ def _same_identity_class(stored_class: str, new_class: str) -> bool:
         return False
     if a == b:
         return True
-    aliases = {"face": "person", "vehicle": "car"}
+    aliases = {"face": "person"}
     return aliases.get(a, a) == aliases.get(b, b)
 
 
 def is_identity_detection(det: dict[str, Any]) -> bool:
-    model = str(det.get("model") or det.get("model_tag") or "").strip().lower()
-    if model in EXCLUDED_MODELS:
-        return False
-    cls = str(det.get("class_name") or det.get("label") or "").strip().lower()
-    if cls in EXCLUDED_CLASS_NAMES:
-        return False
-    if "smoke" in cls or "fire" in cls or "flame" in cls:
-        return False
-    return True
+    """People only: they get ReID and a global ID. Phones pass through unchanged."""
+    cls = str(det.get("class_name") or "").strip().lower()
+    if not cls:
+        cls = str(det.get("label") or "").strip().lower()
+    return cls in PERSON_CLASSES
 
 
 def _cosine(a: list[float], b: list[float]) -> float:
@@ -122,8 +94,6 @@ def _crop(frame: np.ndarray, bbox: list[int]) -> np.ndarray | None:
 def _reid_threshold(object_type: str) -> float:
     if object_type == "person":
         return PERSON_REID_MATCH_THRESHOLD
-    if object_type == "vehicle":
-        return VEHICLE_REID_MATCH_THRESHOLD
     return REID_MATCH_THRESHOLD
 
 
@@ -607,8 +577,8 @@ class ObjectIdentityRegistry:
 
             for det in detections or []:
                 if not is_identity_detection(det):
-                    # Smoke / fire / weapon: no ReID or global id, but keep them so the
-                    # overlay shows them and the backend raises its fire/weapon alerts.
+                    # Phones: no ReID or global id, but keep them for the overlay and the
+                    # backend's phone-use handling.
                     out.append(dict(det))
                     continue
 

@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 
 WAKE_PHRASES = ("hello customs", "hallo customs", "helo customs", "hello custom", "ہیلو کسٹمز", "ہیلو کسٹم")
 # Biases Whisper toward spelling the wake phrase correctly.
-STT_PROMPT = "Hello Customs. CIIS, camera, main gate, ANPR, incident."
+STT_PROMPT = "Hello Customs. CIIS, camera, main gate, attendance, incident."
 
 
 class CanUseVoiceAgent(permissions.BasePermission):

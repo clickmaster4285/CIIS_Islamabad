@@ -306,75 +306,6 @@ def store_clip(
     return clip
 
 
-_DANGER_TITLES = {"fire": "Fire Detected", "smoke": "Smoke Detected", "weapon": "Weapon Detected"}
-# A poll-based alert for the same camera + kind this close to the clip = already raised
-_DANGER_DEDUP = timedelta(minutes=2)
-
-
-def raise_danger_alerts(clip: MotionClip, meta: dict[str, Any], poster: bytes | None) -> int:
-    """Weapon / fire / smoke seen by ML (even between backend polls) → one alert per kind.
-
-    Skipped when the live poll already raised the same alert on this camera around the
-    clip. The alert gets the clip's poster (frame at first sighting) and its video.
-    """
-    from cameras.detection_utils import _classify_alert_key, same_spot_alert_exists
-    from cameras.models import ClipStatus, DetectionEvent
-
-    camera = clip.camera
-    if camera is None:
-        return 0
-    best: dict[str, dict[str, Any]] = {}
-    for mv in meta.get("movements") or []:
-        if not mv.get("danger"):
-            continue
-        key = _classify_alert_key({"class_name": mv.get("class_name") or ""})
-        if key in _DANGER_TITLES and key not in best:
-            best[key] = mv
-    created = 0
-    for key, mv in best.items():
-        class_name = key
-        if DetectionEvent.objects.filter(
-            camera=camera,
-            is_alert=True,
-            class_name=class_name,
-            created_at__gte=clip.started_at - _DANGER_DEDUP,
-            created_at__lte=clip.ended_at + _DANGER_DEDUP,
-        ).exists():
-            continue
-        if same_spot_alert_exists(camera, class_name, mv.get("from_bbox") or []):
-            continue
-        zone = (camera.zone or "").strip() or "—"
-        cam_name = (camera.name or camera.code or f"cam-{camera.pk}").strip()
-        event = DetectionEvent(
-            camera=camera,
-            class_name=class_name,
-            label=f"{_DANGER_TITLES[key]} @ {cam_name} / {zone}"[:120],
-            employee_name="",
-            personal_number="",
-            confidence=0.0,
-            bbox=[float(v) for v in (mv.get("from_bbox") or [])][:4],
-            infer_frame_width=clip.source_width or None,
-            infer_frame_height=clip.source_height or None,
-            is_alert=True,
-            clip_status=ClipStatus.READY if poster else ClipStatus.SKIPPED,
-            track_event="alert",
-        )
-        if poster:
-            event.clip.save(f"{clip.ml_clip_id}-{key}.jpg", ContentFile(poster), save=False)
-        event.video.name = clip.video.name  # same file as the motion clip
-        event.save()
-        created += 1
-        logger.warning("[motion-clips] %s alert from ML clip %s camera=%s", key, clip.ml_clip_id, cam_name)
-    if created:
-        try:
-            from realtime.sio_app import emit_invalidate
-
-            emit_invalidate(["cameras", "detections", "alerts"], throttle_sec=0.5)
-        except Exception:
-            logger.debug("Alert realtime emit failed", exc_info=True)
-    return created
-
-
 def _record_failure(base: str, clip_id: str, reason: str, *, poison: bool = False) -> None:
     """Count a failed clip; drop it on the ML node after repeated failures (or at once when
     its metadata can never be stored)."""
@@ -413,11 +344,6 @@ def _pull_one(base: str, meta: dict[str, Any]) -> bool:
         clip = store_clip(meta, video.content, images["poster"], images["end"])
         if clip:
             stored = True
-            if meta.get("trigger") == "danger":
-                try:
-                    raise_danger_alerts(clip, meta, images["poster"])
-                except Exception:
-                    logger.exception("[motion-clips] %s: danger alert failed", clip_id)
     # Stored (now or before) → the ML node may drop its copy
     requests.delete(f"{base}/live/motion/clips/{clip_id}", timeout=10, headers=ml_auth_headers())
     return stored
@@ -495,8 +421,8 @@ def prune_old_clips(
 ) -> int:
     """Delete clips (files + rows) by age and keep the total under a disk cap.
 
-    Normal clips: older than MOTION_CLIP_RETENTION_DAYS. Danger clips (weapon / fire /
-    smoke): older than MOTION_CLIP_DANGER_RETENTION_DAYS. Then, while all clips together
+    Normal clips: older than MOTION_CLIP_RETENTION_DAYS. Danger clips (legacy weapon / fire /
+    smoke clips; no longer produced): older than MOTION_CLIP_DANGER_RETENTION_DAYS. Then, while all clips together
     are over MOTION_CLIP_MAX_GB, the oldest go first — normal clips before danger clips.
     0 = no limit for each setting.
     """

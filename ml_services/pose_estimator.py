@@ -9,6 +9,10 @@ those person boxes by overlap and their keypoints are copied onto the detection:
 
 COCO order: 0 nose, 1-2 eyes, 3-4 ears, 5-6 shoulders, 7-8 elbows, 9-10 wrists,
 11-12 hips, 13-14 knees, 15-16 ankles (left, right).
+
+Default model: models/pose/yolo11n-pose.onnx (from the phone_worker training set; fixed
+480x480 input, batch 1). An ONNX pose model runs through ONNX Runtime; OnnxPoseModel feeds
+it one image at a time at its own input size. A .pt pose model (ML_POSE_WEIGHTS) still works.
 """
 
 from __future__ import annotations
@@ -21,7 +25,7 @@ from typing import Any
 import numpy as np
 
 BASE_DIR = Path(__file__).resolve().parent
-DEFAULT_POSE_WEIGHTS = BASE_DIR / "models" / "pose" / "yolo26s-pose.pt"
+DEFAULT_POSE_WEIGHTS = BASE_DIR / "models" / "pose" / "yolo11n-pose.onnx"
 
 KEYPOINT_NAMES = (
     "nose", "left_eye", "right_eye", "left_ear", "right_ear",
@@ -41,8 +45,9 @@ def _env_float(name: str, default: float) -> float:
 
 POSE_ENABLED = os.getenv("ML_POSE_ENABLED", "true").strip().lower() in ("true", "1", "yes")
 POSE_CONF = _env_float("ML_POSE_CONF", 0.30)
-# Pose needs less detail than object detection: smaller image = much less GPU time
-POSE_IMGSZ = max(320, int(_env_float("ML_POSE_IMGSZ", 640)))
+# Pose needs less detail than object detection: smaller image = much less GPU time.
+# A fixed-size ONNX model always runs at its own size (480 for yolo11n-pose.onnx).
+POSE_IMGSZ = max(320, int(_env_float("ML_POSE_IMGSZ", 480)))
 # Pose box ↔ person box overlap needed to treat them as the same person
 POSE_MATCH_IOU = _env_float("ML_POSE_MATCH_IOU", 0.45)
 
@@ -57,6 +62,85 @@ def resolve_pose_weights() -> Path | None:
     if not path.is_absolute():
         path = BASE_DIR / path
     return path if path.is_file() else None
+
+
+class OnnxPoseModel:
+    """Fixed-size, batch-1 ONNX pose model behind the Ultralytics predict() interface.
+
+    Lists are run image by image (the export has batch 1) and imgsz is always the
+    model's own input size. half / device are left to ONNX Runtime.
+    """
+
+    task = "pose"
+    runs_on_cpu = True  # Ultralytics runs ONNX on CPU here: keep it off the GPU predict lock
+
+    def __init__(self, model, imgsz: int, weights: str = ""):
+        self._model = model
+        self._weights = str(weights or getattr(model, "ckpt_path", "") or "")
+        self.imgsz = int(imgsz)
+        self.names = getattr(model, "names", {0: "person"})
+        self._lock = threading.Lock()  # one ONNX session: one call at a time
+
+    def predict(self, source=None, **kwargs):
+        kwargs.pop("half", None)
+        kwargs["imgsz"] = self.imgsz
+        images = source if isinstance(source, (list, tuple)) else [source]
+        out = []
+        with self._lock:
+            for img in images:
+                out.extend(self._model.predict(img, **kwargs))
+                if not self._session_tuned:
+                    self._tune_session()
+        return out
+
+    _session_tuned = False
+
+    def _tune_session(self) -> None:
+        """Swap Ultralytics' default ORT session (CPU, one spinning thread per core, which
+        starved every other model in the process) for DirectML on the GPU, or a small
+        non-spinning CPU pool when DirectML is not installed."""
+        self._session_tuned = True
+        try:
+            import onnxruntime as ort
+
+            backend = getattr(getattr(self._model, "predictor", None), "model", None)
+            holder = next(
+                (b for b in (backend, getattr(backend, "backend", None)) if hasattr(b, "session")), None
+            )
+            if holder is None:
+                print("[pose] ORT session not found — keeping Ultralytics defaults")
+                return
+            opts = ort.SessionOptions()
+            opts.intra_op_num_threads = max(1, int(_env_float("ML_POSE_ORT_THREADS", 2)))
+            opts.inter_op_num_threads = 1
+            opts.add_session_config_entry("session.intra_op.allow_spinning", "0")
+            providers = ["CPUExecutionProvider"]
+            if os.getenv("ML_POSE_DML", "true").strip().lower() in ("1", "true", "yes") and (
+                "DmlExecutionProvider" in ort.get_available_providers()
+            ):
+                opts.enable_mem_pattern = False
+                opts.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
+                providers = ["DmlExecutionProvider", "CPUExecutionProvider"]
+            holder.session = ort.InferenceSession(self._weights, opts, providers=providers)
+            print(f"[pose] ONNX session on {holder.session.get_providers()[0]} "
+                  f"(threads={opts.intra_op_num_threads}, no spinning)")
+        except Exception as exc:
+            print(f"[pose] Could not tune ORT session ({exc}) — keeping Ultralytics defaults")
+
+    __call__ = predict
+
+
+def _onnx_input_size(path: Path, default: int) -> int:
+    try:
+        import onnxruntime as ort
+
+        sess = ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])
+        shape = sess.get_inputs()[0].shape
+        if isinstance(shape[-1], int) and shape[-1] > 0:
+            return int(shape[-1])
+    except Exception as exc:
+        print(f"[pose] Could not read ONNX input size ({exc}) — using {default}")
+    return default
 
 
 def get_pose_model():
@@ -77,7 +161,12 @@ def get_pose_model():
         try:
             from ultralytics import YOLO
 
-            model = YOLO(str(weights))
+            if weights.suffix.lower() == ".onnx":
+                model = OnnxPoseModel(
+                    YOLO(str(weights), task="pose"), _onnx_input_size(weights, POSE_IMGSZ), weights=str(weights)
+                )
+            else:
+                model = YOLO(str(weights))
             if getattr(model, "task", "") != "pose":
                 print(f"[pose] {weights.name} is not a pose model (task={model.task}) — pose disabled.")
                 _load_failed = True

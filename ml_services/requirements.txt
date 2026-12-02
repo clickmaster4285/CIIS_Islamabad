@@ -1,4 +1,4 @@
-# YOLO26 training and deployment (500-camera surveillance)
+# YOLO26 (person + cell phone) + pose + InsightFace — 500-camera surveillance
 # Versions pinned to the ones installed in ml_services/.venv (Python 3.12) on 2026-11-23.
 # Upgrade deliberately (and re-run the test_*.py suite), not as a side effect of a reinstall.
 
@@ -37,14 +37,6 @@ nvidia-ml-py==13.610.43
 
 # Optional: enable FAISS gallery search when enrolled vectors >= ML_FACE_FAISS_MIN_EMBEDDINGS
 # faiss-cpu>=1.7.4
-
-# License plate OCR (ANPR) — PaddleOCR PP-OCRv5 (GPU)
-# Install GPU PaddlePaddle first (CUDA 11.8 wheel matches this project's PyTorch).
-# Direct Windows cp311 wheel (official index is often slow):
-#   python -m pip install https://paddle-whl.bj.bcebos.com/stable/cu118/paddlepaddle-gpu/paddlepaddle_gpu-3.2.2-cp311-cp311-win_amd64.whl
-# Installed here: paddlepaddle==3.2.2
-paddleocr==3.7.0
-
 
 # TekEye voice agent — on-prem speech-to-text
 faster-whisper==1.2.1

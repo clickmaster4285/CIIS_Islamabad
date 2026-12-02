@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react"
 import { SourceLocationSelect } from "@/components/sync/source-location-select"
 import { ALL_SOURCE_LOCATIONS, useSourceLocations } from "@/lib/source-location"
 import { Link, useNavigate } from "react-router-dom"
-import { AlertTriangle, Camera, Eye, Package, Play, Square, Video } from "lucide-react"
+import { Camera, Eye, Package, Play, Square, Video } from "lucide-react"
 import { ModulePageLayout } from "@/components/dashboard/module-page-layout"
 import { MlCameraFeed } from "@/components/cameras/ml-camera-feed"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -31,14 +31,9 @@ import { cameraSourceLabel } from "@/lib/cameras-api"
 import { fetchDetentionMemos, type DetentionMemoApiRecord } from "@/lib/detention-memo-api"
 import {
   completeMemoDistribution,
-  fetchDestructionAlerts,
-  fetchFireSmokeLogs,
   fetchMemoDistributions,
   fetchWarehouseStock,
-  reportDestructionDetection,
   startMemoDistribution,
-  type DestructionAlertRecord,
-  type FireSmokeLogRecord,
   type MemoDistributionRecord,
   type SelectedDestructionItem,
   type WarehouseStockRecord,
@@ -50,7 +45,6 @@ import {
   stockRowsForSync,
 } from "@/lib/wms-stock-storage"
 import { syncWarehouseStock } from "@/lib/memo-distribution-api"
-import type { CameraRecord } from "@/lib/cameras-api"
 import { recordingEntries, videoUrlForEntry } from "@/lib/destruction-record-utils"
 import { getDestructionDetailPath, ROUTES } from "@/routes/config"
 
@@ -75,8 +69,6 @@ export default function MemoDistributionPage() {
   const [processing, setProcessing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [lastResult, setLastResult] = useState<MemoDistributionRecord | null>(null)
-  const [activeAlerts, setActiveAlerts] = useState<DestructionAlertRecord[]>([])
-  const [fireSmokeLogs, setFireSmokeLogs] = useState<FireSmokeLogRecord[]>([])
   const [backendStock, setBackendStock] = useState<WarehouseStockRecord[]>([])
   const [sourceLocation, setSourceLocation] = useState(ALL_SOURCE_LOCATIONS)
   const locations = useSourceLocations()
@@ -154,16 +146,6 @@ export default function MemoDistributionPage() {
       const [memoRows, distRows] = await Promise.all([fetchDetentionMemos(), fetchMemoDistributions()])
       setMemos(memoRows)
       setHistory(distRows)
-      try {
-        setActiveAlerts(await fetchDestructionAlerts({ unacknowledgedOnly: true }))
-      } catch {
-        setActiveAlerts([])
-      }
-      try {
-        setFireSmokeLogs(await fetchFireSmokeLogs())
-      } catch {
-        setFireSmokeLogs([])
-      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load data")
     } finally {
@@ -232,46 +214,6 @@ export default function MemoDistributionPage() {
       },
     }))
   }
-
-  const handleDetections = useCallback(
-    (camera: CameraRecord) =>
-      async (boxes: Array<{
-        class_name?: string
-        label: string
-        confidence: number
-        bbox?: [number, number, number, number]
-        alert?: boolean
-      }>) => {
-        if (!sessionId || !recording) return
-        const alertBoxes = boxes.filter((b) => {
-          const text = `${b.class_name || ""} ${b.label || ""}`.toLowerCase()
-          return b.alert || /fire|smoke|flame|burning/.test(text)
-        })
-        if (alertBoxes.length === 0) return
-
-        try {
-          const result = await reportDestructionDetection(sessionId, {
-            cameraId: camera.id,
-            detections: alertBoxes.map((b) => ({
-              class_name: b.class_name || b.label,
-              label: b.label,
-              confidence: b.confidence,
-              bbox: b.bbox,
-              alert: true,
-            })),
-          })
-          if (result.logCreated && result.log) {
-            setFireSmokeLogs((prev) => [result.log!, ...prev])
-          }
-          if (result.alertCreated && result.alert) {
-            setActiveAlerts((prev) => [result.alert!, ...prev])
-          }
-        } catch {
-          // Avoid interrupting the recording UI on transient ML errors.
-        }
-      },
-    [sessionId, recording]
-  )
 
   const onStartRecording = async () => {
     if (!selectedMemoId || selectedCameraIds.length === 0 || selectedItems.length === 0) return
@@ -342,21 +284,6 @@ export default function MemoDistributionPage() {
           setItemSelections(next)
         }
       }
-      try {
-        setActiveAlerts(await fetchDestructionAlerts({ unacknowledgedOnly: true }))
-      } catch {
-        setActiveAlerts([])
-      }
-      try {
-        setFireSmokeLogs(
-          await fetchFireSmokeLogs({
-            distributionId: result.id,
-            detentionMemoId: completedMemoId,
-          })
-        )
-      } catch {
-        // keep live-session logs already shown
-      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to complete distribution")
       setRecording(false)
@@ -376,29 +303,9 @@ export default function MemoDistributionPage() {
   return (
     <ModulePageLayout
       title="Destruction"
-      description="Select a detention and goods lines, choose one or more cameras, record evidence, and process destruction. Inventory is reduced for selected items. Smoke/fire detections alert super admin and warehouse staff at that location."
+      description="Select a detention and goods lines, choose one or more cameras, record evidence, and process destruction. Inventory is reduced for selected items."
       breadcrumbs={[{ label: "WMS" }, { label: "Warehouse" }, { label: "Destruction" }]}
     >
-      {activeAlerts.length > 0 && (
-        <div className="mb-4 space-y-2">
-          {activeAlerts.slice(0, 3).map((alert) => (
-            <div
-              key={alert.id}
-              className="flex items-start gap-3 rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm"
-            >
-              <AlertTriangle className="h-5 w-5 shrink-0 text-destructive mt-0.5" />
-              <div>
-                <p className="font-medium text-destructive">Smoke / fire alert</p>
-                <p>{alert.message}</p>
-                <p className="text-xs text-muted-foreground mt-1">
-                  {alert.cameraName} · {new Date(alert.createdAt).toLocaleString()}
-                </p>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="lg:col-span-1 space-y-4">
           <Card>
@@ -532,7 +439,7 @@ export default function MemoDistributionPage() {
                 </div>
                 <p className="text-xs text-muted-foreground">
                   {selectedCameraIds.length} camera(s) selected. Full-session recording runs on all feeds until you
-                  click Stop & process. Videos include ML fire/smoke overlays when the ML service is running.
+                  click Stop & process.
                 </p>
                 {recording && (
                   <p className="text-xs font-medium text-destructive">
@@ -575,9 +482,6 @@ export default function MemoDistributionPage() {
                       {lastResult.outcome === "inventory_deducted" ? "Inventory deducted" : "Marked Destructed"}
                     </strong>
                   </p>
-                  {lastResult.smokeFireDetected && (
-                    <p className="text-amber-700 dark:text-amber-400">Smoke/fire was detected during this session.</p>
-                  )}
                   {lastResult.inventoryDeductions.length > 0 && (
                     <ul className="text-xs list-disc pl-4">
                       {lastResult.inventoryDeductions.map((d) => (
@@ -631,8 +535,8 @@ export default function MemoDistributionPage() {
                 )}
               </CardTitle>
               <CardDescription>
-                All selected cameras stream with live ML detection. Full-length videos are saved from every camera for
-                the entire session. Each fire/smoke detection is logged and alerts warehouse staff.
+                All selected cameras stream live. Full-length videos are saved from every camera for the entire
+                session.
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -672,7 +576,6 @@ export default function MemoDistributionPage() {
                         showBrandLogo={selectedCameras.length === 1}
                         showFullscreenButton
                         className="rounded-lg border aspect-video"
-                        onDetections={recording ? handleDetections(cam) : undefined}
                       />
                     </div>
                   ))}
@@ -682,87 +585,10 @@ export default function MemoDistributionPage() {
           </Card>
 
           <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="text-base flex items-center gap-2">
-                <AlertTriangle className="h-4 w-4 text-destructive" />
-                Fire & smoke detection log
-              </CardTitle>
-              <CardDescription>
-                Every smoke/fire detection is recorded with time, warehouse, place, camera, case, and ML data.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              {fireSmokeLogs.length === 0 ? (
-                <p className="text-sm text-muted-foreground py-4 text-center">No fire/smoke detections logged yet.</p>
-              ) : (
-                <div className="overflow-x-auto rounded-md border max-h-[360px] overflow-y-auto">
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>Time</TableHead>
-                        <TableHead>Case / FIR</TableHead>
-                        <TableHead>Warehouse</TableHead>
-                        <TableHead>Place</TableHead>
-                        <TableHead>Camera</TableHead>
-                        <TableHead>Detection</TableHead>
-                        <TableHead>Conf.</TableHead>
-                        <TableHead>Alert</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {fireSmokeLogs.map((log) => (
-                        <TableRow key={log.id}>
-                          <TableCell className="text-xs whitespace-nowrap">
-                            {log.createdAt ? new Date(log.createdAt).toLocaleString() : "—"}
-                          </TableCell>
-                          <TableCell className="text-xs">
-                            <p>{log.detentionCaseNo || "—"}</p>
-                            <p className="text-muted-foreground">{log.detentionFirNumber || "—"}</p>
-                          </TableCell>
-                          <TableCell className="text-xs">
-                            <p>{log.warehouseName || "—"}</p>
-                            <p className="text-muted-foreground">{log.locationCode || "—"}</p>
-                          </TableCell>
-                          <TableCell className="text-xs">
-                            <p>{log.placeOfDetention || "—"}</p>
-                            {log.placeOfOccurrence && (
-                              <p className="text-muted-foreground">{log.placeOfOccurrence}</p>
-                            )}
-                          </TableCell>
-                          <TableCell className="text-xs">
-                            <p>{log.cameraName || "—"}</p>
-                            <p className="text-muted-foreground">
-                              {[log.cameraCode, log.cameraIp, log.cameraZone, log.cameraSiteLabel]
-                                .filter(Boolean)
-                                .join(" · ") || "—"}
-                            </p>
-                          </TableCell>
-                          <TableCell className="text-xs">
-                            <p>{log.detectionLabel || log.detectionClass}</p>
-                            <p className="text-muted-foreground">×{log.detectionCount}</p>
-                          </TableCell>
-                          <TableCell className="text-xs">{(log.confidence * 100).toFixed(0)}%</TableCell>
-                          <TableCell className="text-xs">
-                            {log.alertTriggered ? (
-                              <Badge variant="destructive" className="text-[10px]">Sent</Badge>
-                            ) : (
-                              <Badge variant="outline" className="text-[10px]">Logged</Badge>
-                            )}
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </div>
-              )}
-            </CardContent>
-          </Card>
-
-          <Card>
             <CardHeader className="flex flex-col gap-3 pb-3 sm:flex-row sm:items-start sm:justify-between sm:space-y-0">
               <div>
                 <CardTitle className="text-base">Destruction records</CardTitle>
-                <CardDescription>Click a row to view items destroyed, camera recordings, and fire/smoke logs.</CardDescription>
+                <CardDescription>Click a row to view items destroyed and camera recordings.</CardDescription>
               </div>
               {locations.enabled && (
                 <SourceLocationSelect value={sourceLocation} onChange={setSourceLocation} options={locations.options} />
@@ -782,7 +608,6 @@ export default function MemoDistributionPage() {
                         <TableHead>Cameras</TableHead>
                         <TableHead>Recordings</TableHead>
                         <TableHead>Outcome</TableHead>
-                        <TableHead>Alert</TableHead>
                         <TableHead>Date</TableHead>
                         <TableHead className="w-10" />
                       </TableRow>
@@ -815,13 +640,6 @@ export default function MemoDistributionPage() {
                               : h.outcome === "destructed"
                                 ? "Destructed"
                                 : h.status}
-                          </TableCell>
-                          <TableCell>
-                            {h.smokeFireDetected ? (
-                              <Badge variant="destructive" className="text-[10px]">Fire/Smoke</Badge>
-                            ) : (
-                              "—"
-                            )}
                           </TableCell>
                           <TableCell className="text-xs text-muted-foreground">
                             {h.completedAt ? new Date(h.completedAt).toLocaleString() : "—"}

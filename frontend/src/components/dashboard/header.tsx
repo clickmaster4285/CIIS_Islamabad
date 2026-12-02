@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useState, startTransition } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
-import { Search, Bell, HelpCircle, User, LogOut, Menu, Wifi, WifiOff, Flame, CloudFog, Crosshair, Users, ShieldAlert, FileCheck2, Camera, MapPin, Clock3 } from "lucide-react"
+import { Search, Bell, HelpCircle, User, LogOut, Menu, Wifi, WifiOff, Smartphone, Users, ShieldAlert, FileCheck2, Camera, MapPin, Clock3 } from "lucide-react"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import {
   DropdownMenu,
@@ -141,23 +141,15 @@ function approvalTitle(n: NoteSheetNotificationItem): string {
   return "Note sheet needs approval"
 }
 
+/** Phone detections: "cell phone" objects, or a person flagged `using_phone`. */
+function isPhoneClass(cls: string): boolean {
+  return cls.includes("phone")
+}
+
 function alertNameForClass(className: string): string {
   const cls = (className || "").toLowerCase()
   if (cls === "crowd") return "Crowd Alert"
-  if (cls === "fire" || cls.includes("flame") || cls.includes("burning")) return "Fire Alert"
-  if (cls === "smoke") return "Smoke Alert"
-  if (
-    cls === "weapon" ||
-    cls.includes("weapon") ||
-    cls === "gun" ||
-    cls === "pistol" ||
-    cls === "rifle" ||
-    cls === "firearm" ||
-    cls === "knife" ||
-    cls === "knife_weapon"
-  ) {
-    return "Weapon Alert"
-  }
+  if (isPhoneClass(cls)) return "Phone Use Alert"
   const pretty = (className || "").trim().replace(/[_-]+/g, " ")
   if (!pretty) return "Security Alert"
   return `${pretty.replace(/\b\w/g, (c) => c.toUpperCase())} Alert`
@@ -166,27 +158,12 @@ function alertNameForClass(className: string): string {
 function alertSummaryForClass(className: string): string {
   const cls = (className || "").toLowerCase()
   if (cls === "crowd") return "Unusual crowd activity detected"
-  if (cls === "fire" || cls.includes("flame") || cls.includes("burning")) {
-    return "Possible fire detected on camera"
-  }
-  if (cls === "smoke") return "Smoke detected on camera"
-  if (
-    cls === "weapon" ||
-    cls.includes("weapon") ||
-    cls === "gun" ||
-    cls === "pistol" ||
-    cls === "rifle" ||
-    cls === "firearm" ||
-    cls === "knife" ||
-    cls === "knife_weapon"
-  ) {
-    return "Possible weapon detected on camera"
-  }
+  if (isPhoneClass(cls)) return "Person using a mobile phone detected on camera"
   return "AI security event detected"
 }
 
 function alertTone(className: string): {
-  Icon: typeof Flame
+  Icon: typeof Users
   iconWrap: string
   iconColor: string
   badge: string
@@ -204,43 +181,14 @@ function alertTone(className: string): {
       accent: "border-l-amber-500",
     }
   }
-  if (cls === "fire" || cls.includes("flame") || cls.includes("burning")) {
+  if (isPhoneClass(cls)) {
     return {
-      Icon: Flame,
+      Icon: Smartphone,
       iconWrap: "bg-orange-50 border-orange-200",
       iconColor: "text-orange-600",
       badge: "bg-orange-100 text-orange-800",
-      badgeText: "Fire",
+      badgeText: "Using phone",
       accent: "border-l-orange-500",
-    }
-  }
-  if (cls === "smoke") {
-    return {
-      Icon: CloudFog,
-      iconWrap: "bg-slate-100 border-slate-200",
-      iconColor: "text-slate-600",
-      badge: "bg-slate-200 text-slate-700",
-      badgeText: "Smoke",
-      accent: "border-l-slate-500",
-    }
-  }
-  if (
-    cls === "weapon" ||
-    cls.includes("weapon") ||
-    cls === "gun" ||
-    cls === "pistol" ||
-    cls === "rifle" ||
-    cls === "firearm" ||
-    cls === "knife" ||
-    cls === "knife_weapon"
-  ) {
-    return {
-      Icon: Crosshair,
-      iconWrap: "bg-red-50 border-red-200",
-      iconColor: "text-red-600",
-      badge: "bg-red-100 text-red-700",
-      badgeText: "Weapon",
-      accent: "border-l-red-500",
     }
   }
   return {

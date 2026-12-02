@@ -73,13 +73,11 @@ export function filterDestructionRecords(
 export function destructionSummary(records: MemoDistributionRecord[]) {
   const completed = records.filter((r) => r.status === "completed")
   const itemsDestroyed = completed.reduce((sum, r) => sum + r.selectedItems.length, 0)
-  const fireSessions = completed.filter((r) => r.smokeFireDetected).length
   const videos = completed.reduce((sum, r) => sum + recordingEntries(r).length, 0)
   return {
     totalSessions: records.length,
     completedSessions: completed.length,
     itemsDestroyed,
-    fireSessions,
     videoCount: videos,
   }
 }

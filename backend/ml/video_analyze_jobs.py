@@ -110,11 +110,8 @@ def _run_job(folder: Path, params: dict[str, Any]) -> None:
         started = ml_start_video_analyze(
             video_path=str(source),
             person=bool(params.get("person")),
-            vehicle=bool(params.get("vehicle")),
-            weapon=bool(params.get("weapon")),
-            fire=bool(params.get("fire")),
+            phone=bool(params.get("phone")),
             match_staff=bool(params.get("match_staff")),
-            plate=bool(params.get("plate")),
             sample_fps=float(params.get("sample_fps") or 1),
         )
         ml_job_id = str(started.get("job_id") or "").strip()

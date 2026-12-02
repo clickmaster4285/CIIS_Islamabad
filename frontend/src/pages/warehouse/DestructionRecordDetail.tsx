@@ -6,19 +6,13 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { DestructionRecordReport } from "@/components/warehouse/destruction-record-report"
 import { useCameras } from "@/hooks/use-cameras"
-import {
-  fetchFireSmokeLogs,
-  fetchMemoDistributionById,
-  type FireSmokeLogRecord,
-  type MemoDistributionRecord,
-} from "@/lib/memo-distribution-api"
+import { fetchMemoDistributionById, type MemoDistributionRecord } from "@/lib/memo-distribution-api"
 import { ROUTES } from "@/routes/config"
 
 export default function DestructionRecordDetailPage() {
   const { id } = useParams<{ id: string }>()
   const { cameras } = useCameras({ activeOnly: true })
   const [record, setRecord] = useState<MemoDistributionRecord | null | undefined>(undefined)
-  const [logs, setLogs] = useState<FireSmokeLogRecord[]>([])
 
   useEffect(() => {
     // Missing id is handled by the early return in render.
@@ -26,14 +20,8 @@ export default function DestructionRecordDetailPage() {
     let cancelled = false
     void (async () => {
       try {
-        const [full, fireLogs] = await Promise.all([
-          fetchMemoDistributionById(id),
-          fetchFireSmokeLogs({ distributionId: id }),
-        ])
-        if (!cancelled) {
-          setRecord(full)
-          setLogs(fireLogs)
-        }
+        const full = await fetchMemoDistributionById(id)
+        if (!cancelled) setRecord(full)
       } catch {
         if (!cancelled) setRecord(null)
       }
@@ -105,7 +93,7 @@ export default function DestructionRecordDetailPage() {
   return (
     <ModulePageLayout
       title={`Destruction report — ${caseLabel}`}
-      description="Detailed destruction report with items, recordings, inventory deductions, and fire/smoke audit log."
+      description="Detailed destruction report with items, recordings, and inventory deductions."
       breadcrumbs={[
         { label: "WMS" },
         { label: "Warehouse" },
@@ -121,7 +109,7 @@ export default function DestructionRecordDetailPage() {
           </Link>
         </Button>
       </div>
-      <DestructionRecordReport record={record} logs={logs} cameras={cameras} />
+      <DestructionRecordReport record={record} cameras={cameras} />
     </ModulePageLayout>
   )
 }

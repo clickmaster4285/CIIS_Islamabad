@@ -1,4 +1,8 @@
-"""Memo distribution: multi-camera recording, item-level inventory deduction, destruction alerts."""
+"""Memo distribution: multi-camera recording and item-level inventory deduction.
+
+Fire / smoke detection during destruction was removed from the CCTV AI: no new
+DestructionAlert / FireSmokeDetectionLog rows are written (existing rows stay readable).
+"""
 
 from __future__ import annotations
 
@@ -25,18 +29,13 @@ from city_sync.identity import local_rows_q
 from cameras.stream_utils import ffmpeg_path, hwaccel_input_flags, video_encoder_flags
 from detentions.models import DepositAccountEntry, DetentionMemo, DetentionMemoGoodsLine
 
-from .models import DestructionAlert, FireSmokeDetectionLog, MemoDistribution, WarehouseStockItem
+from .models import MemoDistribution, WarehouseStockItem
 from .permissions import DESTRUCTION_ALERT_ROLES  # noqa: F401  (re-exported for existing imports)
 
 logger = logging.getLogger(__name__)
 
 _recorders: dict[str, list[tuple[subprocess.Popen, str, int]]] = {}
 _recorders_lock = threading.Lock()
-_alert_cooldown: dict[str, float] = {}
-_alert_cooldown_lock = threading.Lock()
-ALERT_COOLDOWN_SECONDS = 30
-
-FIRE_SMOKE_KEYWORDS = ("fire", "smoke", "flame", "burning")
 
 
 class StockSyncError(ValueError):
@@ -377,25 +376,6 @@ def _resolve_location_code(memo: DetentionMemo, cameras: list[Camera]) -> str:
             if choice in text or choice.replace("_", " ") in (field or "").upper():
                 return choice
     return ""
-
-
-def get_destruction_alert_recipients(location_code: str):
-    from users.models import User
-
-    qs = User.objects.filter(is_active=True, is_deleted=False, role__in=DESTRUCTION_ALERT_ROLES)
-    admins = qs.filter(role="ADMIN")
-    if location_code:
-        location_users = qs.filter(role__in=DESTRUCTION_ALERT_ROLES - {"ADMIN"}, location=location_code)
-    else:
-        location_users = qs.exclude(role="ADMIN")
-    return list({u.pk: u for u in list(admins) + list(location_users)}.values())
-
-
-def is_fire_or_smoke_detection(detection: dict[str, Any]) -> bool:
-    class_name = str(detection.get("class_name", "")).lower()
-    label = str(detection.get("label", "")).lower()
-    keyword_hit = any(k in class_name or k in label for k in FIRE_SMOKE_KEYWORDS)
-    return keyword_hit or bool(detection.get("alert"))
 
 
 def _max_recording_seconds() -> int | None:
@@ -851,147 +831,6 @@ def start_distribution_recording(
     with _recorders_lock:
         _recorders[str(session.pk)] = recorder_entries
     return session
-
-
-def _create_fire_smoke_log(
-    session: MemoDistribution,
-    memo: DetentionMemo,
-    camera: Camera | None,
-    alert_detections: list[dict[str, Any]],
-    *,
-    alert_triggered: bool = False,
-    destruction_alert: DestructionAlert | None = None,
-    notified_user_ids: list[int] | None = None,
-) -> FireSmokeDetectionLog:
-    top = max(alert_detections, key=lambda d: float(d.get("confidence", 0)))
-    location_code = session.location_code or _resolve_location_code(
-        memo,
-        [camera] if camera else [],
-    )
-    return FireSmokeDetectionLog.objects.create(
-        distribution=session,
-        destruction_alert=destruction_alert,
-        detention_memo_id=session.detention_memo_id,
-        detention_case_no=session.detention_case_no or "",
-        detention_fir_number=memo.fir_number or "",
-        warehouse_name=memo.where_deposited or "",
-        location_code=location_code,
-        place_of_detention=memo.place_of_detention or memo.location_of_detention or "",
-        place_of_occurrence=memo.place_of_occurrence or "",
-        camera=camera,
-        camera_code=(camera.code if camera else "") or "",
-        camera_name=(camera.name if camera else "") or "",
-        camera_ip=(f"{camera.nvr.ip_address}:ch{camera.channel}" if camera and camera.nvr_id else "") or "",
-        camera_zone=(camera.zone if camera else "") or "",
-        camera_site_label=(camera.site_label if camera else "") or "",
-        detection_class=str(top.get("class_name") or top.get("label") or "fire_smoke"),
-        detection_label=str(top.get("label") or top.get("class_name") or "fire_smoke"),
-        confidence=float(top.get("confidence", 0)),
-        bbox=top.get("bbox") or [],
-        detection_count=len(alert_detections),
-        detections=alert_detections,
-        alert_triggered=alert_triggered,
-        notified_user_ids=notified_user_ids or [],
-        performed_by=session.performed_by or "",
-        session_status=session.status,
-    )
-
-
-def report_destruction_detection(
-    session_id: str,
-    *,
-    camera_id: int,
-    detections: list[dict[str, Any]],
-) -> tuple[FireSmokeDetectionLog | None, DestructionAlert | None]:
-    alert_detections = [d for d in detections if is_fire_or_smoke_detection(d)]
-    if not alert_detections:
-        return None, None
-
-    try:
-        session = MemoDistribution.objects.select_related("camera").get(pk=session_id)
-    except MemoDistribution.DoesNotExist as exc:
-        raise ValueError("Distribution session not found.") from exc
-
-    if session.status != MemoDistribution.STATUS_RECORDING:
-        return None, None
-
-    session_camera_ids = {int(c) for c in (session.camera_ids or []) if str(c).strip().lstrip("-").isdigit()}
-    if session.camera_id:
-        session_camera_ids.add(int(session.camera_id))
-    if int(camera_id) not in session_camera_ids:
-        raise ValueError("That camera is not recording this destruction session.")
-
-    try:
-        camera = Camera.objects.get(pk=camera_id)
-    except Camera.DoesNotExist:
-        camera = session.camera
-
-    memo = DetentionMemo.objects.get(pk=session.detention_memo_id)
-    location_code = session.location_code or _resolve_location_code(memo, [camera] if camera else [])
-
-    cooldown_key = f"{session_id}:{camera_id}"
-    now = timezone.now().timestamp()
-    should_notify = False
-    with _alert_cooldown_lock:
-        last = _alert_cooldown.get(cooldown_key, 0)
-        if now - last >= ALERT_COOLDOWN_SECONDS:
-            should_notify = True
-            _alert_cooldown[cooldown_key] = now
-
-    alert: DestructionAlert | None = None
-    notified_ids: list[int] = []
-    if should_notify:
-        recipients = get_destruction_alert_recipients(location_code)
-        notified_ids = [u.pk for u in recipients]
-        top = max(alert_detections, key=lambda d: float(d.get("confidence", 0)))
-        case_no = session.detention_case_no or str(session.detention_memo_id)[:8]
-        cam_name = camera.name if camera else "Unknown camera"
-        detection_class = str(top.get("class_name") or top.get("label") or "fire_smoke")
-        confidence = float(top.get("confidence", 0))
-        warehouse = memo.where_deposited or location_code or "warehouse"
-        message = (
-            f"Smoke/fire detected during destruction of case {case_no} at {warehouse} "
-            f"({memo.place_of_detention or location_code}) on camera {cam_name} "
-            f"(confidence {confidence:.0%})."
-        )
-        alert = DestructionAlert.objects.create(
-            distribution=session,
-            detention_memo_id=session.detention_memo_id,
-            detention_case_no=session.detention_case_no,
-            camera=camera,
-            location_code=location_code,
-            alert_type="fire_smoke",
-            severity=DestructionAlert.SEVERITY_CRITICAL,
-            message=message,
-            detection_class=detection_class,
-            confidence=confidence,
-            detection_data={
-                "detections": alert_detections,
-                "warehouse_name": memo.where_deposited,
-                "place_of_detention": memo.place_of_detention,
-                "place_of_occurrence": memo.place_of_occurrence,
-                "camera_code": camera.code if camera else "",
-                "camera_ip": (
-                    f"{camera.nvr.ip_address}:ch{camera.channel}" if camera and camera.nvr_id else ""
-                ),
-                "camera_zone": camera.zone if camera else "",
-                "camera_site_label": camera.site_label if camera else "",
-            },
-            notified_user_ids=notified_ids,
-        )
-        session.smoke_fire_detected = True
-        session.save(update_fields=["smoke_fire_detected"])
-
-    log = _create_fire_smoke_log(
-        session,
-        memo,
-        camera,
-        alert_detections,
-        alert_triggered=should_notify,
-        destruction_alert=alert,
-        notified_user_ids=notified_ids,
-    )
-    return log, alert
 
 
 def _stop_session_recorders(session_id: str) -> list[tuple[str, int]]:

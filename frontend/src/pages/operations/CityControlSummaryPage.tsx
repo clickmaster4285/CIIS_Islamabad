@@ -8,7 +8,6 @@ import {
   BarChart3,
   BrainCircuit,
   Camera,
-  Car,
   FileText,
   LayoutDashboard,
   LayoutGrid,
@@ -72,16 +71,8 @@ const NAV_ITEMS = [
 type NavId = (typeof NAV_ITEMS)[number]["id"]
 
 function detectionIcon(type: CityDetectionType) {
-  switch (type) {
-    case "License Plate":
-      return <Car className="h-3.5 w-3.5 text-[#0875E1]" />
-    case "Person":
-      return <UserRound className="h-3.5 w-3.5 text-[#7552E8]" />
-    case "Vehicle":
-      return <Car className="h-3.5 w-3.5 text-[#12A66A]" />
-    case "Weapon":
-      return <AlertTriangle className="h-3.5 w-3.5 text-[#FF4D59]" />
-  }
+  if (type === "Person") return <UserRound className="h-3.5 w-3.5 text-[#7552E8]" />
+  return <AlertTriangle className="h-3.5 w-3.5 text-[#FF4D59]" />
 }
 
 function StatusPill({ status }: { status: CityStatus }) {
@@ -351,7 +342,7 @@ export default function CityControlSummaryPage() {
                   {extras.aiDelta}
                 </span>
               </div>
-              <p className="mt-1 text-[11px] text-[#607DA5]">People · Vehicles · Weapons · Plates</p>
+              <p className="mt-1 text-[11px] text-[#607DA5]">People detected</p>
             </div>
 
             <div className="rounded-[10px] border border-[#FECACA] bg-white p-3">
@@ -475,7 +466,7 @@ export default function CityControlSummaryPage() {
                 <p className="mt-8 text-center text-[13px] text-[#607DA5]">
                   {city.status === "Offline"
                     ? "No detections received — city is offline."
-                    : "No people, vehicles, weapons or plates detected yet."}
+                    : "No people detected yet."}
                 </p>
               ) : (
                 <div className="mt-3 overflow-x-auto">
@@ -526,9 +517,6 @@ export default function CityControlSummaryPage() {
                     <Tooltip />
                     <Legend wrapperStyle={{ fontSize: 11 }} />
                     <Line type="monotone" dataKey="people" stroke="#7552E8" strokeWidth={2} dot={false} />
-                    <Line type="monotone" dataKey="vehicles" stroke="#0875E1" strokeWidth={2} dot={false} />
-                    <Line type="monotone" dataKey="weapons" stroke="#FF4D59" strokeWidth={2} dot={false} />
-                    <Line type="monotone" dataKey="plates" stroke="#12A66A" strokeWidth={2} dot={false} />
                   </LineChart>
                 </ResponsiveContainer>
               </div>

@@ -396,40 +396,9 @@ class CameraViewSet(viewsets.ModelViewSet):
                 else:
                     qs = qs.filter(created_at__lte=as_of_dt)
 
-        # Restrict to vehicle classes before search/pagination so this panel
-        # never returns person/object/other detections.
-        vehicle_only = str(request.query_params.get("vehicle_only", "")).lower() in (
-            "1",
-            "true",
-            "yes",
-        )
-        # COCO + custom YOLO vehicle aliases used by ml_services weights.
-        vehicle_classes = (
-            "car",
-            "truck",
-            "bus",
-            "motorcycle",
-            "bicycle",
-            "vehicle",
-            "van",
-            "microbus",
-            "pickup-van",
-            "pickup_van",
-            "pickupvan",
-        )
-        if vehicle_only:
-            class_q = Q()
-            for name in vehicle_classes:
-                class_q |= Q(class_name__iexact=name)
-            qs = qs.filter(class_q)
-
         class_name = request.query_params.get("class_name")
         if class_name and class_name.strip():
-            wanted = class_name.strip().lower()
-            if vehicle_only and wanted not in vehicle_classes:
-                qs = qs.none()
-            else:
-                qs = qs.filter(class_name__iexact=wanted)
+            qs = qs.filter(class_name__iexact=class_name.strip())
 
         search_q = request.query_params.get("q") or request.query_params.get("search")
         if search_q and search_q.strip():
@@ -817,108 +786,6 @@ class CameraViewSet(viewsets.ModelViewSet):
                 "alerts_today": totals["alerts_today"] or 0,
             }
         )
-
-    @action(detail=False, methods=["get"], url_path="plate-captures")
-    def plate_captures(self, request):
-        """Saved ANPR plate records: crop image, scene image, and OCR plate number (read-only)."""
-        from .plate_captures import load_plate_captures, plate_capture_summary
-
-        try:
-            page = int(request.query_params.get("page", 1))
-        except (TypeError, ValueError):
-            page = 1
-        try:
-            page_size = int(request.query_params.get("page_size") or request.query_params.get("limit") or 25)
-        except (TypeError, ValueError):
-            page_size = 25
-        camera_key = (request.query_params.get("camera_key") or "").strip()
-        q = (request.query_params.get("q") or "").strip()
-        plate_number = (request.query_params.get("plate_number") or "").strip()
-        date_from = (request.query_params.get("date_from") or "").strip()
-        date_to = (request.query_params.get("date_to") or "").strip()
-        # ?cleanup= is ignored: a GET never rewrites captures.csv or deletes images
-        # (admins use POST plate-captures/archive/).
-        payload = load_plate_captures(
-            page=page,
-            page_size=page_size,
-            camera_key=camera_key,
-            q=q,
-            plate_number=plate_number,
-            date_from=date_from,
-            date_to=date_to,
-        )
-        return Response(
-            {
-                **payload,
-                "summary": plate_capture_summary(),
-            }
-        )
-
-    @action(
-        detail=False,
-        methods=["post"],
-        url_path="plate-captures/archive",
-        permission_classes=[IsAuthenticated, IsGlobalAdmin],
-    )
-    def plate_captures_archive(self, request):
-        """Super Admin only — move never-displayed junk OCR rows to captures_archive.csv.
-
-        Nothing is deleted: rows are archived and every image file is kept.
-        """
-        from .locks import FileLockTimeout
-        from .plate_captures import archive_unusable_plate_rows
-
-        try:
-            result = archive_unusable_plate_rows()
-        except FileLockTimeout:
-            return Response(
-                {"detail": "Plate capture file is busy (ML is writing). Try again."},
-                status=status.HTTP_409_CONFLICT,
-            )
-        return Response({"ok": True, **result})
-
-    @action(detail=False, methods=["get"], url_path="vehicle-journeys")
-    def vehicle_journeys(self, request):
-        """Vehicles grouped by plate: cameras, pass count, and last seen."""
-        from .plate_captures import load_vehicle_journeys
-
-        try:
-            page = int(request.query_params.get("page", 1))
-        except (TypeError, ValueError):
-            page = 1
-        try:
-            page_size = int(request.query_params.get("page_size") or request.query_params.get("limit") or 25)
-        except (TypeError, ValueError):
-            page_size = 25
-        try:
-            min_passes = int(request.query_params.get("min_passes", 2))
-        except (TypeError, ValueError):
-            min_passes = 2
-        q = (request.query_params.get("q") or request.query_params.get("plate_number") or "").strip()
-        date_from = (request.query_params.get("date_from") or "").strip()
-        date_to = (request.query_params.get("date_to") or "").strip()
-        include_path = str(request.query_params.get("include_path", "false")).lower() in ("1", "true", "yes")
-        return Response(
-            load_vehicle_journeys(
-                page=page,
-                page_size=page_size,
-                q=q,
-                min_passes=min_passes,
-                date_from=date_from,
-                date_to=date_to,
-                include_path=include_path,
-            )
-        )
-
-    @action(detail=False, methods=["get"], url_path=r"vehicle-journeys/(?P<plate_key>[^/]+)")
-    def vehicle_journey_detail(self, request, plate_key=None):
-        """Full sighting timeline for one number plate (including OCR variants)."""
-        from .plate_captures import load_vehicle_journey
-
-        data = load_vehicle_journey(plate_key or "")
-        if not data:
-            return Response({"detail": "No journey found for this plate."}, status=status.HTTP_404_NOT_FOUND)
-        return Response(data)
 
     @action(detail=True, methods=["get"], url_path="ml-live/detections")
     def ml_live_detections_action(self, request, pk=None):

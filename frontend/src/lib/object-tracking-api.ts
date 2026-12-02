@@ -2,7 +2,7 @@ import { API_BASE_URL, getAuthHeaders } from "@/lib/api"
 
 const API = `${API_BASE_URL}/api/object-tracking`
 
-export type ObjectType = "person" | "vehicle" | "object"
+export type ObjectType = "person" | "object"
 export type VisitStatus = "active" | "exited"
 
 export type ObjectVisitRecord = {
@@ -298,7 +298,6 @@ export function secondsSince(iso: string): number {
 
 export function objectTypeLabel(type: string): string {
   if (type === "person") return "Person"
-  if (type === "vehicle") return "Vehicle"
   return "Object"
 }
 

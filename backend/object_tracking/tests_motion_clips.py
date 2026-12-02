@@ -250,54 +250,77 @@ class PullTests(MotionClipTestBase):
         self.assertFalse(MotionClip.objects.exists())
 
 
-class DangerAlertTests(MotionClipTestBase):
-    def danger_meta(self, cls="gun", clip_id="danger-1"):
+class AlertTests(MotionClipTestBase):
+    def setUp(self):
+        super().setUp()
+        from cameras import detection_utils
+
+        detection_utils._alert_active.clear()
+
+    def phone_camera(self):
+        self.camera.purposes = ["face_recognition", "phone_detection"]
+        self.camera.save()
+        return self.camera
+
+    def test_danger_clip_is_stored_without_raising_an_alert(self):
+        from cameras.models import DetectionEvent
+
         meta = self.meta(
-            clip_id=clip_id,
-            movements=[self.move(track_id=None, global_object_id="", class_name=cls, danger=True, from_bbox=FROM, to_bbox=FROM)],
+            clip_id="danger-1",
+            movements=[self.move(track_id=None, global_object_id="", class_name="gun", danger=True, from_bbox=FROM, to_bbox=FROM)],
         )
         meta["trigger"] = "danger"
-        return meta
+        self.assertIsNotNone(store_clip(meta, b"v", b"poster"))
+        self.assertFalse(DetectionEvent.objects.exists())
 
-    def test_gun_clip_raises_weapon_alert_with_poster_and_video(self):
-        from cameras.models import DetectionEvent
-        from object_tracking.motion_clips import raise_danger_alerts
-
-        meta = self.danger_meta()
-        clip = store_clip(meta, b"v", b"poster")
-        self.assertEqual(raise_danger_alerts(clip, meta, b"poster"), 1)
-        ev = DetectionEvent.objects.get()
-        self.assertTrue(ev.is_alert)
-        self.assertEqual(ev.class_name, "weapon")
-        self.assertTrue(ev.label.startswith("Weapon Detected @ Gate"))
-        self.assertTrue(ev.clip)
-        self.assertEqual(ev.video.name, clip.video.name)
-        self.assertIsNone(clip.movements.get().local_track_id)
-
-    def test_no_second_alert_when_poll_already_raised_it(self):
-        from cameras.models import DetectionEvent
-        from object_tracking.motion_clips import raise_danger_alerts
-
-        DetectionEvent.objects.create(
-            camera=self.camera, class_name="fire", label="Fire Detected", confidence=0.9, is_alert=True
-        )
-        meta = self.danger_meta("fire")
-        clip = store_clip(meta, b"v", None)
-        self.assertEqual(raise_danger_alerts(clip, meta, None), 0)
-        self.assertEqual(DetectionEvent.objects.count(), 1)
-
-    def test_same_spot_weapon_alerted_once(self):
-        from cameras.detection_utils import maybe_emit_specialist_alerts
+    def test_same_spot_phone_use_alerted_once(self):
+        from cameras.detection_utils import maybe_emit_phone_use_alerts
         from cameras.models import DetectionEvent
 
-        gun = {"class_name": "weapon", "model": "weapon", "confidence": 0.6, "bbox": [587, 303, 720, 434]}
-        self.assertEqual(maybe_emit_specialist_alerts(self.camera, [gun]), 1)
-        self.assertEqual(maybe_emit_specialist_alerts(self.camera, []), 0)  # flicker: gone one poll
-        self.assertEqual(maybe_emit_specialist_alerts(self.camera, [dict(gun, bbox=[586, 307, 719, 435])]), 0)
-        moved = dict(gun, bbox=[100, 100, 200, 200])
-        maybe_emit_specialist_alerts(self.camera, [])
-        self.assertEqual(maybe_emit_specialist_alerts(self.camera, [moved]), 1)
-        self.assertEqual(DetectionEvent.objects.filter(is_alert=True).count(), 2)
+        camera = self.phone_camera()
+        user = {
+            "class_name": "person", "label": "unknown", "model": "coco", "confidence": 0.8,
+            "using_phone": True, "phone_conf": 0.6, "bbox": [587, 303, 720, 434],
+        }
+        self.assertEqual(maybe_emit_phone_use_alerts(camera, [user]), 1)
+        self.assertEqual(maybe_emit_phone_use_alerts(camera, [user]), 0)  # same episode
+        self.assertEqual(maybe_emit_phone_use_alerts(camera, []), 0)  # flicker: gone one poll
+        self.assertEqual(maybe_emit_phone_use_alerts(camera, [dict(user, bbox=[586, 307, 719, 435])]), 0)
+        moved = dict(user, bbox=[100, 100, 200, 200])
+        maybe_emit_phone_use_alerts(camera, [])
+        self.assertEqual(maybe_emit_phone_use_alerts(camera, [moved]), 1)
+        alerts = DetectionEvent.objects.filter(is_alert=True)
+        self.assertEqual(alerts.count(), 2)
+        ev = alerts.first()
+        self.assertEqual(ev.class_name, "phone_use")
+        self.assertTrue(ev.label.startswith("Phone in use @ Gate"))
+        self.assertAlmostEqual(ev.confidence, 0.6)
+
+    def test_phone_use_needs_phone_detection_purpose_and_flag(self):
+        from cameras.detection_utils import maybe_emit_phone_use_alerts
+
+        user = {"class_name": "person", "confidence": 0.8, "using_phone": True, "phone_conf": 0.6, "bbox": FROM}
+        self.assertEqual(maybe_emit_phone_use_alerts(self.camera, [user]), 0)  # face_recognition only
+        camera = self.phone_camera()
+        self.assertEqual(maybe_emit_phone_use_alerts(camera, [dict(user, using_phone=False)]), 0)
+        self.assertEqual(maybe_emit_phone_use_alerts(camera, [dict(user, phone_conf=0.05)]), 0)
+
+    def test_filter_keeps_only_people_and_phones(self):
+        from cameras.detection_utils import filter_detections_for_camera
+
+        dets = [
+            {"class_name": "person", "model": "coco"},
+            {"class_name": "face", "model": "insightface_buffalo_l"},
+            {"class_name": "cell phone", "class_id": 67, "model_tag": "coco"},
+            {"class_name": "car", "model": "coco"},
+            {"class_name": "gun", "model": "weapon"},
+            {"class_name": "fire", "model": "smoke"},
+            {"class_name": "plate", "model": "plate"},
+            {"class_name": "box", "model": "custom"},
+        ]
+        names = lambda cam: [d["class_name"] for d in filter_detections_for_camera(cam, dets)]
+        self.assertEqual(names(self.camera), ["person", "face"])
+        self.assertEqual(names(self.phone_camera()), ["person", "face", "cell phone"])
 
     def test_seated_person_box_change_is_same_spot(self):
         from object_tracking.services import _same_spot_contained
@@ -308,15 +331,6 @@ class DangerAlertTests(MotionClipTestBase):
         # Different spot / very different size → not the same
         self.assertFalse(_same_spot_contained([111, 231, 174, 317], [85, 294, 179, 405]))
         self.assertFalse(_same_spot_contained([548, 279, 744, 532], [550, 256, 648, 447]))
-
-    def test_normal_clip_raises_nothing(self):
-        from cameras.models import DetectionEvent
-        from object_tracking.motion_clips import raise_danger_alerts
-
-        meta = self.meta(clip_id="plain")
-        clip = store_clip(meta, b"v", None)
-        self.assertEqual(raise_danger_alerts(clip, meta, None), 0)
-        self.assertFalse(DetectionEvent.objects.exists())
 
 
 class MotionClipApiTests(MotionClipTestBase):

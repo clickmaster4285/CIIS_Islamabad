@@ -6,42 +6,45 @@ from config.field_crypto import EncryptedCharField
 
 
 class CameraPurpose(models.TextChoices):
-    """Each value maps to one ML model (or one focused pipeline). Multi-select = union."""
+    """What the CCTV AI does on a camera. Multi-select = union.
 
-    GENERAL_OBJECTS = "general_objects", "General Objects (YOLO)"
-    CUSTOM_OBJECTS = "custom_objects", "Custom Objects"
-    SMOKE_FIRE = "smoke_fire", "Fire & Smoke"
-    WEAPON = "weapon", "Weapon Detection"
+    The AI only does person tracking, face recognition (known / unknown), attendance and
+    mobile-phone detection (phones + people using a phone).
+    """
+
     FACE_RECOGNITION = "face_recognition", "Face Recognition"
     ATTENDANCE = "attendance", "Attendance Check-in"
-    ANPR = "anpr", "ANPR / License Plates"
-    # Legacy codes kept so existing DB rows remain valid until normalized on save
-    OBJECT_DETECTION = "object_detection", "General Objects (YOLO)"
-    SURVEILLANCE = "surveillance", "General Objects (YOLO)"
-    ZONE_MONITORING = "zone_monitoring", "General Objects (YOLO)"
-    THERMAL = "thermal", "Fire & Smoke"
+    PHONE_DETECTION = "phone_detection", "Mobile Phone Detection"
+    # Legacy codes: still accepted from older clients / rows, but normalize_purposes()
+    # maps them to face_recognition or drops them (their models were removed).
+    GENERAL_OBJECTS = "general_objects", "General Objects (removed)"
+    CUSTOM_OBJECTS = "custom_objects", "Custom Objects (removed)"
+    SMOKE_FIRE = "smoke_fire", "Fire & Smoke (removed)"
+    WEAPON = "weapon", "Weapon Detection (removed)"
+    ANPR = "anpr", "ANPR / License Plates (removed)"
+    OBJECT_DETECTION = "object_detection", "General Objects (removed)"
+    SURVEILLANCE = "surveillance", "General Objects (removed)"
+    ZONE_MONITORING = "zone_monitoring", "General Objects (removed)"
+    THERMAL = "thermal", "Fire & Smoke (removed)"
 
 
-# Map old purpose codes → current model-centric codes
+# Map old purpose codes → current codes (anything not here and not an option is dropped:
+# custom_objects, smoke_fire, thermal, weapon, anpr)
 PURPOSE_ALIASES: dict[str, str] = {
-    "object_detection": CameraPurpose.GENERAL_OBJECTS,
-    "surveillance": CameraPurpose.GENERAL_OBJECTS,
-    "zone_monitoring": CameraPurpose.GENERAL_OBJECTS,
-    "thermal": CameraPurpose.SMOKE_FIRE,
+    "general_objects": CameraPurpose.FACE_RECOGNITION,
+    "object_detection": CameraPurpose.FACE_RECOGNITION,
+    "surveillance": CameraPurpose.FACE_RECOGNITION,
+    "zone_monitoring": CameraPurpose.FACE_RECOGNITION,
 }
 
-# Purposes exposed in the camera UI (hide legacy duplicates)
+# Purposes exposed in the camera UI
 CAMERA_PURPOSE_OPTIONS: tuple[CameraPurpose, ...] = (
-    CameraPurpose.GENERAL_OBJECTS,
-    CameraPurpose.CUSTOM_OBJECTS,
-    CameraPurpose.SMOKE_FIRE,
-    CameraPurpose.WEAPON,
     CameraPurpose.FACE_RECOGNITION,
     CameraPurpose.ATTENDANCE,
-    CameraPurpose.ANPR,
+    CameraPurpose.PHONE_DETECTION,
 )
 
-DEFAULT_CAMERA_PURPOSES: list[str] = [CameraPurpose.GENERAL_OBJECTS]
+DEFAULT_CAMERA_PURPOSES: list[str] = [CameraPurpose.FACE_RECOGNITION]
 
 
 class CameraType(models.TextChoices):
@@ -127,7 +130,7 @@ class Camera(models.Model):
     purpose = models.CharField(
         max_length=32,
         choices=CameraPurpose.choices,
-        default=CameraPurpose.GENERAL_OBJECTS,
+        default=CameraPurpose.FACE_RECOGNITION,
         help_text="Primary AI purpose (first entry of purposes).",
     )
     purposes = models.JSONField(

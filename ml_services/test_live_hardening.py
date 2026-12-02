@@ -187,8 +187,9 @@ class StaleDangerTests(unittest.TestCase):
     def test_stale_box_does_not_start_danger_clip(self):
         tmp = tempfile.mkdtemp(prefix="motion-clips-")
         self.addCleanup(shutil.rmtree, tmp, True)
-        rec = MotionClipRecorder(ClipConfig(out_dir=tmp))
-        gun = {"class_name": "gun", "model": "weapon", "bbox": [50, 50, 60, 60], "stale": True}
+        # Danger classes are off by default now; turn one on (ML_DANGER_CLIP_CLASSES).
+        rec = MotionClipRecorder(ClipConfig(out_dir=tmp, danger_classes=frozenset({"cell phone"})))
+        gun = {"class_name": "cell phone", "model": "coco", "bbox": [50, 50, 60, 60], "stale": True}
         rec.on_motion("cam-1", [], [], 1000.0, [gun])
         self.assertIsNone(rec._cameras["cam-1"].recording)
         fresh = dict(gun, stale=False)

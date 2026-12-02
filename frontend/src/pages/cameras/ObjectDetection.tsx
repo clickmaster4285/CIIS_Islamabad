@@ -12,7 +12,6 @@ import {
   ChevronRight,
   Filter,
   X,
-  Flame,
   Camera,
   Trash2,
   Loader2,
@@ -576,7 +575,7 @@ export default function ObjectDetectionPage() {
             </CardHeader>
             <CardContent>
               <div className="text-3xl font-bold tracking-tight">{summary?.alerts_today ?? "—"}</div>
-              <p className="text-xs text-muted-foreground mt-1">Fire, smoke, and alert-class events</p>
+              <p className="text-xs text-muted-foreground mt-1">Phone-use and other alert events</p>
             </CardContent>
           </Card>
         </div>
@@ -724,7 +723,7 @@ export default function ObjectDetectionPage() {
                 <Input
                   id="det-class"
                   className="w-full"
-                  placeholder="e.g. person, car, smoke"
+                  placeholder="e.g. person, cell phone"
                   value={draft.class_name}
                   onChange={(e) => setDraft((f) => ({ ...f, class_name: e.target.value }))}
                   onKeyDown={(e) => e.key === "Enter" && applyFilters()}
@@ -954,7 +953,7 @@ export default function ObjectDetectionPage() {
                         <TableCell>
                           {row.is_alert ? (
                             <Badge variant="destructive" className="gap-1">
-                              <Flame className="h-3 w-3" />
+                              <AlertTriangle className="h-3 w-3" />
                               Alert
                             </Badge>
                           ) : (
@@ -1384,7 +1383,7 @@ export default function ObjectDetectionPage() {
                     ) : null}
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    Attach an alert video (mp4, webm, mov, mkv, avi). Useful for fire/smoke and other alert events.
+                    Attach an alert video (mp4, webm, mov, mkv, avi). Useful for phone-use and other alert events.
                   </p>
                 </div>
               </div>

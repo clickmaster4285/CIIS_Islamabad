@@ -38,7 +38,6 @@ import {
   Shield,
   ShieldCheck,
   Smartphone,
-  Thermometer,
   Trash2,
   Truck,
   User,
@@ -112,7 +111,6 @@ const EXPLICIT_SUBMENU_ICONS: Record<string, SidebarIconComponent> = {
   "Item Valuation": Wallet,
   "Auction Management": Gavel,
   "Computer Vision": Camera,
-  "Vehicle Detection": Truck,
   "AI Models": Brain,
   "Zones": LayoutGrid,
   "Rules": ListChecks,
@@ -134,7 +132,6 @@ const EXPLICIT_SUBMENU_ICONS: Record<string, SidebarIconComponent> = {
   "Playback & Search": Play,
   "Find in Video": Search,
   "Movement Clips": Film,
-  "Thermal Imaging": Thermometer,
   "Camera Management": Camera,
   "Person Journey": MapPin,
   "GPS Tracking": MapPin,
@@ -152,7 +149,6 @@ const EXPLICIT_SUBMENU_ICONS: Record<string, SidebarIconComponent> = {
   "Power Monitoring": Zap,
   Alerts: Bell,
   Events: ClipboardList,
-  "Vehicle Database": Truck,
   "Reports & Analytics": BarChart3,
   Configuration: Cog,
   Administration: UserCog,
@@ -170,7 +166,7 @@ function resolveIconByKeyword(label: string): SidebarIconComponent {
   if (key.includes("access") || key.includes("authentication")) return Lock
   if (key.includes("host") || key.includes("reception") || key.includes("user")) return User
   if (key.includes("vehicle") || key.includes("contractor")) return Truck
-  if (key.includes("camera") || key.includes("anpr") || key.includes("monitoring") || key.includes("detection")) return Camera
+  if (key.includes("camera") || key.includes("monitoring") || key.includes("detection")) return Camera
   if (key.includes("report") || key.includes("analytics") || key.includes("dashboard") || key.includes("insights")) return BarChart3
   if (key.includes("settings") || key.includes("configuration")) return Cog
   if (key.includes("notification")) return Bell

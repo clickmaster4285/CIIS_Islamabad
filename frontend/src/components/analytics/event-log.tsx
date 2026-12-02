@@ -15,7 +15,7 @@ import {
 import { SeverityBadge } from "./palette"
 
 const SEVERITIES: Severity[] = ["Critical", "High", "Medium", "Low"]
-const TYPES: DetectionKind[] = ["Person", "Vehicle", "Weapon", "License Plate", "Other"]
+const TYPES: DetectionKind[] = ["Person", "Other"]
 
 function toggle<T>(list: T[], item: T): T[] {
   return list.includes(item) ? list.filter((x) => x !== item) : [...list, item]

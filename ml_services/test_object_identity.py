@@ -20,7 +20,7 @@ def det(class_name: str, model: str = "coco", tid: int = 1) -> dict:
     }
 
 
-class DangerDetectionPassThroughTests(unittest.TestCase):
+class PhonePassThroughTests(unittest.TestCase):
     def setUp(self):
         self.frame = np.zeros((100, 100, 3), dtype=np.uint8)
         import tempfile
@@ -37,26 +37,21 @@ class DangerDetectionPassThroughTests(unittest.TestCase):
     def run_enrich(self, dets):
         return self.reg.enrich_detections("cam-1", self.frame, dets)
 
-    def test_weapon_fire_smoke_are_kept(self):
-        dets = [
-            det("gun", model="weapon", tid=1),
-            det("pistol", tid=2),
-            det("fire", model="smoke", tid=3),
-            det("smoke", model="smoke", tid=4),
-            det("flame", tid=5),
-        ]
+    def test_phones_are_kept(self):
+        dets = [det("cell phone", tid=1), det("person", tid=2), det("cell phone", tid=3)]
         out = self.run_enrich(dets)
-        self.assertEqual([d["class_name"] for d in out], ["gun", "pistol", "fire", "smoke", "flame"])
+        self.assertEqual([d["class_name"] for d in out], ["cell phone", "person", "cell phone"])
 
-    def test_danger_detections_get_no_identity(self):
-        out = self.run_enrich([det("gun", model="weapon")])
+    def test_phones_get_no_identity(self):
+        out = self.run_enrich([det("cell phone")])
         self.assertNotIn("global_object_id", out[0])
         self.assertNotIn("reid_embedding", out[0])
 
-    def test_normal_object_still_gets_identity(self):
-        out = self.run_enrich([det("car", tid=7)])
+    def test_person_still_gets_identity(self):
+        out = self.run_enrich([det("person", tid=7)])
         self.assertEqual(len(out), 1)
         self.assertTrue(out[0].get("global_object_id"))
+        self.assertTrue(out[0]["global_object_id"].startswith("GP"))
 
 
 class PersistentCounterTests(unittest.TestCase):

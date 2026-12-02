@@ -192,13 +192,10 @@ def start_analyze_job(
     video_path: str,
     *,
     person: bool,
-    vehicle: bool,
-    weapon: bool,
-    fire: bool,
+    phone: bool,
     match_staff: bool,
     sample_fps: float,
     cleanup_video: bool = True,
-    plate: bool = False,
 ) -> str:
     _maybe_prune()
     job_id = uuid.uuid4().hex[:12]
@@ -226,13 +223,10 @@ def start_analyze_job(
         video_path,
         str(out_path),
         person,
-        vehicle,
-        weapon,
-        fire,
+        phone,
         match_staff,
         sample_fps,
         cleanup_video,
-        plate,
     )
     return job_id
 
@@ -242,13 +236,10 @@ def _run_job(
     video_path: str,
     output_path: str,
     person: bool,
-    vehicle: bool,
-    weapon: bool,
-    fire: bool,
+    phone: bool,
     match_staff: bool,
     sample_fps: float,
     cleanup_video: bool,
-    plate: bool = False,
 ) -> None:
     _patch(job_id, status="running", progress=2, message="Starting (sharing GPU with live cameras)")
     try:
@@ -262,11 +253,8 @@ def _run_job(
             video_path,
             output_path,
             person=person,
-            vehicle=vehicle,
-            weapon=weapon,
-            fire=fire,
+            phone=phone,
             match_staff=match_staff,
-            plate=plate,
             sample_fps=sample_fps,
             progress_cb=progress_cb,
         )

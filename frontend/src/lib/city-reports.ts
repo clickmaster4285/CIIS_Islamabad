@@ -205,14 +205,13 @@ export async function downloadDailySnapshotPdf(cityId: string) {
   const t = ai.summary.by_type
   doc.pairs([
     ["AI detections", ai.summary.delta === "—" ? String(ai.summary.total) : `${ai.summary.total} (${ai.summary.delta} vs yesterday)`],
-    ["People / Vehicles", `${t.Person || 0} / ${t.Vehicle || 0}`],
-    ["Weapons / Plates", `${t.Weapon || 0} / ${t["License Plate"] || 0}`],
+    ["People", t.Person || 0],
     ["Seizures", ops.summary.seizures],
     ["Detentions", ops.summary.detentions],
     ["Seized + detained value", pkr(ops.summary.seizure_value_pkr + ops.summary.detention_value_pkr)],
     ["Visitors (on premises)", `${customs.gate_today.visitors} (${customs.gate_today.on_premises})`],
     ["Vehicles at gate", customs.gate_today.vehicles],
-    ["Open alerts (security / fire)", `${customs.security_alerts.open} / ${customs.destruction_alerts.open}`],
+    ["Open security alerts", customs.security_alerts.open],
   ])
 
   doc.heading("Busiest cameras today")
@@ -276,7 +275,7 @@ export async function downloadComparativePdf(cityId: string, days: CityRangeDays
       ["Cities", rows.length],
       ["Online", rows.filter((r) => r.status === "Online").length],
       ["Cameras online", `${sum("cameras_online")} / ${sum("cameras_total")}`],
-      ["AI detections (4 types)", sum("detections").toLocaleString()],
+      ["AI detections", sum("detections").toLocaleString()],
       ["Seizures", sum("seizures")],
       ["Detentions", sum("detentions")],
     ],
@@ -333,9 +332,6 @@ export async function downloadCityExcel(cityId: string, days: CityRangeDays) {
       { Item: "Cameras online", Value: `${cams.summary.online} / ${cams.summary.total}` },
       { Item: "AI detections", Value: ai.summary.total },
       { Item: "People", Value: t.Person || 0 },
-      { Item: "Vehicles", Value: t.Vehicle || 0 },
-      { Item: "Weapons", Value: t.Weapon || 0 },
-      { Item: "License plates", Value: t["License Plate"] || 0 },
       { Item: "AI alerts", Value: ai.summary.alerts },
       { Item: "Seizures (note sheets)", Value: ops.summary.seizures },
       { Item: "Seized goods value (PKR)", Value: ops.summary.seizure_value_pkr },
@@ -344,14 +340,13 @@ export async function downloadCityExcel(cityId: string, days: CityRangeDays) {
       { Item: "Warehouse items", Value: customs.warehouse.items },
       { Item: "Memo distributions", Value: customs.distributions.total },
       { Item: "Security alerts", Value: customs.security_alerts.in_range },
-      { Item: "Fire / smoke alerts", Value: customs.destruction_alerts.in_range },
       { Item: "Note", Value: "Read-only HQ copy. Case details only, no personal data." },
     ],
     ""
   )
   add(
     "Detections per day",
-    charts.trend.map((r) => ({ Day: r.day, People: r.people, Vehicles: r.vehicles, Weapons: r.weapons, Plates: r.plates })),
+    charts.trend.map((r) => ({ Day: r.day, People: r.people })),
     "No detections."
   )
   add(

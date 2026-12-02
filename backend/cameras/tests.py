@@ -54,12 +54,22 @@ class AuditHardeningTests(TestCase):
         nvr = Nvr.objects.create(site=site, name="N", ip_address="10.0.0.3", stream_path_template="/x/{foo}")
         self.assertEqual(nvr_stream_path(nvr, 1), "/Streaming/Channels/101")
 
-    def test_plate_dates_mix_aware_and_naive(self):
-        from cameras.plate_captures import _filter_rows_by_date
+    def test_purposes_normalize_to_face_attendance_phone(self):
+        from cameras.serializers import purpose_options
 
-        rows = [{"timestamp": "2026-11-20T10:00:00"}, {"timestamp": "2026-11-22T10:00:00"}]
-        out = _filter_rows_by_date(rows, "2026-11-21T00:00:00Z", "")
-        self.assertEqual([r["timestamp"] for r in out], ["2026-11-22T10:00:00"])
+        norm = Camera.normalize_purposes
+        self.assertEqual(norm(["general_objects", "surveillance", "attendance"]), ["face_recognition", "attendance"])
+        self.assertEqual(norm(["anpr", "weapon", "smoke_fire", "thermal", "custom_objects"]), ["face_recognition"])
+        self.assertEqual(norm(["phone_detection", "zone_monitoring"]), ["phone_detection", "face_recognition"])
+        self.assertEqual(norm([]), ["face_recognition"])
+        self.assertEqual(
+            [o["value"] for o in purpose_options()], ["face_recognition", "attendance", "phone_detection"]
+        )
+
+        site = Site.objects.create(code="PUR", name="Pur")
+        nvr = Nvr.objects.create(site=site, name="N", ip_address="10.0.0.4")
+        cam = Camera.objects.create(nvr=nvr, channel=1, name="C", location="PUR", purposes=["anpr", "weapon"])
+        self.assertEqual((cam.purposes, cam.purpose), (["face_recognition"], "face_recognition"))
 
     def test_file_lock_is_exclusive_and_released(self):
         import tempfile

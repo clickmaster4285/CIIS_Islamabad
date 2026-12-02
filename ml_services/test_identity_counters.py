@@ -81,13 +81,14 @@ class GalleryMatrixTests(unittest.TestCase):
         other = self.reg.enrich_detections("cam-2", self.frame, [self.det(10)])[0]
         self.assertNotEqual(other["global_object_id"], first["global_object_id"])
 
-    def test_class_mismatch_not_matched(self):
+    def test_phone_never_gets_a_person_identity(self):
         v = [1.0] + [0.0] * 7
         self.codes = [v]
-        car = self.reg.enrich_detections("cam-1", self.frame, [self.det(1, "car")])[0]
+        person = self.reg.enrich_detections("cam-1", self.frame, [self.det(1)])[0]
         self.codes = [list(v)]
-        truck = self.reg.enrich_detections("cam-1", self.frame, [self.det(2, "truck")])[0]
-        self.assertNotEqual(car["global_object_id"], truck["global_object_id"])
+        phone = self.reg.enrich_detections("cam-1", self.frame, [self.det(2, "cell phone")])[0]
+        self.assertTrue(person["global_object_id"])
+        self.assertNotIn("global_object_id", phone)
 
     def test_pruned_entries_leave_matrix(self):
         v = [1.0] + [0.0] * 7

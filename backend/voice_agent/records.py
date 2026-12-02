@@ -289,7 +289,7 @@ DATASETS: dict[str, Dataset] = {
     # ---- cameras / surveillance infrastructure
     "detection_events": Dataset(
         "cameras.DetectionEvent",
-        "AI detection events for reports and history (person, car, weapon, fire, face…): camera, class, identified staff, confidence, alert.",
+        "AI detection events for reports and history (person, face, cell phone, phone-use and crowd alerts…): camera, class, identified staff, confidence, alert.",
         "detections.view",
         ("id", "camera__name", "class_name", "label", "employee_name", "personal_number", "confidence", "is_alert",
          "created_at"),
@@ -415,7 +415,7 @@ _HINTS: tuple[tuple[str, tuple[str, ...]], ...] = (
     (r"activity|audit|who (did|changed|deleted|created)|log ?in history", ("user_activity",)),
     (r"visitor|guest|ملاقاتی|مہمان", ("visitors", "visitor_security_alerts")),
     (r"camera health|health|blur|dark|frozen|freeze|not working|image quality|خراب", ("camera_health_alerts",)),
-    (r"detection|detected|weapon|\bfire\b|smoke|\bgun\b", ("detection_events",)),
+    (r"detection|detected|\bphone\b|mobile|crowd", ("detection_events",)),
     (r"tracked object|object|\bbag|luggage|box|parcel", ("tracked_objects", "object_visits")),
     (r"\bnvr|recorder|\bsite", ("sites_and_nvrs", "infra_devices")),
     (r"server|switch|router|\bups\b|generator|device|infrastructure|network|offline|online|down\b|power|سرور",

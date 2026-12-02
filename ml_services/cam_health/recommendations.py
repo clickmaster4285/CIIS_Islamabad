@@ -102,23 +102,6 @@ def build_recommendations(
             "Check network jitter and ML server load; prefer a closer ML node for this camera.",
         )
 
-    if visibility.get("expects_plate"):
-        if not visibility.get("plate_detected"):
-            add(
-                "plate_visibility",
-                "medium",
-                "No license plate detected in the health sample",
-                "Confirm ROI covers the lane, camera angle shows plates clearly, and ANPR purpose is assigned.",
-            )
-        elif str(visibility.get("plate_readable") or "") == "POOR":
-            size = visibility.get("plate_size") or {}
-            add(
-                "plate_too_small",
-                "high",
-                f"Plate detected but too small for reliable OCR ({size.get('width', 0)}×{size.get('height', 0)})",
-                "Zoom optically / move camera closer / tighten ROI on the capture zone.",
-            )
-
     if visibility.get("expects_face") and not visibility.get("face_detected") and float(scores.get("image_score") or 0) < 60:
         add(
             "face_visibility",

@@ -10,14 +10,14 @@ Two modes:
              Stop the ML service first: both would share the GPU.
 
       python live_load_test.py synthetic --video sample.mp4 --cams 10,25,50,86,100 \
-          --duration 60 --mix "general_objects:0.6,face_recognition:0.2,smoke_fire+weapon:0.2"
+          --duration 60 --mix "face_recognition:0.6,attendance:0.2,face_recognition+phone_detection:0.2"
 
   observe    Polls /live/metrics of the RUNNING service with real cameras for --duration
              seconds and reports the same table (includes real decode / RTSP effects).
 
       python live_load_test.py observe --url http://127.0.0.1:8100 --duration 120
 
-Synthetic mode has no side effects: motion clips are not recorded, plate snapshots are
+Synthetic mode has no side effects: motion clips are not recorded, snapshots are
 not saved, and global object IDs use a temporary counter file.
 
 Each step reports cameras receiving inference within the SLA (ML_LIVE_SLA_SEC, default
@@ -217,7 +217,7 @@ def load_frames(video: str, max_frames: int, width: int, height: int) -> list:
 
 
 def parse_mix(spec: str) -> list[tuple[list[str], float]]:
-    """'general_objects:0.6,face_recognition:0.2,smoke_fire+weapon:0.2' → [(purposes, weight)]."""
+    """'face_recognition:0.6,attendance:0.2,face_recognition+phone_detection:0.2' → [(purposes, weight)]."""
     out: list[tuple[list[str], float]] = []
     for part in (spec or "").split(","):
         part = part.strip()
@@ -227,7 +227,7 @@ def parse_mix(spec: str) -> list[tuple[list[str], float]]:
         purposes = [p.strip() for p in name.split("+") if p.strip()]
         out.append((purposes, float(weight) if weight else 1.0))
     if not out:
-        out = [(["general_objects"], 1.0)]
+        out = [(["face_recognition"], 1.0)]
     return out
 
 
@@ -272,7 +272,7 @@ def run_synthetic(args: argparse.Namespace) -> None:
     print(f"Loaded {len(frames)} frames ({frames[0].shape[1]}x{frames[0].shape[0]}) from {args.video}")
 
     mgr = live_stream.LiveStreamManager()
-    # ── no side effects: clips, global-ID counters, plate snapshots ──
+    # ── no side effects: clips, global-ID counters ──
     mgr._clips.start = lambda: None  # type: ignore[method-assign]
     mgr._clips.submit = lambda *a, **k: None  # type: ignore[method-assign]
     tmpdir = Path(tempfile.mkdtemp(prefix="live_load_"))
@@ -281,15 +281,6 @@ def run_synthetic(args: argparse.Namespace) -> None:
     mgr.start()
     if not mgr._running:
         raise SystemExit("LiveStreamManager failed to start (weights / GPU?) — see log above.")
-    if mgr._plate_engine is not None:
-        real = mgr._plate_engine.detect_and_read
-
-        def _no_save(*a, **k):
-            k["save"] = False
-            return real(*a, **k)
-
-        mgr._plate_engine.detect_and_read = _no_save  # type: ignore[method-assign]
-
     mix = parse_mix(args.mix)
     steps = sorted({int(x) for x in args.cams.split(",") if x.strip()})
     plan = assign_purposes(max(steps), mix)
@@ -387,7 +378,7 @@ def main() -> None:
     sub = ap.add_subparsers(dest="mode", required=True)
 
     sy = sub.add_parser("synthetic", help="in-process load test with replayed video frames")
-    sy.add_argument("--video", required=True, help="video file to replay (people/vehicles in view)")
+    sy.add_argument("--video", required=True, help="video file to replay (people in view)")
     sy.add_argument("--cams", default="10,25,50,86,100", help="camera counts to step through")
     sy.add_argument("--duration", type=float, default=60.0, help="measure seconds per step")
     sy.add_argument("--warmup", type=float, default=15.0, help="settle seconds before each step")
@@ -395,8 +386,8 @@ def main() -> None:
     sy.add_argument("--frames", type=int, default=120, help="frames to preload from the video")
     sy.add_argument(
         "--mix",
-        default="general_objects:1",
-        help="purpose mix, e.g. 'general_objects:0.6,face_recognition:0.2,smoke_fire+weapon:0.2'",
+        default="face_recognition+phone_detection:1",
+        help="purpose mix, e.g. 'face_recognition:0.6,attendance:0.2,face_recognition+phone_detection:0.2'",
     )
     sy.add_argument("--env", action="append", help="override env for this run, e.g. --env ML_LIVE_INFER_WORKERS=8")
     sy.add_argument("--url", default="http://127.0.0.1:8100", help="service URL (to refuse if it is running)")

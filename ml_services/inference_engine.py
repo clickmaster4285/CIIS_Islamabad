@@ -1,6 +1,7 @@
-"""Shared YOLO + face inference for API and scripts."""
+"""Shared YOLO (person + cell phone) + face inference for API and scripts."""
 from __future__ import annotations
 
+import contextlib
 import copy
 import os
 import threading
@@ -19,15 +20,12 @@ from face_recognizer import DEFAULT_MATCH_THRESHOLD, KnownFaceDB
 BASE_DIR = Path(__file__).resolve().parent
 WEIGHTS_DIR = BASE_DIR / "runs" / "train" / "stage3_finetune3" / "weights"
 
-# Multi-model live stack:
-# 1) yolo26l.pt — COCO pretrained (classes 0–79, allowlisted)
-# 2) best.pt — custom classes only (drop COCO 0–79)
-# 3) best_Smoke_Detection.pt — fire/smoke specialist (replaced with Desktop "fire and smoke"/best.pt)
-# 4) best_weapon_detection.pt — weapon specialist
+# People: yolo26l.pt (COCO pretrained), person class only.
+# Phones: the phone_worker stage-1 detector (YOLO26x, classes face / phone, 640) trained for
+# phone use — far better on small hand-held phones than COCO "cell phone". COCO class 67 is
+# only the fallback when that model is missing.
 YOLO_WEIGHTS_COCO = WEIGHTS_DIR / "yolo26l.pt"
-YOLO_WEIGHTS_CUSTOM = WEIGHTS_DIR / "best.pt"
-YOLO_WEIGHTS_SMOKE = WEIGHTS_DIR / "best_Smoke_Detection.pt"
-YOLO_WEIGHTS_WEAPON = WEIGHTS_DIR / "best_weapon_detection.pt"
+PHONE_WEIGHTS_DEFAULT = BASE_DIR / "models" / "phone" / "stage1_face_phone_yolo26x.pt"
 
 # Ultralytics can auto-download these names. Custom trained files must exist on disk.
 ULTRALYTICS_NAMED_WEIGHTS = frozenset(
@@ -51,121 +49,45 @@ ULTRALYTICS_NAMED_WEIGHTS = frozenset(
 )
 
 YOLO_WEIGHTS_ENV = os.getenv("ML_YOLO_WEIGHTS", "").strip()
-YOLO_CUSTOM_WEIGHTS_ENV = os.getenv("ML_YOLO_CUSTOM_WEIGHTS", "").strip()
-YOLO_SMOKE_WEIGHTS_ENV = os.getenv("ML_YOLO_SMOKE_WEIGHTS", "").strip()
-YOLO_WEAPON_WEIGHTS_ENV = os.getenv("ML_YOLO_WEAPON_WEIGHTS", "").strip()
+PHONE_WEIGHTS_ENV = os.getenv("ML_PHONE_WEIGHTS", "").strip()
 
-COCO_MAX_CLASS_ID = int(os.getenv("ML_COCO_MAX_CLASS_ID", "79"))
-ALERT_CLASS_IDS = {80, 81, 82, 83}  # face / weapons from best.pt (fire/smoke use smoke model)
-FIRE_SMOKE_KEYWORDS = ("fire", "smoke", "flame", "burning")
-# Dropped from best.pt — handled by best_Smoke_Detection.pt instead.
-CUSTOM_EXCLUDED_CLASS_IDS = frozenset({84, 85})  # fire, smoke
-CUSTOM_EXCLUDED_CLASS_NAMES = frozenset({"fire", "smoke", "flame", "burning"})
+PERSON_CLASS_ID = 0
+PHONE_CLASS_ID = 67
+PHONE_CLASS_NAME = "cell phone"
+ALLOWED_COCO_CLASS_IDS: frozenset[int] = frozenset({PERSON_CLASS_ID, PHONE_CLASS_ID})
+ALLOWED_COCO_CLASS_NAMES = frozenset({"person", PHONE_CLASS_NAME})
 try:
-    SMOKE_FIRE_MIN_CONF = float(os.getenv("ML_SMOKE_FIRE_CONF", "0.42"))
+    PHONE_MIN_CONF = float(os.getenv("ML_PHONE_CONF", "0.30"))
 except ValueError:
-    SMOKE_FIRE_MIN_CONF = 0.42
+    PHONE_MIN_CONF = 0.30
 try:
-    WEAPON_MIN_CONF = float(os.getenv("ML_WEAPON_CONF", "0.40"))
+    PHONE_IMGSZ = max(320, int(os.getenv("ML_PHONE_IMGSZ", "640")))
 except ValueError:
-    WEAPON_MIN_CONF = 0.40
-
-# COCO allowlist for yolo26l.pt — all other COCO classes are dropped at predict + parse.
-# Weapons / fire / smoke come from specialist models (not COCO).
-# High: person, vehicles, bags, phone, laptop, knife
-# Medium: bicycle, bench, chair, dining table, bottle (left-behind items)
-ALLOWED_COCO_CLASS_IDS: frozenset[int] = frozenset(
-    {
-        0,   # person
-        1,   # bicycle (medium)
-        2,   # car
-        3,   # motorcycle
-        5,   # bus
-        7,   # truck
-        24,  # backpack
-        26,  # handbag
-        28,  # suitcase
-        39,  # bottle (medium)
-        43,  # knife — keep COCO knife (not dropped)
-        60,  # dining table (medium)
-        63,  # laptop
-        67,  # cell phone
-    }
-)
-ALLOWED_COCO_CLASS_NAMES = frozenset(
-    {
-        # High priority
-        "person",
-        "car",
-        "truck",
-        "bus",
-        "motorcycle",
-        "backpack",
-        "handbag",
-        "suitcase",
-        "cell phone",
-        "laptop",
-        "knife",
-        # Medium priority
-        "bicycle",
-        "dining table",
-        "bottle",
-    }
-)
-HIGH_PRIORITY_CLASS_NAMES = frozenset(
-    {
-        "person",
-        "car",
-        "truck",
-        "bus",
-        "motorcycle",
-        "backpack",
-        "handbag",
-        "suitcase",
-        "cell phone",
-        "laptop",
-        "knife",
-        "weapon",
-        "gun",
-        "pistol",
-        "rifle",
-        "firearm",
-        "sword",
-        "machete",
-        "heavy-weapon",
-        "knife_weapon",
-        "fire",
-        "smoke",
-        "flame",
-        "burning",
-    }
-)
-MEDIUM_PRIORITY_CLASS_NAMES = frozenset(
-    {
-        "bicycle",
-        "dining table",
-        "bottle",
-    }
-)
+    PHONE_IMGSZ = 640
 
 _yolo_coco = None
-_yolo_custom = None
-_yolo_smoke = None
-_yolo_weapon = None
+_yolo_phone = None
+_phone_load_failed = False
 _face_db: KnownFaceDB | None = None
 _face_db_lock = threading.Lock()
 _warmup_done = False
-_custom_class_ids_cache: list[int] | None = None
-_custom_class_names_cache: dict[int, str] | None = None
 _PREDICT_LOCK = threading.Lock()
 # One lock per model getter so concurrent first calls load the weights only once.
-_model_load_locks = {name: threading.Lock() for name in ("coco", "custom", "smoke", "weapon")}
+_model_load_locks = {"coco": threading.Lock(), "phone": threading.Lock()}
 _cuda_status_cache: tuple[float, dict[str, Any]] | None = None
 _cuda_status_lock = threading.Lock()
 
 
 def gpu_predict_lock() -> threading.Lock:
     """One lock for all YOLO predicts so live + video jobs cannot deadlock the GPU."""
+    return _PREDICT_LOCK
+
+
+def model_predict_lock(model):
+    """GPU lock for GPU models; a no-op for models that run on the CPU (ONNX pose here),
+    so CPU work never holds up the GPU models."""
+    if getattr(model, "runs_on_cpu", False):
+        return contextlib.nullcontext()
     return _PREDICT_LOCK
 
 
@@ -395,24 +317,6 @@ def resolve_coco_weights_path() -> str | None:
     return _resolve_path(YOLO_WEIGHTS_COCO)
 
 
-def resolve_custom_weights_path() -> str | None:
-    if YOLO_CUSTOM_WEIGHTS_ENV:
-        return _resolve_weights(YOLO_CUSTOM_WEIGHTS_ENV)
-    return _resolve_path(YOLO_WEIGHTS_CUSTOM)
-
-
-def resolve_smoke_weights_path() -> str | None:
-    if YOLO_SMOKE_WEIGHTS_ENV:
-        return _resolve_weights(YOLO_SMOKE_WEIGHTS_ENV)
-    return _resolve_path(YOLO_WEIGHTS_SMOKE)
-
-
-def resolve_weapon_weights_path() -> str | None:
-    if YOLO_WEAPON_WEIGHTS_ENV:
-        return _resolve_weights(YOLO_WEAPON_WEIGHTS_ENV)
-    return _resolve_path(YOLO_WEIGHTS_WEAPON)
-
-
 def resolve_general_weights_path() -> str | None:
     """Backward-compatible alias for the COCO model weights."""
     return resolve_coco_weights_path()
@@ -443,12 +347,7 @@ def warmup_all_models() -> dict[str, Any]:
     global _warmup_done
     status = get_cuda_status()
     print(f"[ml] Device: {status.get('ml_device')} — {status.get('cuda_device_name') or 'CPU'}")
-    loaders = (
-        ("coco", get_yolo_coco_model),
-        ("custom", get_yolo_custom_model),
-        ("smoke", get_yolo_smoke_model),
-        ("weapon", get_yolo_weapon_model),
-    )
+    loaders = (("coco", get_yolo_coco_model), ("phone", get_phone_model))
     for name, loader in loaders:
         try:
             model = loader()
@@ -479,62 +378,92 @@ def get_yolo_coco_model():
             return None
 
 
-def get_yolo_custom_model():
-    global _yolo_custom
-    if _yolo_custom is not None:
-        return _yolo_custom
-    with _model_load_locks["custom"]:
-        if _yolo_custom is not None:
-            return _yolo_custom
-        weights = resolve_custom_weights_path()
+def resolve_phone_weights_path() -> str | None:
+    if PHONE_WEIGHTS_ENV:
+        return _resolve_weights(PHONE_WEIGHTS_ENV)
+    return _resolve_path(PHONE_WEIGHTS_DEFAULT)
+
+
+def get_phone_model():
+    """Stage-1 face/phone detector, or None (then COCO cell phone is used instead)."""
+    global _yolo_phone, _phone_load_failed
+    if _yolo_phone is not None or _phone_load_failed:
+        return _yolo_phone
+    with _model_load_locks["phone"]:
+        if _yolo_phone is not None or _phone_load_failed:
+            return _yolo_phone
+        weights = resolve_phone_weights_path()
         if not weights:
+            print("[ml] Phone model missing (ML_PHONE_WEIGHTS) — using COCO 'cell phone' instead.")
+            _phone_load_failed = True
             return None
         try:
             model = _load_yolo(weights)
-            custom_names = custom_only_class_names(model)
-            custom_only_class_ids(model)
-            print(f"[ml] best.pt custom-only classes ({len(custom_names)}): {custom_names}")
-            _yolo_custom = model
-            return _yolo_custom
+            names = {int(k): str(v).strip().lower() for k, v in (getattr(model, "names", {}) or {}).items()}
+            phone_ids = [k for k, v in names.items() if v in ("phone", "cell phone", "mobile", "mobile phone")]
+            if not phone_ids:
+                print(f"[ml] {Path(weights).name} has no phone class ({names}) — using COCO 'cell phone'.")
+                _phone_load_failed = True
+                return None
+            model._phone_class_ids = phone_ids  # type: ignore[attr-defined]
+            _yolo_phone = model
+            print(f"[ml] Phone model {Path(weights).name}: classes {names}, phone ids {phone_ids}")
+            return _yolo_phone
         except Exception as exc:
-            print(f"[ml] custom YOLO load failed ({weights}): {exc}")
+            print(f"[ml] Phone model load failed ({weights}): {exc} — using COCO 'cell phone'.")
+            _phone_load_failed = True
             return None
 
 
-def get_yolo_smoke_model():
-    global _yolo_smoke
-    if _yolo_smoke is not None:
-        return _yolo_smoke
-    with _model_load_locks["smoke"]:
-        if _yolo_smoke is not None:
-            return _yolo_smoke
-        weights = resolve_smoke_weights_path()
-        if not weights:
-            return None
-        try:
-            _yolo_smoke = _load_yolo(weights)
-            return _yolo_smoke
-        except Exception as exc:
-            print(f"[ml] smoke YOLO load failed ({weights}): {exc}")
-            return None
+def phone_class_ids(model) -> list[int]:
+    return list(getattr(model, "_phone_class_ids", None) or [])
 
 
-def get_yolo_weapon_model():
-    global _yolo_weapon
-    if _yolo_weapon is not None:
-        return _yolo_weapon
-    with _model_load_locks["weapon"]:
-        if _yolo_weapon is not None:
-            return _yolo_weapon
-        weights = resolve_weapon_weights_path()
-        if not weights:
-            return None
-        try:
-            _yolo_weapon = _load_yolo(weights)
-            return _yolo_weapon
-        except Exception as exc:
-            print(f"[ml] weapon YOLO load failed ({weights}): {exc}")
-            return None
+def person_coco_classes() -> list[int]:
+    """COCO classes the person detector runs: + cell phone only when there is no phone model."""
+    return [PERSON_CLASS_ID] if get_phone_model() is not None else [PERSON_CLASS_ID, PHONE_CLASS_ID]
+
+
+def parse_phone_result(result, *, sx: float = 1.0, sy: float = 1.0) -> list[dict[str, Any]]:
+    """Phone-model result -> phone dets in the shared format (class "cell phone", id 67)."""
+    out: list[dict[str, Any]] = []
+    boxes = getattr(result, "boxes", None)
+    if boxes is None:
+        return out
+    names = result.names or {}
+    for box in boxes:
+        cls_id = int(box.cls[0])
+        if str(names.get(cls_id, "")).strip().lower() not in ("phone", "cell phone", "mobile", "mobile phone"):
+            continue
+        confidence = float(box.conf[0])
+        if confidence < PHONE_MIN_CONF:
+            continue
+        x1, y1, x2, y2 = box.xyxy[0].tolist()
+        out.append(
+            {
+                "class_id": PHONE_CLASS_ID,
+                "class_name": PHONE_CLASS_NAME,
+                "label": PHONE_CLASS_NAME,
+                "confidence": round(confidence, 4),
+                "bbox": [int(x1 * sx), int(y1 * sy), int(x2 * sx), int(y2 * sy)],
+                "alert": False,
+                "priority": "high",
+                "model": "phone",
+            }
+        )
+    return out
+
+
+def detect_phones(image: np.ndarray, *, half: bool | None = None) -> list[dict[str, Any]]:
+    """Phones on one image with the phone model ([] when it is not loaded)."""
+    model = get_phone_model()
+    if model is None:
+        return []
+    results = _predict_model(
+        model, image, conf=PHONE_MIN_CONF, iou=0.45, img_size=PHONE_IMGSZ, half=half,
+        classes=phone_class_ids(model),
+    )
+    return parse_phone_result(results[0]) if results else []
 
 
 def get_yolo_general_model():
@@ -611,36 +540,6 @@ def decode_image(file_bytes: bytes) -> np.ndarray:
     return image
 
 
-def is_fire_smoke_class(class_name: str) -> bool:
-    name = str(class_name).lower().strip()
-    return any(keyword in name for keyword in FIRE_SMOKE_KEYWORDS)
-
-
-def is_alert_detection(
-    cls_id: int,
-    class_name: str,
-    *,
-    smoke_model: bool = False,
-    weapon_model: bool = False,
-) -> bool:
-    if weapon_model:
-        return True
-    # Smoke specialist may include non-alert classes (e.g. "other") — only fire/smoke alert.
-    if smoke_model:
-        return is_fire_smoke_class(class_name)
-    return cls_id in ALERT_CLASS_IDS or is_fire_smoke_class(class_name)
-
-
-def is_smoke_fire_detection(cls_id: int, class_name: str, *, smoke_model: bool = False) -> bool:
-    if smoke_model:
-        return is_fire_smoke_class(class_name)
-    return cls_id in ALERT_CLASS_IDS or is_fire_smoke_class(class_name)
-
-
-def is_coco_class_id(cls_id: int) -> bool:
-    return int(cls_id) <= COCO_MAX_CLASS_ID
-
-
 def is_allowed_coco_class(cls_id: int, class_name: str) -> bool:
     """True when a COCO detection is in the high/medium priority allowlist."""
     if int(cls_id) in ALLOWED_COCO_CLASS_IDS:
@@ -649,223 +548,12 @@ def is_allowed_coco_class(cls_id: int, class_name: str) -> bool:
     return name in ALLOWED_COCO_CLASS_NAMES
 
 
-# Standard COCO names (0–79) — used to strip COCO hits from best.pt even if IDs differ.
-_COCO80_CLASS_NAMES = frozenset(
-    {
-        "person",
-        "bicycle",
-        "car",
-        "motorcycle",
-        "airplane",
-        "bus",
-        "train",
-        "truck",
-        "boat",
-        "traffic light",
-        "fire hydrant",
-        "stop sign",
-        "parking meter",
-        "bench",
-        "bird",
-        "cat",
-        "dog",
-        "horse",
-        "sheep",
-        "cow",
-        "elephant",
-        "bear",
-        "zebra",
-        "giraffe",
-        "backpack",
-        "umbrella",
-        "handbag",
-        "tie",
-        "suitcase",
-        "frisbee",
-        "skis",
-        "snowboard",
-        "sports ball",
-        "kite",
-        "baseball bat",
-        "baseball glove",
-        "skateboard",
-        "surfboard",
-        "tennis racket",
-        "bottle",
-        "wine glass",
-        "cup",
-        "fork",
-        "knife",
-        "spoon",
-        "bowl",
-        "banana",
-        "apple",
-        "sandwich",
-        "orange",
-        "broccoli",
-        "carrot",
-        "hot dog",
-        "pizza",
-        "donut",
-        "cake",
-        "chair",
-        "couch",
-        "potted plant",
-        "bed",
-        "dining table",
-        "toilet",
-        "tv",
-        "laptop",
-        "mouse",
-        "remote",
-        "keyboard",
-        "cell phone",
-        "microwave",
-        "oven",
-        "toaster",
-        "sink",
-        "refrigerator",
-        "book",
-        "clock",
-        "vase",
-        "scissors",
-        "teddy bear",
-        "hair drier",
-        "toothbrush",
-    }
-)
-
-
-def custom_only_class_ids(model=None) -> list[int]:
-    """Class IDs from best.pt that are NOT COCO and NOT fire/smoke (smoke model owns those)."""
-    global _custom_class_ids_cache, _custom_class_names_cache
-    if _custom_class_ids_cache is not None:
-        return list(_custom_class_ids_cache)
-    if model is None:
-        model = _yolo_custom
-    if model is None:
-        return []
-    names = getattr(model, "names", None) or {}
-    ids: list[int] = []
-    name_map: dict[int, str] = {}
-    for i, n in names.items():
-        cls_id = int(i)
-        label = str(n).strip().lower()
-        if cls_id <= COCO_MAX_CLASS_ID:
-            continue
-        if cls_id in CUSTOM_EXCLUDED_CLASS_IDS or label in CUSTOM_EXCLUDED_CLASS_NAMES:
-            continue
-        ids.append(cls_id)
-        name_map[cls_id] = str(n)
-    ids.sort()
-    _custom_class_ids_cache = ids
-    _custom_class_names_cache = name_map
-    return list(ids)
-
-
-def custom_only_class_names(model=None) -> dict[int, str]:
-    """Non-COCO, non-fire/smoke name map from best.pt."""
-    global _custom_class_names_cache
-    if _custom_class_names_cache is not None:
-        return dict(_custom_class_names_cache)
-    if model is None:
-        model = _yolo_custom
-    if model is None:
-        return {}
-    custom_only_class_ids(model)
-    return dict(_custom_class_names_cache or {})
-
-
 def detection_priority(class_name: str, *, alert: bool = False) -> str:
-    """Return 'high', 'medium', or 'low' for UI / downstream filtering."""
+    """'high' for people and phones (the only classes left), else 'low'."""
     name = str(class_name or "").strip().lower()
-    if alert or name in HIGH_PRIORITY_CLASS_NAMES or is_fire_smoke_class(name):
+    if alert or name in ALLOWED_COCO_CLASS_NAMES:
         return "high"
-    if name in MEDIUM_PRIORITY_CLASS_NAMES:
-        return "medium"
     return "low"
-
-
-def keep_custom_classes_only(detections: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """From best.pt: drop COCO + fire/smoke; keep other custom classes only."""
-    kept: list[dict[str, Any]] = []
-    for d in detections:
-        try:
-            cls_id = int(d.get("class_id", -1))
-        except (TypeError, ValueError):
-            cls_id = -1
-        if is_coco_class_id(cls_id):
-            continue
-        if cls_id in CUSTOM_EXCLUDED_CLASS_IDS:
-            continue
-        name = str(d.get("class_name") or d.get("label") or "").strip().lower()
-        # Safety: never re-emit vanilla COCO labels from the custom model.
-        if name in _COCO80_CLASS_NAMES:
-            continue
-        # Fire/smoke come from best_Smoke_Detection.pt only.
-        if name in CUSTOM_EXCLUDED_CLASS_NAMES or is_fire_smoke_class(name):
-            continue
-        kept.append(d)
-    return kept
-
-
-def _box_iou(a: list[int], b: list[int]) -> float:
-    ax1, ay1, ax2, ay2 = a
-    bx1, by1, bx2, by2 = b
-    inter_x1 = max(ax1, bx1)
-    inter_y1 = max(ay1, by1)
-    inter_x2 = min(ax2, bx2)
-    inter_y2 = min(ay2, by2)
-    inter_w = max(0, inter_x2 - inter_x1)
-    inter_h = max(0, inter_y2 - inter_y1)
-    inter_area = inter_w * inter_h
-    if inter_area <= 0:
-        return 0.0
-    area_a = max(0, ax2 - ax1) * max(0, ay2 - ay1)
-    area_b = max(0, bx2 - bx1) * max(0, by2 - by1)
-    union = area_a + area_b - inter_area
-    if union <= 0:
-        return 0.0
-    return inter_area / union
-
-
-def merge_detections(
-    general: list[dict[str, Any]],
-    smoke: list[dict[str, Any]],
-    *,
-    iou_threshold: float = 0.45,
-) -> list[dict[str, Any]]:
-    """Combine base detections + specialist smoke/fire, preferring specialist on overlap."""
-    merged = list(general)
-    for smoke_det in smoke:
-        smoke_bbox = smoke_det.get("bbox", [0, 0, 0, 0])
-        replaced = False
-        for index, existing in enumerate(merged):
-            existing_name = str(existing.get("class_name", existing.get("label", "")))
-            if not (existing.get("alert") or is_fire_smoke_class(existing_name)):
-                continue
-            if _box_iou(existing.get("bbox", [0, 0, 0, 0]), smoke_bbox) >= iou_threshold:
-                if float(smoke_det.get("confidence", 0)) >= float(existing.get("confidence", 0)):
-                    merged[index] = smoke_det
-                replaced = True
-                break
-        if not replaced:
-            merged.append(smoke_det)
-    return merged
-
-
-def merge_triple_detections(
-    coco: list[dict[str, Any]],
-    custom: list[dict[str, Any]],
-    smoke: list[dict[str, Any]],
-    *,
-    iou_threshold: float = 0.45,
-) -> list[dict[str, Any]]:
-    base = list(coco)
-    base.extend(custom)
-    if not smoke:
-        return base
-    return merge_detections(base, smoke, iou_threshold=iou_threshold)
 
 
 def _predict_model(
@@ -905,66 +593,46 @@ def parse_yolo_result(
     sx: float = 1.0,
     sy: float = 1.0,
     recognize_faces: bool = True,
-    smoke_model: bool = False,
-    weapon_model: bool = False,
     model_tag: str = "coco",
     face_db: KnownFaceDB | None = None,
 ) -> list[dict[str, Any]]:
+    """YOLO result -> person / cell-phone detections (all other classes are dropped)."""
     detections: list[dict[str, Any]] = []
     if result.boxes is None:
         return detections
 
     names = result.names or {}
-    filter_coco = (not smoke_model) and (not weapon_model) and model_tag == "coco"
     for box in result.boxes:
         cls_id = int(box.cls[0])
         confidence = float(box.conf[0])
         x1, y1, x2, y2 = box.xyxy[0].tolist()
         bbox = [int(x1 * sx), int(y1 * sy), int(x2 * sx), int(y2 * sy)]
         yolo_name = str(names.get(cls_id, cls_id))
-        if filter_coco and not is_allowed_coco_class(cls_id, yolo_name):
+        if not is_allowed_coco_class(cls_id, yolo_name):
             continue
-        if smoke_model:
-            if confidence < SMOKE_FIRE_MIN_CONF:
-                continue
-            # New fire/smoke weights include an "other" class — drop non fire/smoke hits.
-            if not is_fire_smoke_class(yolo_name):
-                continue
-        elif weapon_model:
-            if confidence < WEAPON_MIN_CONF:
-                continue
-        elif is_smoke_fire_detection(cls_id, yolo_name, smoke_model=False):
-            if confidence < SMOKE_FIRE_MIN_CONF:
-                continue
+        is_phone = cls_id == PHONE_CLASS_ID or yolo_name.strip().lower() == PHONE_CLASS_NAME
+        if is_phone and confidence < PHONE_MIN_CONF:
+            continue
         label = yolo_name
         face_meta: dict[str, Any] | None = None
 
-        if not smoke_model and not weapon_model and recognize_faces and face_db is not None:
+        if not is_phone and recognize_faces and face_db is not None:
             _t_face = time.perf_counter()
             face_meta = face_db.label_detection_detail(frame, cls_id, yolo_name, tuple(bbox))
             get_live_metrics().record_stage("face.call_from_coco_parse", time.perf_counter() - _t_face)
             label = face_meta["label"]
-        elif not smoke_model and not weapon_model and cls_id == 0 and not recognize_faces:
+        elif cls_id == PERSON_CLASS_ID and not recognize_faces:
             label = "unknown"
 
-        alert = is_alert_detection(
-            cls_id, yolo_name, smoke_model=smoke_model, weapon_model=weapon_model
-        )
-        if weapon_model:
-            model_name = "weapon"
-        elif smoke_model:
-            model_name = "smoke"
-        else:
-            model_name = model_tag
         det: dict[str, Any] = {
             "class_id": cls_id,
             "class_name": yolo_name,
             "label": label,
             "confidence": round(confidence, 4),
             "bbox": bbox,
-            "alert": alert,
-            "priority": detection_priority(yolo_name, alert=alert),
-            "model": model_name,
+            "alert": False,
+            "priority": detection_priority(yolo_name),
+            "model": model_tag,
         }
         if face_meta:
             if face_meta.get("face_embedding"):
@@ -977,7 +645,7 @@ def parse_yolo_result(
     return detections
 
 
-def run_triple_detection(
+def run_detection(
     image: np.ndarray,
     *,
     conf: float = 0.25,
@@ -987,165 +655,60 @@ def run_triple_detection(
     half: bool = False,
     max_det: int = 300,
 ) -> list[dict[str, Any]]:
+    """People + cell phones on one image; people holding a phone get using_phone=True."""
+    from phone_use import mark_phone_users
+
     coco_model = get_yolo_coco_model()
-    custom_model = get_yolo_custom_model()
-    smoke_model = get_yolo_smoke_model()
-    weapon_model = get_yolo_weapon_model()
-    if coco_model is None and custom_model is None and smoke_model is None and weapon_model is None:
+    if coco_model is None:
         return []
-
     face_db = get_face_db() if recognize_faces else None
-    coco_detections: list[dict[str, Any]] = []
-    custom_detections: list[dict[str, Any]] = []
-    smoke_detections: list[dict[str, Any]] = []
-    weapon_detections: list[dict[str, Any]] = []
-
-    if coco_model is not None:
-        for result in _predict_model(
-            coco_model,
-            image,
-            conf=conf,
-            iou=iou,
-            img_size=img_size,
-            half=half,
-            max_det=max_det,
-            classes=ALLOWED_COCO_CLASS_IDS,
-        ):
-            coco_detections.extend(
-                parse_yolo_result(
-                    image,
-                    result,
-                    recognize_faces=recognize_faces,
-                    smoke_model=False,
-                    model_tag="coco",
-                    face_db=face_db,
-                )
-            )
-
-    if custom_model is not None:
-        custom_ids = custom_only_class_ids(custom_model)
-        for result in _predict_model(
-            custom_model,
-            image,
-            conf=conf,
-            iou=iou,
-            img_size=img_size,
-            half=half,
-            max_det=max_det,
-            classes=custom_ids or None,
-        ):
-            raw = parse_yolo_result(
+    detections: list[dict[str, Any]] = []
+    for result in _predict_model(
+        coco_model,
+        image,
+        conf=conf,
+        iou=iou,
+        img_size=img_size,
+        half=half,
+        max_det=max_det,
+        classes=person_coco_classes(),
+    ):
+        detections.extend(
+            parse_yolo_result(
                 image,
                 result,
-                recognize_faces=False,
-                smoke_model=False,
-                model_tag="custom",
-                face_db=None,
+                recognize_faces=recognize_faces,
+                model_tag="coco",
+                face_db=face_db,
             )
-            custom_detections.extend(keep_custom_classes_only(raw))
-
-    if smoke_model is not None:
-        smoke_conf = max(conf, SMOKE_FIRE_MIN_CONF)
-        for result in _predict_model(
-            smoke_model, image, conf=smoke_conf, iou=iou, img_size=img_size, half=half, max_det=max_det
-        ):
-            smoke_detections.extend(
-                parse_yolo_result(
-                    image,
-                    result,
-                    recognize_faces=False,
-                    smoke_model=True,
-                    model_tag="smoke",
-                    face_db=None,
-                )
-            )
-
-    if weapon_model is not None:
-        weapon_conf = max(conf, WEAPON_MIN_CONF)
-        for result in _predict_model(
-            weapon_model, image, conf=weapon_conf, iou=iou, img_size=img_size, half=half, max_det=max_det
-        ):
-            weapon_detections.extend(
-                parse_yolo_result(
-                    image,
-                    result,
-                    recognize_faces=False,
-                    weapon_model=True,
-                    model_tag="weapon",
-                    face_db=None,
-                )
-            )
-
-    merged = merge_triple_detections(coco_detections, custom_detections, smoke_detections)
-    merged.extend(weapon_detections)
-    return merged
+        )
+    detections.extend(detect_phones(image, half=half))
+    mark_phone_users(detections)
+    return detections
 
 
 def health_status() -> dict[str, Any]:
     coco_weights = resolve_coco_weights_path()
-    custom_weights = resolve_custom_weights_path()
-    smoke_weights = resolve_smoke_weights_path()
-    weapon_weights = resolve_weapon_weights_path()
     db = get_face_db()
-    any_weights = any([coco_weights, custom_weights, smoke_weights, weapon_weights])
     cuda = get_cuda_status()
-
-    custom_ids: list[int] = []
-    custom_names: list[str] = []
-    if custom_weights:
-        try:
-            custom_model = _yolo_custom or get_yolo_custom_model()
-            if custom_model is not None:
-                custom_ids = custom_only_class_ids(custom_model)
-                custom_names = sorted(custom_only_class_names(custom_model).values())
-        except Exception as exc:
-            print(f"[ml] custom class probe failed: {exc}")
-
-    plate_info: dict[str, Any] = {"plate_available": False, "plate_weights": None}
-    try:
-        from plate_recognizer import get_plate_engine, resolve_plate_media_dir, resolve_plate_weights
-
-        weights = resolve_plate_weights()
-        engine = get_plate_engine()
-        plate_info = {
-            "plate_available": bool(engine.available),
-            "plate_weights": str(weights) if weights else None,
-            "plate_media_dir": str(resolve_plate_media_dir()),
-        }
-    except Exception as exc:
-        plate_info["plate_error"] = str(exc)
-
     return {
         "status": "ok",
         **cuda,
         "models_warmed": _warmup_done,
-        "yolo_available": any_weights,
+        "yolo_available": coco_weights is not None,
         "yolo_weights": coco_weights,
-        "yolo_general_available": coco_weights is not None,
-        "yolo_general_weights": coco_weights,
         "yolo_coco_available": coco_weights is not None,
         "yolo_coco_weights": coco_weights,
-        "yolo_custom_available": custom_weights is not None,
-        "yolo_custom_weights": custom_weights,
-        "yolo_smoke_available": smoke_weights is not None,
-        "yolo_smoke_weights": smoke_weights,
-        "yolo_weapon_available": weapon_weights is not None,
-        "yolo_weapon_weights": weapon_weights,
-        "dual_model_mode": coco_weights is not None and smoke_weights is not None,
-        "triple_model_mode": all([coco_weights, custom_weights, smoke_weights]),
-        "quad_model_mode": all([coco_weights, custom_weights, smoke_weights, weapon_weights]),
-        "coco_max_class_id": COCO_MAX_CLASS_ID,
-        "allowed_coco_class_ids": list(ALLOWED_COCO_CLASS_IDS),
+        "allowed_coco_class_ids": sorted(ALLOWED_COCO_CLASS_IDS),
         "allowed_coco_class_names": sorted(ALLOWED_COCO_CLASS_NAMES),
-        "custom_only_class_ids": custom_ids,
-        "custom_only_class_names": custom_names,
-        "smoke_fire_min_conf": SMOKE_FIRE_MIN_CONF,
-        "weapon_min_conf": WEAPON_MIN_CONF,
+        "phone_min_conf": PHONE_MIN_CONF,
+        "phone_model_available": resolve_phone_weights_path() is not None,
+        "phone_model_weights": resolve_phone_weights_path(),
+        "phone_model_loaded": _yolo_phone is not None,
         "known_faces": len(db.known),
         "face_matching": db.matching_stats(),
         "face_source": "database",
         "face_engine": face_engine_status(),
-        **plate_info,
     }
 
 
@@ -1157,7 +720,7 @@ def detect_image(
     img_size: int = 640,
     recognize_faces: bool = True,
 ) -> list[dict[str, Any]]:
-    return run_triple_detection(
+    return run_detection(
         image,
         conf=conf,
         iou=iou,

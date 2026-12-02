@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react"
-import { Flame, Loader2, Shield, User, Car, Video, RectangleHorizontal } from "lucide-react"
+import { Loader2, Smartphone, User, Video } from "lucide-react"
 import { ModulePageLayout } from "@/components/dashboard/module-page-layout"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -13,7 +13,6 @@ import { resolveMediaUrl } from "@/lib/cameras-api"
 import {
   analyzeVideoFile,
   type VideoAnalyzeHit,
-  type VideoAnalyzePlate,
   type VideoAnalyzeResult,
 } from "@/lib/ml-api"
 import { ROUTES } from "@/routes/config"
@@ -28,20 +27,19 @@ function formatTime(seconds: number): string {
 function kindBadge(kind: string) {
   if (kind === "known") return "Staff"
   if (kind === "unknown") return "Unknown"
-  if (kind === "vehicle") return "Vehicle"
-  if (kind === "weapon") return "Weapon"
-  if (kind === "fire") return "Fire"
-  if (kind === "plate") return "Plate"
+  if (kind === "phone") return "Mobile phone"
   return kind
+}
+
+function hitBadge(hit: VideoAnalyzeHit) {
+  const base = kindBadge(hit.kind)
+  return hit.using_phone && hit.kind !== "phone" ? `${base} · Using phone` : base
 }
 
 export default function VideoAiTestPage() {
   const [videoFile, setVideoFile] = useState<File | null>(null)
   const [person, setPerson] = useState(true)
-  const [vehicle, setVehicle] = useState(true)
-  const [weapon, setWeapon] = useState(true)
-  const [fire, setFire] = useState(true)
-  const [plate, setPlate] = useState(true)
+  const [phone, setPhone] = useState(true)
   const [matchStaff, setMatchStaff] = useState(true)
   const [running, setRunning] = useState(false)
   const [progress, setProgress] = useState(0)
@@ -68,10 +66,10 @@ export default function VideoAiTestPage() {
       })
       return
     }
-    if (!person && !vehicle && !weapon && !fire && !plate) {
+    if (!person && !phone) {
       toast({
         title: "Select detections",
-        description: "Turn on at least one of Person, Vehicle, Weapon, Fire, or License plate.",
+        description: "Turn on at least one of Person or Mobile phone use.",
         variant: "destructive",
       })
       return
@@ -83,13 +81,9 @@ export default function VideoAiTestPage() {
     try {
       const data = await analyzeVideoFile(videoFile, {
         person,
-        vehicle,
-        weapon,
-        fire,
-        plate,
+        phone,
         matchStaff: person && matchStaff,
-        // A passing car can be gone in under 2 s — sample more often when reading plates.
-        sampleFps: plate ? 1 : 0.5,
+        sampleFps: 0.5,
         onProgress: (job) => {
           setProgress(Math.max(0, Math.min(100, job.progress || 0)))
           if (job.message) setProgressMessage(job.message)
@@ -118,12 +112,11 @@ export default function VideoAiTestPage() {
   const outputSrc = result?.output_url ? resolveMediaUrl(result.output_url) : ""
   const downloadName = result?.output_name || outputSrc.split("/").pop() || "tagged.mp4"
   const hits: VideoAnalyzeHit[] = result?.hits || []
-  const plates: VideoAnalyzePlate[] = result?.plates || []
 
   return (
     <ModulePageLayout
       title="Video AI Test"
-      description="Upload a video, choose what to detect, match attendance staff by face, read number plates, and download a tagged MP4."
+      description="Upload a video, choose what to detect, match attendance staff by face, and download a tagged MP4."
       breadcrumbs={[
         { label: "AI Analytics", href: ROUTES.ANALYTICS_DASHBOARD },
         { label: "Video AI Test" },
@@ -171,24 +164,9 @@ export default function VideoAiTestPage() {
                 </label>
               ) : null}
               <label className="flex items-center gap-2 text-sm">
-                <Checkbox checked={vehicle} onCheckedChange={(v) => setVehicle(v === true)} />
-                <Car className="h-4 w-4" />
-                Vehicle
-              </label>
-              <label className="flex items-center gap-2 text-sm">
-                <Checkbox checked={weapon} onCheckedChange={(v) => setWeapon(v === true)} />
-                <Shield className="h-4 w-4" />
-                Weapon
-              </label>
-              <label className="flex items-center gap-2 text-sm">
-                <Checkbox checked={fire} onCheckedChange={(v) => setFire(v === true)} />
-                <Flame className="h-4 w-4" />
-                Fire & smoke
-              </label>
-              <label className="flex items-center gap-2 text-sm">
-                <Checkbox checked={plate} onCheckedChange={(v) => setPlate(v === true)} />
-                <RectangleHorizontal className="h-4 w-4" />
-                License plate (read number)
+                <Checkbox checked={phone} onCheckedChange={(v) => setPhone(v === true)} />
+                <Smartphone className="h-4 w-4" />
+                Mobile phone use
               </label>
             </div>
             <Button className="w-full" onClick={() => void runAnalyze()} disabled={running}>
@@ -221,7 +199,7 @@ export default function VideoAiTestPage() {
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <Card>
                   <CardContent className="pt-4">
-                    <p className="text-xs text-muted-foreground">Staff named</p>
+                    <p className="text-xs text-muted-foreground">Known staff</p>
                     <p className="text-2xl font-semibold">{result.known_staff?.length || 0}</p>
                   </CardContent>
                 </Card>
@@ -233,19 +211,24 @@ export default function VideoAiTestPage() {
                 </Card>
                 <Card>
                   <CardContent className="pt-4">
-                    <p className="text-xs text-muted-foreground">Vehicles / weapons / fire</p>
-                    <p className="text-2xl font-semibold">
-                      {(result.vehicles || 0) + (result.weapons || 0) + (result.fires || 0)}
-                    </p>
+                    <p className="text-xs text-muted-foreground">Phones</p>
+                    <p className="text-2xl font-semibold">{result.phones || 0}</p>
                   </CardContent>
                 </Card>
                 <Card>
                   <CardContent className="pt-4">
-                    <p className="text-xs text-muted-foreground">Length</p>
-                    <p className="text-2xl font-semibold">{formatTime(result.duration_sec || 0)}</p>
+                    <p className="text-xs text-muted-foreground">Phone-use hits</p>
+                    <p className="text-2xl font-semibold">{result.phone_use_hits || 0}</p>
                   </CardContent>
                 </Card>
               </div>
+              <p className="text-xs text-muted-foreground">Length: {formatTime(result.duration_sec || 0)}</p>
+              {result.phone_users?.length ? (
+                <p className="text-sm text-muted-foreground">
+                  Using a phone:{" "}
+                  {result.phone_users.map((u) => (u === "unknown" ? "Unknown person" : u)).join(", ")}
+                </p>
+              ) : null}
               {outputSrc ? (
                 <Card>
                   <CardHeader className="pb-2">
@@ -269,57 +252,6 @@ export default function VideoAiTestPage() {
                   </CardContent>
                 </Card>
               ) : null}
-              {result.plate_requested ? (
-                <Card>
-                  <CardHeader className="pb-2">
-                    <CardTitle className="flex items-center gap-2 text-base">
-                      <RectangleHorizontal className="h-4 w-4" />
-                      Number plates ({plates.length})
-                    </CardTitle>
-                    <CardDescription>
-                      Each plate is listed once with its best reading. Only plates found on a vehicle are kept.
-                    </CardDescription>
-                  </CardHeader>
-                  <CardContent>
-                    {result.plate_engine_available === false ? (
-                      <p className="text-sm text-destructive">
-                        The plate reader is not loaded on the AI server (plate model or PaddleOCR missing), so
-                        plates were not checked.
-                      </p>
-                    ) : plates.length === 0 ? (
-                      <p className="text-sm text-muted-foreground">No readable number plates found in this video.</p>
-                    ) : (
-                      <div className="max-h-[420px] space-y-2 overflow-y-auto">
-                        {plates.map((row, index) => (
-                          <div
-                            key={`${row.plate_number}-${index}`}
-                            className="flex flex-wrap items-center gap-3 rounded-md border px-3 py-2 text-sm"
-                          >
-                            {row.image ? (
-                              <img
-                                src={row.image}
-                                alt={`Plate ${row.plate_number}`}
-                                className="h-10 rounded border bg-black object-contain"
-                              />
-                            ) : null}
-                            <span className="font-mono text-base font-semibold tracking-wider">
-                              {row.plate_number}
-                            </span>
-                            <span className="font-mono text-xs text-muted-foreground">
-                              {formatTime(row.first_t)}
-                              {row.last_t > row.first_t ? ` – ${formatTime(row.last_t)}` : ""}
-                            </span>
-                            <span className="ml-auto text-xs text-muted-foreground">
-                              {row.reads} read{row.reads === 1 ? "" : "s"} ·{" "}
-                              {Math.round((row.ocr_confidence || 0) * 100)}%
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </CardContent>
-                </Card>
-              ) : null}
               <Card>
                 <CardHeader className="pb-2">
                   <CardTitle className="text-base">Detections</CardTitle>
@@ -335,7 +267,7 @@ export default function VideoAiTestPage() {
                           className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2 text-sm"
                         >
                           <span className="font-mono text-xs">{formatTime(hit.t)}</span>
-                          <Badge variant="outline">{kindBadge(hit.kind)}</Badge>
+                          <Badge variant="outline">{hitBadge(hit)}</Badge>
                           <span className="min-w-0 flex-1 truncate">{hit.label}</span>
                           <span className="text-xs text-muted-foreground">
                             {Math.round((hit.confidence || 0) * 100)}%
@@ -350,7 +282,7 @@ export default function VideoAiTestPage() {
           ) : (
             <Card>
               <CardContent className="py-16 text-center text-sm text-muted-foreground">
-                Upload a video, choose Person / Vehicle / Weapon / Fire / License plate, then click Run AI.
+                Upload a video, choose Person and/or Mobile phone use, then click Run AI.
               </CardContent>
             </Card>
           )}

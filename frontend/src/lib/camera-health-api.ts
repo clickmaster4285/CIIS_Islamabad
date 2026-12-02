@@ -38,8 +38,6 @@ export type CameraHealthSummary = {
     freeze_score?: number
     fps?: number | null
     person_visibility?: number
-    vehicle_visibility?: number
-    plate_visibility?: number
     face_visibility?: number
     recommendations?: Array<{
       alert_type?: string

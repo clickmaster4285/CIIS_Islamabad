@@ -4,10 +4,7 @@ import {
     AlertTriangle,
     Camera,
     Users,
-    Car,
-    Flame,
-    Thermometer,
-    Shield,
+    Smartphone,
     Activity,
     Filter,
     Download,
@@ -17,7 +14,6 @@ import {
     Clock,
     MapPin,
     User,
-    AlertCircle,
     Zap,
     Users2,
     Gauge,
@@ -31,7 +27,7 @@ import {
 
 interface DetectionAlert {
     id: string;
-    category: 'person' | 'vehicle' | 'face' | 'weapon' | 'fire' | 'behavior' | 'object' | 'crowd' | 'thermal';
+    category: 'person' | 'phone' | 'face' | 'behavior' | 'crowd';
     type: string;
     severity: 'critical' | 'high' | 'medium' | 'low';
     title: string;
@@ -97,46 +93,20 @@ const AIDetectionAlerts: React.FC = () => {
             }
         },
 
-        // VEHICLE DETECTED ALERTS
+        // PHONE USE ALERTS
         {
             id: '3',
-            category: 'vehicle',
-            type: 'Vehicle Detected',
+            category: 'phone',
+            type: 'Using Phone',
             severity: 'medium',
-            title: 'Vehicle Detected - Loading Bay',
-            description: 'Truck entering loading bay after hours',
-            timestamp: '5 minutes ago',
-            camera: 'Camera 04 - Loading Bay',
-            zone: 'Logistics Zone',
-            confidence: 99,
+            title: 'Using Phone - Warehouse',
+            description: 'Person using a mobile phone in a no-phone zone',
+            timestamp: '4 minutes ago',
+            camera: 'Camera 07 - Warehouse North',
+            zone: 'Warehouse Zone B',
+            confidence: 91,
             acknowledged: false,
-            resolved: false,
-            metadata: {
-                vehicleType: 'Truck',
-                color: 'White',
-                speed: '5 mph',
-                direction: 'Entering'
-            }
-        },
-        {
-            id: '4',
-            category: 'vehicle',
-            type: 'Vehicle Detected',
-            severity: 'low',
-            title: 'Vehicle Detected - Staff Parking',
-            description: 'Vehicle entering staff parking area',
-            timestamp: '8 minutes ago',
-            camera: 'Camera 09 - Parking Entry',
-            zone: 'Parking Zone A',
-            confidence: 97,
-            acknowledged: true,
-            resolved: true,
-            metadata: {
-                vehicleType: 'Sedan',
-                color: 'Silver',
-                speed: '10 mph',
-                direction: 'Entering'
-            }
+            resolved: false
         },
 
         // FACE MATCH ALERTS
@@ -234,185 +204,6 @@ const AIDetectionAlerts: React.FC = () => {
             resolved: false
         },
 
-        // LICENSE PLATE MATCH ALERTS
-        {
-            id: '10',
-            category: 'vehicle',
-            type: 'License Plate Match - Blacklist',
-            severity: 'critical',
-            title: 'BLACKLIST VEHICLE DETECTED',
-            description: 'Vehicle LWK-7890 flagged on stolen vehicle list',
-            timestamp: '30 seconds ago',
-            camera: 'Camera 02 - Entry Gate',
-            zone: 'Main Gate',
-            confidence: 100,
-            acknowledged: false,
-            resolved: false,
-            metadata: {
-                plateNumber: 'LWK-7890',
-                vehicleModel: 'Toyota Corolla',
-                color: 'Black',
-                listType: 'Stolen Vehicles'
-            }
-        },
-        {
-            id: '11',
-            category: 'vehicle',
-            type: 'License Plate Match - Whitelist',
-            severity: 'low',
-            title: 'Whitelist Vehicle - VIP',
-            description: 'VIP vehicle detected - CEO Mercedes S-Class',
-            timestamp: '6 minutes ago',
-            camera: 'Camera 01 - VIP Entrance',
-            zone: 'Executive Parking',
-            confidence: 99,
-            acknowledged: true,
-            resolved: true,
-            metadata: {
-                plateNumber: 'VIP-001',
-                owner: 'CEO Office',
-                priority: 'High'
-            }
-        },
-        {
-            id: '12',
-            category: 'vehicle',
-            type: 'License Plate Match - Watchlist',
-            severity: 'medium',
-            title: 'Watchlist Vehicle - Suspended Registration',
-            description: 'Vehicle with suspended registration detected',
-            timestamp: '10 minutes ago',
-            camera: 'Camera 05 - Parking Entry',
-            zone: 'Parking Zone B',
-            confidence: 98,
-            acknowledged: false,
-            resolved: false,
-            metadata: {
-                plateNumber: 'XYZ-456',
-                reason: 'Registration expired 6 months',
-                state: 'California'
-            }
-        },
-
-        // WEAPON DETECTED ALERTS
-        {
-            id: '13',
-            category: 'weapon',
-            type: 'Weapon Detected',
-            severity: 'critical',
-            title: 'POTENTIAL WEAPON DETECTED',
-            description: 'Object resembling handgun detected at security checkpoint',
-            timestamp: '45 seconds ago',
-            camera: 'Camera 03 - Security Screening',
-            zone: 'Main Entrance',
-            confidence: 89,
-            acknowledged: false,
-            resolved: false,
-            metadata: {
-                weaponType: 'Handgun (tentative)',
-                location: 'Baggage area',
-                action: 'Alert security personnel'
-            }
-        },
-        {
-            id: '14',
-            category: 'weapon',
-            type: 'Weapon Detected',
-            severity: 'critical',
-            title: 'Knife Detected',
-            description: 'Blade detected in parking lot altercation',
-            timestamp: '3 minutes ago',
-            camera: 'Camera 14 - Parking Lot',
-            zone: 'Parking Zone C',
-            confidence: 94,
-            acknowledged: false,
-            resolved: false,
-            metadata: {
-                weaponType: 'Knife/Blade',
-                individuals: '2 males fighting',
-                riskLevel: 'Critical'
-            }
-        },
-
-        // FIRE DETECTED ALERTS
-        {
-            id: '15',
-            category: 'fire',
-            type: 'Fire Detected',
-            severity: 'critical',
-            title: 'FIRE DETECTED - Warehouse',
-            description: 'Flames detected in warehouse section C, aisle 12',
-            timestamp: '2 minutes ago',
-            camera: 'Camera 31 - Warehouse C',
-            zone: 'Storage Zone C',
-            confidence: 97,
-            acknowledged: false,
-            resolved: false,
-            metadata: {
-                fireSize: 'Small (2 sq ft)',
-                nearbyMaterials: 'Cardboard, Pallets',
-                sprinklerStatus: 'Active'
-            }
-        },
-        {
-            id: '16',
-            category: 'fire',
-            type: 'Fire Detected',
-            severity: 'critical',
-            title: 'Fire Detected - Electrical Room',
-            description: 'Smoke and flames visible in electrical panel',
-            timestamp: '5 minutes ago',
-            camera: 'Camera 33 - Electrical Room',
-            zone: 'Utility Area',
-            confidence: 96,
-            acknowledged: false,
-            resolved: false,
-            metadata: {
-                source: 'Electrical panel',
-                intensity: 'Growing',
-                alarmStatus: 'Triggered'
-            }
-        },
-
-        // SMOKE DETECTED ALERTS
-        {
-            id: '17',
-            category: 'fire',
-            type: 'Smoke Detected',
-            severity: 'high',
-            title: 'Smoke Detected - Cafeteria',
-            description: 'Smoke detected near kitchen exhaust',
-            timestamp: '4 minutes ago',
-            camera: 'Camera 19 - Cafeteria',
-            zone: 'Common Area',
-            confidence: 92,
-            acknowledged: false,
-            resolved: false,
-            metadata: {
-                smokeDensity: 'Moderate',
-                source: 'Kitchen area',
-                ventilation: 'Active'
-            }
-        },
-        {
-            id: '18',
-            category: 'fire',
-            type: 'Smoke Detected',
-            severity: 'high',
-            title: 'Smoke Detected - Loading Dock',
-            description: 'Smoke from truck exhaust in enclosed area',
-            timestamp: '8 minutes ago',
-            camera: 'Camera 08 - Loading Dock',
-            zone: 'Logistics Zone',
-            confidence: 88,
-            acknowledged: true,
-            resolved: false,
-            metadata: {
-                source: 'Vehicle exhaust',
-                ventilation: 'Poor',
-                action: 'Open bay doors'
-            }
-        },
 
         // FALL DETECTED ALERTS
         {
@@ -470,8 +261,7 @@ const AIDetectionAlerts: React.FC = () => {
             resolved: false,
             metadata: {
                 participants: '3 individuals',
-                intensity: 'High',
-                weapons: 'None detected'
+                intensity: 'High'
             }
         },
         {
@@ -494,85 +284,6 @@ const AIDetectionAlerts: React.FC = () => {
             }
         },
 
-        // ABANDONED OBJECT ALERTS
-        {
-            id: '23',
-            category: 'object',
-            type: 'Abandoned Object',
-            severity: 'high',
-            title: 'SUSPICIOUS PACKAGE - Lobby',
-            description: 'Unattended bag in lobby for 10+ minutes',
-            timestamp: '2 minutes ago',
-            camera: 'Camera 01 - Main Lobby',
-            zone: 'Building A',
-            confidence: 99,
-            acknowledged: false,
-            resolved: false,
-            metadata: {
-                objectType: 'Backpack',
-                timeUnattended: '12 minutes',
-                owner: 'Unknown'
-            }
-        },
-        {
-            id: '24',
-            category: 'object',
-            type: 'Abandoned Object',
-            severity: 'medium',
-            title: 'Unattended Luggage - Reception',
-            description: 'Suitcase left at reception desk',
-            timestamp: '5 minutes ago',
-            camera: 'Camera 02 - Reception',
-            zone: 'Main Entrance',
-            confidence: 98,
-            acknowledged: false,
-            resolved: false,
-            metadata: {
-                objectType: 'Suitcase',
-                timeUnattended: '5 minutes',
-                action: 'Security check'
-            }
-        },
-
-        // OBJECT REMOVAL ALERTS
-        {
-            id: '25',
-            category: 'object',
-            type: 'Object Removal',
-            severity: 'high',
-            title: 'Fire Extinguisher Removed',
-            description: 'Fire extinguisher removed from designated location',
-            timestamp: '3 minutes ago',
-            camera: 'Camera 16 - Corridor',
-            zone: 'Building B',
-            confidence: 97,
-            acknowledged: false,
-            resolved: false,
-            metadata: {
-                object: 'Fire extinguisher',
-                location: 'Wall mount A-12',
-                currentStatus: 'Missing'
-            }
-        },
-        {
-            id: '26',
-            category: 'object',
-            type: 'Object Removal',
-            severity: 'medium',
-            title: 'Equipment Removed - Server Room',
-            description: 'Server rack equipment removed without authorization',
-            timestamp: '7 minutes ago',
-            camera: 'Camera 21 - Server Room',
-            zone: 'Restricted Zone',
-            confidence: 94,
-            acknowledged: false,
-            resolved: false,
-            metadata: {
-                object: 'Network switch',
-                authorized: 'No',
-                workOrder: 'None'
-            }
-        },
 
         // LOITERING ALERTS
         {
@@ -592,25 +303,6 @@ const AIDetectionAlerts: React.FC = () => {
                 duration: '18 minutes',
                 behavior: 'Observing, pacing',
                 action: 'Monitor'
-            }
-        },
-        {
-            id: '28',
-            category: 'behavior',
-            type: 'Loitering',
-            severity: 'low',
-            title: 'Loitering - Parking Lot',
-            description: 'Vehicle parked with engine running for 20+ minutes',
-            timestamp: '6 minutes ago',
-            camera: 'Camera 12 - Parking Lot',
-            zone: 'Parking Zone B',
-            confidence: 92,
-            acknowledged: true,
-            resolved: false,
-            metadata: {
-                vehicle: 'White van',
-                duration: '22 minutes',
-                occupants: '1 person'
             }
         },
 
@@ -672,25 +364,6 @@ const AIDetectionAlerts: React.FC = () => {
                 direction: 'Exiting through entry',
                 gateStatus: 'Alarm triggered',
                 action: 'Security check'
-            }
-        },
-        {
-            id: '32',
-            category: 'behavior',
-            type: 'Wrong Direction',
-            severity: 'medium',
-            title: 'Vehicle Wrong Way - Parking',
-            description: 'Vehicle driving wrong way in parking aisle',
-            timestamp: '3 minutes ago',
-            camera: 'Camera 09 - Parking',
-            zone: 'Parking Zone A',
-            confidence: 97,
-            acknowledged: false,
-            resolved: false,
-            metadata: {
-                vehicle: 'Blue SUV',
-                lane: 'Exit lane',
-                hazard: 'Near miss'
             }
         },
 
@@ -854,77 +527,15 @@ const AIDetectionAlerts: React.FC = () => {
             }
         },
 
-        // THERMAL ALERTS
-        {
-            id: '41',
-            category: 'thermal',
-            type: 'High Temperature',
-            severity: 'high',
-            title: 'High Temperature - Server Room',
-            description: 'Server rack temperature exceeds threshold',
-            timestamp: '2 minutes ago',
-            camera: 'Thermal Camera 03',
-            zone: 'Server Room',
-            confidence: 99,
-            acknowledged: false,
-            resolved: false,
-            metadata: {
-                temperature: '42°C',
-                threshold: '35°C',
-                rack: 'Rack A-7'
-            }
-        },
-        {
-            id: '42',
-            category: 'thermal',
-            type: 'Fever Detected',
-            severity: 'high',
-            title: 'Fever Detected - Entry Screening',
-            description: 'Individual with temperature 38.2°C detected',
-            timestamp: '3 minutes ago',
-            camera: 'Thermal Camera 01',
-            zone: 'Entry Point',
-            confidence: 98,
-            acknowledged: false,
-            resolved: false,
-            metadata: {
-                temperature: '38.2°C',
-                threshold: '37.5°C',
-                action: 'Secondary screening'
-            }
-        },
-        {
-            id: '43',
-            category: 'thermal',
-            type: 'Equipment Overheating',
-            severity: 'critical',
-            title: 'Equipment Overheating - Generator',
-            description: 'Backup generator temperature critical',
-            timestamp: '1 minute ago',
-            camera: 'Thermal Camera 04',
-            zone: 'Utility Room',
-            confidence: 99,
-            acknowledged: false,
-            resolved: false,
-            metadata: {
-                temperature: '95°C',
-                component: 'Exhaust manifold',
-                action: 'Immediate shutdown'
-            }
-        }
     ]);
 
     const categories = [
         { value: 'all', label: 'All Categories', icon: Bell },
         { value: 'person', label: 'Person Detection', icon: Users },
-        { value: 'vehicle', label: 'Vehicle Detection', icon: Car },
+        { value: 'phone', label: 'Phone Use', icon: Smartphone },
         { value: 'face', label: 'Face Match', icon: User },
-        { value: 'weapon', label: 'Weapon Detection', icon: Shield },
-        { value: 'fire', label: 'Fire & Smoke', icon: Flame },
         { value: 'behavior', label: 'Behavior', icon: Activity },
-        { value: 'object', label: 'Object', icon: AlertCircle },
-        { value: 'crowd', label: 'Crowd & Queue', icon: Users2 },
-        { value: 'thermal', label: 'Thermal', icon: Thermometer }
+        { value: 'crowd', label: 'Crowd & Queue', icon: Users2 }
     ];
 
     const getSeverityColor = (severity: string) => {
@@ -940,26 +551,22 @@ const AIDetectionAlerts: React.FC = () => {
     const getCategoryIcon = (category: string) => {
         switch (category) {
             case 'person': return <Users className="w-4 h-4" />;
-            case 'vehicle': return <Car className="w-4 h-4" />;
+            case 'phone': return <Smartphone className="w-4 h-4" />;
             case 'face': return <User className="w-4 h-4" />;
-            case 'weapon': return <Shield className="w-4 h-4" />;
-            case 'fire': return <Flame className="w-4 h-4" />;
             case 'behavior': return <Activity className="w-4 h-4" />;
-            case 'object': return <AlertCircle className="w-4 h-4" />;
             case 'crowd': return <Users2 className="w-4 h-4" />;
-            case 'thermal': return <Thermometer className="w-4 h-4" />;
             default: return <Bell className="w-4 h-4" />;
         }
     };
 
     const getTypeColor = (type: string) => {
-        if (type.includes('Blacklist') || type.includes('Weapon') || type.includes('Fire') || type.includes('Fighting')) {
+        if (type.includes('Blacklist') || type.includes('Fighting')) {
             return 'bg-red-50 text-red-700';
         }
         if (type.includes('Whitelist') || type.includes('Resolved')) {
             return 'bg-green-50 text-green-700';
         }
-        if (type.includes('Watchlist') || type.includes('Unknown') || type.includes('Abandoned')) {
+        if (type.includes('Watchlist') || type.includes('Unknown') || type.includes('Phone')) {
             return 'bg-orange-50 text-orange-700';
         }
         return 'bg-gray-50 text-gray-700';

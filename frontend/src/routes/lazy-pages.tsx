@@ -79,14 +79,12 @@ export const PAGE_LOADERS = {
     import("@/pages/operations/OpsCameraDistribution").then((m) => ({ default: m.default })),
   AllCitiesCameras: () =>
     import("@/pages/operations/AllCitiesCameras").then((m) => ({ default: m.default })),
-  VehicleDetection: () => import("@/pages/operations/VehicleDetection").then((m) => ({ default: m.default })),
   AiModels: () => import("@/pages/operations/AiModels").then((m) => ({ default: m.default })),
   AiZones: () => import("@/pages/operations/AiZones").then((m) => ({ default: m.default })),
   AiRules: () => import("@/pages/operations/AiRules").then((m) => ({ default: m.default })),
   AiTraining: () => import("@/pages/operations/AiTraining").then((m) => ({ default: m.default })),
   LiveMonitoring: () => import("@/pages/cameras/LiveMonitoring").then((m) => ({ default: m.default })),
   NewSeizureEntry: () => import("@/pages/seizures/NewSeizureEntry").then((m) => ({ default: m.default })),
-  JcpTollPlazaEntry: () => import("@/pages/seizures/JcpTollPlazaEntry").then((m) => ({ default: m.default })),
   GoodsReceiptHandover: () => import("@/pages/seizures/GoodsReceiptHandover").then((m) => ({ default: m.default })),
   AiItemCataloging: () => import("@/pages/seizures/AiItemCataloging").then((m) => ({ default: m.default })),
   SeizureRegister: () => import("@/pages/seizures/SeizureRegister").then((m) => ({ default: m.default })),
@@ -169,14 +167,6 @@ export const PAGE_LOADERS = {
   GpsTracking: () => import("@/pages/operations/GpsTracking").then((m) => ({ default: m.default })),
   VideoRecovery: () =>
     import("@/pages/video-recovery/VideoRecovery").then((m) => ({ default: m.default })),
-  AnprSettings: () => import("@/pages/cameras/AnprSettings").then((m) => ({ default: m.default })),
-  AnprVehicleTracking: () =>
-    import("@/pages/cameras/VehicleTracking").then((m) => ({ default: m.default })),
-  VehicleJourney: () => import("@/pages/cameras/VehicleJourney").then((m) => ({ default: m.default })),
-  VehicleJourneyDetail: () =>
-    import("@/pages/cameras/VehicleJourneyDetail").then((m) => ({ default: m.default })),
-  NumberPlateDetection: () =>
-    import("@/pages/cameras/NumberPlateDetection").then((m) => ({ default: m.default })),
   AnomalyDetection: () => import("@/pages/cameras/AnomalyDetection").then((m) => ({ default: m.default })),
   Reports: () => import("@/pages/reports/Reports").then((m) => ({ default: m.default })),
   PredictiveInsights: () => import("@/pages/reports/PredictiveInsights").then((m) => ({ default: m.default })),
@@ -211,20 +201,16 @@ export const PAGE_LOADERS = {
   PlaybackSearch: () => import("@/pages/operations/PlaybackSearch").then((m) => ({ default: m.default })),
   VideoImageSearch: () => import("@/pages/operations/VideoImageSearch").then((m) => ({ default: m.default })),
   VideoAiTest: () => import("@/pages/operations/VideoAiTest").then((m) => ({ default: m.default })),
-  ThermalImaging: () => import("@/pages/operations/ThermalImaging").then((m) => ({ default: m.default })),
   AlertsNotifications: () => import("@/pages/operations/AlertsNotifications").then((m) => ({ default: m.default })),
   IncidentManagement: () => import("@/pages/operations/IncidentManagement").then((m) => ({ default: m.default })),
   AIIncidentManagement: () => import("@/pages/operations/AIIncidentManagement").then((m) => ({ default: m.default })),
-  ThermalAlerts: () => import("@/pages/operations/ThermalAlerts").then((m) => ({ default: m.default })),
   AIDetectionAlerts: () => import("@/pages/operations/AIDetectionAlerts").then((m) => ({ default: m.default })),
   ZoneAlerts: () => import("@/pages/operations/ZoneAlerts").then((m) => ({ default: m.default })),
   SystemAlerts: () => import("@/pages/operations/SystemAlerts").then((m) => ({ default: m.default })),
   PeopleDatabase: () => import("@/pages/operations/PeopleDatabase").then((m) => ({ default: m.default })),
   PeopleDatabaseDetail: () => import("@/pages/operations/PeopleDatabaseDetail").then((m) => ({ default: m.default })),
-  VehicleDatabase: () => import("@/pages/operations/VehicleDatabase").then((m) => ({ default: m.default })),
   MobileApp: () => import("@/pages/operations/MobileApp").then((m) => ({ default: m.default })),
   DatabaseTables: () => import("@/pages/operations/DatabaseTables").then((m) => ({ default: m.default })),
-  VehicleDatabaseDetail: () => import("@/pages/operations/VehicleDatabaseDetail").then((m) => ({ default: m.default })),
   InfrastructureOverview: () =>
     import("@/pages/infrastructure/InfrastructurePages").then((m) => ({ default: m.default })),
   InfrastructureCameras: () =>

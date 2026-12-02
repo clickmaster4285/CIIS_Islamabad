@@ -775,20 +775,15 @@ def ml_start_video_analyze(
     *,
     video_path: str,
     person: bool = True,
-    vehicle: bool = True,
-    weapon: bool = True,
-    fire: bool = True,
+    phone: bool = True,
     match_staff: bool = True,
-    plate: bool = False,
     sample_fps: float = 1.0,
 ) -> dict[str, Any]:
+    """Tag a video with people (known staff / unknown) and mobile phones / phone use."""
     fields: list[tuple[str, str]] = [
         ("person", str(bool(person)).lower()),
-        ("vehicle", str(bool(vehicle)).lower()),
-        ("weapon", str(bool(weapon)).lower()),
-        ("fire", str(bool(fire)).lower()),
+        ("phone", str(bool(phone)).lower()),
         ("match_staff", str(bool(match_staff)).lower()),
-        ("plate", str(bool(plate)).lower()),
         ("sample_fps", str(sample_fps)),
     ]
     files: list[tuple[str, str, str | bytes, str]] = []

@@ -1,4 +1,4 @@
-"""Per-camera person journey pipeline: YOLO + ByteTrack + Face + ReID."""
+"""Per-camera person journey pipeline: YOLO (person + cell phone) + ByteTrack + Face + ReID."""
 
 from __future__ import annotations
 
@@ -17,22 +17,31 @@ from live_metrics import get_live_metrics
 from camera_byte_tracker import CameraByteTrackerPool
 from face_recognizer import KnownFaceDB, is_unknown_label
 from inference_engine import (
-    WEAPON_MIN_CONF,
+    PERSON_CLASS_ID,
+    PHONE_CLASS_ID,
+    PHONE_CLASS_NAME,
+    PHONE_MIN_CONF,
+    detect_phones,
     get_face_db,
+    get_phone_model,
     get_yolo_coco_model,
-    get_yolo_custom_model,
-    get_yolo_weapon_model,
     gpu_predict_lock,
     resolve_ml_device,
 )
 from live_stream import get_live_manager
+from phone_use import mark_phone_users
+
+
+def _journey_phone_model() -> bool:
+    """Journey frames use COCO "cell phone" from the same person predict (free). The live
+    pipeline already runs the big phone model; running it here too doubled the GPU load.
+    ML_JOURNEY_PHONE_MODEL=true switches journeys to the phone model as well."""
+    if os.getenv("ML_JOURNEY_PHONE_MODEL", "false").strip().lower() not in ("1", "true", "yes"):
+        return False
+    return get_phone_model() is not None
 from reid_extractor import extract_reid_embedding, reid_model_name
 
 logger = logging.getLogger(__name__)
-
-_WEAPON_CLASSES = frozenset(
-    {"weapon", "gun", "knife", "pistol", "rifle", "firearm", "sword", "machete"}
-)
 
 
 def _env_float(name: str, default: float) -> float:
@@ -109,10 +118,7 @@ class JourneyCameraPipeline:
         self._first_post_max_wait = _env_float("JOURNEY_FIRST_POST_MAX_WAIT_SEC", 4.0)
         self._imgsz = _env_int("JOURNEY_IMGSZ", 640)
         self._coco = get_yolo_coco_model()
-        self._custom = get_yolo_custom_model()
-        self._weapon = get_yolo_weapon_model()
         self._device = resolve_ml_device()
-        self._weapon_conf = _env_float("ML_WEAPON_CONF", WEAPON_MIN_CONF)
         self._face_db: KnownFaceDB = get_face_db()
         self._tracks: dict[int, TrackedPersonState] = {}
         self._live = get_live_manager()
@@ -139,6 +145,7 @@ class JourneyCameraPipeline:
         return frame
 
     def _detect_person_tracks(self, frame: np.ndarray) -> list[dict[str, Any]]:
+        """Tracked people; a person holding a phone has using_phone / phone_conf / phone_bbox."""
         if self._coco is None:
             return []
 
@@ -152,90 +159,70 @@ class JourneyCameraPipeline:
                 iou=self._iou,
                 imgsz=self._imgsz,
                 device=self._device,
-                classes=[0],
+                classes=[PERSON_CLASS_ID] if _journey_phone_model() else [PERSON_CLASS_ID, PHONE_CLASS_ID],
                 verbose=False,
             )
         get_live_metrics().record_model("journey_coco", latency=time.perf_counter() - t1, lock_wait=t1 - t0)
-        dets: list[dict[str, Any]] = []
+        people: list[dict[str, Any]] = []
+        phones: list[dict[str, Any]] = []
         if not results:
-            return dets
-        r0 = results[0]
-        boxes = r0.boxes
+            return []
+        boxes = results[0].boxes
         if boxes is None:
-            return dets
+            return []
         for box in boxes:
-            xyxy = box.xyxy[0].tolist()
+            cls_id = int(box.cls[0].item()) if box.cls is not None else -1
+            xyxy = [int(v) for v in box.xyxy[0].tolist()]
             conf = float(box.conf[0].item()) if box.conf is not None else 0.0
-            dets.append(
-                {
-                    "bbox": [int(v) for v in xyxy],
-                    "confidence": conf,
-                    "class_name": "person",
-                    "class_id": 0,
-                    "label": "person",
-                }
+            if cls_id == PHONE_CLASS_ID:
+                if conf >= PHONE_MIN_CONF:
+                    phones.append(
+                        {"bbox": xyxy, "confidence": conf, "class_name": PHONE_CLASS_NAME,
+                         "class_id": PHONE_CLASS_ID, "label": PHONE_CLASS_NAME}
+                    )
+                continue
+            people.append(
+                {"bbox": xyxy, "confidence": conf, "class_name": "person", "class_id": 0, "label": "person"}
             )
-        tracked = self._byte_trackers.assign_track_ids(self.camera_key, dets, frame)
+        if _journey_phone_model():
+            t2 = time.perf_counter()
+            phones = detect_phones(frame)
+            get_live_metrics().record_model("journey_phone", latency=time.perf_counter() - t2)
+        mark_phone_users(people + phones)
+        tracked = self._byte_trackers.assign_track_ids(self.camera_key, people, frame)
         out: list[dict[str, Any]] = []
         for det in tracked:
             tid = det.get("track_id")
             if tid is None:
                 continue
-            out.append(
-                {
-                    "track_id": int(tid),
-                    "bbox": det["bbox"],
-                    "confidence": float(det.get("confidence") or 0.0),
-                    "class_name": "person",
-                }
-            )
+            item = {
+                "track_id": int(tid),
+                "bbox": det["bbox"],
+                "confidence": float(det.get("confidence") or 0.0),
+                "class_name": "person",
+            }
+            if det.get("using_phone"):
+                item["using_phone"] = True
+                item["phone_conf"] = det.get("phone_conf")
+                item["phone_bbox"] = det.get("phone_bbox")
+            out.append(item)
         return out
 
     @staticmethod
-    def _weapons_near(weapons: list[dict[str, Any]], person_bbox: list[int]) -> list[dict[str, Any]]:
-        px1, py1, px2, py2 = person_bbox
-        return [
-            w for w in weapons
-            if not (w["bbox"][2] < px1 or w["bbox"][0] > px2 or w["bbox"][3] < py1 or w["bbox"][1] > py2)
-        ]
-
-    def _detect_weapons(self, frame: np.ndarray) -> list[dict[str, Any]]:
-        """One weapon inference per frame (previously one full-frame inference per person)."""
-        model = self._weapon if self._weapon is not None else self._custom
-        if model is None:
+    def _phone_detections(det: dict[str, Any]) -> list[dict[str, Any]]:
+        """The phone this person is using, as an observation detection ([] if none)."""
+        if not det.get("using_phone"):
             return []
-        conf = self._weapon_conf if self._weapon is not None else self._conf
-        t0 = time.perf_counter()
-        with gpu_predict_lock():
-            t1 = time.perf_counter()
-            results = model.predict(
-                frame,
-                conf=conf,
-                iou=self._iou,
-                imgsz=self._imgsz,
-                device=self._device,
-                verbose=False,
-            )
-        get_live_metrics().record_model("journey_weapon", latency=time.perf_counter() - t1, lock_wait=t1 - t0)
-        alerts: list[dict[str, Any]] = []
-        if not results:
-            return alerts
-        for box in results[0].boxes or []:
-            cls_id = int(box.cls[0].item()) if box.cls is not None else -1
-            name = str(results[0].names.get(cls_id, "")).lower() or "weapon"
-            if self._weapon is None and name not in _WEAPON_CLASSES:
-                continue
-            xyxy = [int(v) for v in box.xyxy[0].tolist()]
-            alerts.append(
-                {
-                    "class_name": name,
-                    "label": name,
-                    "confidence": float(box.conf[0].item()) if box.conf is not None else 0.0,
-                    "bbox": xyxy,
-                    "alert": True,
-                }
-            )
-        return alerts
+        conf = float(det.get("phone_conf") or 0.0)
+        return [
+            {
+                "class_name": PHONE_CLASS_NAME,
+                "label": PHONE_CLASS_NAME,
+                "confidence": conf,
+                "bbox": list(det.get("phone_bbox") or []),
+                "using_phone": True,
+            }
+        ]
 
     def _ensure_face_identity(
         self,
@@ -292,7 +279,6 @@ class JourneyCameraPipeline:
         observations: list[dict[str, Any]] = []
         frame_h, frame_w = frame.shape[:2]
         people = self._detect_person_tracks(frame)
-        frame_weapons = self._detect_weapons(frame) if people else []
 
         for det in people:
             track_id = det["track_id"]
@@ -322,13 +308,13 @@ class JourneyCameraPipeline:
                 if reid_emb:
                     state.add_reid(reid_emb)
 
-            weapons = self._weapons_near(frame_weapons, bbox)
+            phones = self._phone_detections(det)
 
             if not state.posted:
                 # The first post decides the global identity — only with a stable, averaged appearance.
                 enough = len(state.reid_samples) >= self._min_reid_samples or bool(state.face_embedding)
                 waited = now - state.first_seen >= self._first_post_max_wait and len(state.reid_samples) > 0
-                if not (enough or waited or weapons):
+                if not (enough or waited or phones):
                     continue
             if now - state.last_posted >= self._post_interval:
                 state.last_posted = now
@@ -346,7 +332,8 @@ class JourneyCameraPipeline:
                         "reid_model": reid_model_name() if state.reid_embedding else "",
                         "face_label": state.face_label,
                         "face_match_score": state.face_match_score,
-                        "detections": weapons,
+                        "detections": phones,
+                        "using_phone": bool(phones),
                         "zone": self.zone,
                         "camera_name": self.name,
                     }
@@ -377,6 +364,7 @@ class JourneyCameraPipeline:
                         "face_label": state.face_label,
                         "face_match_score": state.face_match_score,
                         "detections": [],
+                        "using_phone": False,
                         "zone": self.zone,
                         "camera_name": self.name,
                     }

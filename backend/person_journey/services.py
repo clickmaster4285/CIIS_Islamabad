@@ -365,7 +365,8 @@ def ingest_track_observation(payload: dict[str, Any]) -> dict[str, Any]:
     Expected payload keys:
       camera_id, camera_key, track_id, track_status, bbox, confidence,
       face_embedding, reid_embedding, face_label, face_match_score,
-      detections (list of extra class detections e.g. weapon),
+      detections (at most one "cell phone" det for this person; not used here),
+      using_phone (bool; not used here — phone-use alerts come from the live poll),
       snapshot_path, frame_timestamp
 
     If the camera no longer exists (deleted / not synced), returns ignored=True

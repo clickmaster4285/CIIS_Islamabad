@@ -92,9 +92,6 @@ export function DestructionRecordsPanel({
                 {summary.videoCount} recording(s)
               </Badge>
             )}
-            {summary.fireSessions > 0 && (
-              <Badge variant="destructive">{summary.fireSessions} fire/smoke alert(s)</Badge>
-            )}
           </div>
         )}
       </CardHeader>
@@ -113,7 +110,6 @@ export function DestructionRecordsPanel({
                   <TableHead>Items</TableHead>
                   <TableHead>Outcome</TableHead>
                   <TableHead>Recordings</TableHead>
-                  <TableHead>Alert</TableHead>
                   <TableHead>Completed</TableHead>
                   <TableHead className="w-24" />
                 </TableRow>
@@ -131,13 +127,6 @@ export function DestructionRecordsPanel({
                         <Badge variant="secondary" className="text-[10px]">
                           {recordingEntries(record).length} video(s)
                         </Badge>
-                      ) : (
-                        "—"
-                      )}
-                    </TableCell>
-                    <TableCell className="text-xs">
-                      {record.smokeFireDetected ? (
-                        <Badge variant="destructive" className="text-[10px]">Fire/Smoke</Badge>
                       ) : (
                         "—"
                       )}

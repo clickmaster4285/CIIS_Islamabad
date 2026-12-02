@@ -363,90 +363,6 @@ def search_detections(ctx: ToolContext, args: dict) -> dict:
     }
 
 
-# ---------------------------------------------------------------- ANPR / vehicles
-
-
-def _allowed_camera_keys(user) -> set[str] | None:
-    if not policy.location_scope(user):
-        return None
-    return {f"cam-{pk}" for pk in _scoped_cameras(user).values_list("pk", flat=True)}
-
-
-def search_vehicles(ctx: ToolContext, args: dict) -> dict:
-    from cameras.plate_captures import load_vehicle_journey, load_vehicle_journeys
-
-    allowed = _allowed_camera_keys(ctx.user)
-    date_from = (args.get("date_from") or "").strip()
-    date_to = (args.get("date_to") or "").strip()
-    plate = (args.get("plate") or "").strip()
-
-    if plate:
-        journey = load_vehicle_journey(plate)
-        if not journey:
-            return {"found": False, "plate": plate, "note": "No ANPR sightings for this plate."}
-        path = journey.get("path") or []
-        if allowed is not None:
-            path = [p for p in path if str(p.get("camera_key") or "").lower() in allowed]
-        if date_from or date_to:
-            lo = _parse_time(date_from)
-            hi = _parse_time(date_to)
-            if hi and len(date_to) == 10:
-                hi = hi + timedelta(days=1)
-
-            def _in_range(p):
-                ts = _parse_time(str(p.get("timestamp") or ""))
-                return ts is not None and (not lo or ts >= lo) and (not hi or ts < hi)
-
-            path = [p for p in path if _in_range(p)]
-        if not path:
-            return {"found": False, "plate": plate, "note": "No sightings in your location / time range."}
-        return {
-            "found": True,
-            "plate_number": journey["plate_number"],
-            "plate_key": journey["plate_key"],
-            "ocr_variants": journey.get("ocr_variants", [])[:5],
-            "sighting_count": len(path),
-            "sightings": [
-                {
-                    "time": p["timestamp"],
-                    "camera": p["camera_name"] or p["camera_key"],
-                    "camera_key": p["camera_key"],
-                    "location": p["location"],
-                    "zone": p["zone"],
-                }
-                for p in path[:40]
-            ],
-        }
-
-    data = load_vehicle_journeys(
-        page=1,
-        page_size=100,
-        q=(args.get("query") or "").strip(),
-        min_passes=1,
-        date_from=date_from,
-        date_to=date_to,
-    )
-    rows = data.get("results") or []
-    if allowed is not None:
-        rows = [r for r in rows if any(str(c.get("camera_key") or "").lower() in allowed for c in r.get("cameras") or [])]
-    limit = _clamp(args.get("limit"), 10, 1, MAX_LIST)
-    return {
-        "total_vehicles": len(rows),
-        "vehicles": [
-            {
-                "plate_number": r["plate_number"],
-                "plate_key": r["plate_key"],
-                "sightings": r["sighting_count"],
-                "passes": r["pass_count"],
-                "first_seen": r["first_seen"],
-                "last_seen": r["last_seen"],
-                "route": r.get("route", [])[:8],
-            }
-            for r in rows[:limit]
-        ],
-    }
-
-
 # ---------------------------------------------------------------- people / journeys
 
 
@@ -746,9 +662,6 @@ UI_PAGES = {
     "camera_management": "/camera-management",
     "person_journey": "/person-journey",
     "person_journey_detail": "/person-journey/{id}",
-    "vehicle_journey": "/vehicle-journey",
-    "vehicle_journey_detail": "/vehicle-journey/{id}",
-    "vehicle_detection": "/vehicle-detection",
     "object_tracking": "/object-tracking",
     "gps_tracking": "/gps-tracking",
     "visitor_management": "/visitor-management",
@@ -763,7 +676,6 @@ UI_PAGES = {
     "incident_management": "/incident-management",
     "infrastructure": "/infrastructure",
     "infrastructure_alerts": "/infrastructure/alerts",
-    "anpr_vehicle_tracking": "/anpr-vehicle-tracking",
     "assistant": "/assistant",
 }
 
@@ -776,7 +688,7 @@ def ui_navigate(ctx: ToolContext, args: dict) -> dict:
     if "{id}" in template:
         ident = str(args.get("id") or "").strip()
         if not ident:
-            raise ToolError(f"Page '{page}' needs an id (person uuid or vehicle plate_key).")
+            raise ToolError(f"Page '{page}' needs an id (person uuid).")
         template = template.replace("{id}", ident)
     ctx.ui_actions.append({"type": "navigate", "path": template})
     return {"navigated_to": page}
@@ -841,12 +753,12 @@ TOOLS: list[Tool] = [
     ),
     Tool(
         "search_detections",
-        "AI detection events (persons, vehicles, weapons, fire/smoke, faces, plates). Filter by camera ids OR a free-text area, class names, identified staff/person text, alerts only, and a time window (default last 60 minutes). Returns totals, counts by class and by camera, and the latest events.",
+        "AI detection events (persons, recognised faces, mobile phones, phone-use alerts, crowd alerts). Filter by camera ids OR a free-text area, class names, identified staff/person text, alerts only, and a time window (default last 60 minutes). Returns totals, counts by class and by camera, and the latest events.",
         _schema(
             {
                 "camera_ids": {"type": "array", "items": {"type": "integer"}},
                 "area_query": {"type": "string", "description": "Place words used to find cameras, e.g. 'main gate'."},
-                "class_names": {"type": "array", "items": {"type": "string"}, "description": "e.g. person, car, truck, weapon, fire"},
+                "class_names": {"type": "array", "items": {"type": "string"}, "description": "e.g. person, cell phone, phone_use, crowd"},
                 "text": {"type": "string", "description": "Staff name, personal number or person code."},
                 "alerts_only": {"type": "boolean"},
                 "last_minutes": {"type": "integer"},
@@ -858,22 +770,6 @@ TOOLS: list[Tool] = [
         "read",
         "detections.view",
         search_detections,
-    ),
-    Tool(
-        "search_vehicles",
-        "ANPR licence-plate data. With 'plate', returns every sighting of that vehicle (time, camera, location) — tolerant to OCR variants. Without 'plate', lists vehicles seen, optionally filtered by query/date.",
-        _schema(
-            {
-                "plate": {"type": "string"},
-                "query": {"type": "string"},
-                "date_from": {"type": "string", "description": "YYYY-MM-DD or " + _ISO},
-                "date_to": {"type": "string", "description": "YYYY-MM-DD or " + _ISO},
-                "limit": _LIMIT,
-            }
-        ),
-        "read",
-        "vehicles.view",
-        search_vehicles,
     ),
     Tool(
         "search_people",
@@ -925,7 +821,7 @@ TOOLS: list[Tool] = [
     ),
     Tool(
         "ui_navigate",
-        "Open a CIIS screen on the officer's display. Detail pages need 'id' (person uuid or vehicle plate_key).",
+        "Open a CIIS screen on the officer's display. Detail pages need 'id' (person uuid).",
         _schema({"page": {"type": "string", "enum": sorted(UI_PAGES)}, "id": {"type": "string"}}, ["page"]),
         "control",
         "ui.control",

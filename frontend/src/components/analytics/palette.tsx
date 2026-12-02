@@ -1,12 +1,9 @@
 import type { Severity } from "@/lib/analytics-api"
 import { cn } from "@/lib/utils"
 
-/** Detection series — fixed order, validated categorical slots 1–4 (people, vehicles, weapons, plates). */
+/** Detection series — fixed order, validated categorical slot 1 (people). */
 export const SERIES = [
   { key: "people", label: "People", color: "#2a78d6" },
-  { key: "vehicles", label: "Vehicles", color: "#eb6834" },
-  { key: "weapons", label: "Weapons", color: "#1baf7a" },
-  { key: "plates", label: "Plates", color: "#eda100" },
 ] as const
 
 /** Single-series charts use the first slot. */

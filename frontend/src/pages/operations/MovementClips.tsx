@@ -136,7 +136,6 @@ export default function MovementClipsPage() {
               <SelectContent>
                 <SelectItem value="all">All objects</SelectItem>
                 <SelectItem value="person">Persons</SelectItem>
-                <SelectItem value="vehicle">Vehicles</SelectItem>
                 <SelectItem value="object">Other objects</SelectItem>
               </SelectContent>
             </Select>

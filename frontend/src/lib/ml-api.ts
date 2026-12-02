@@ -204,22 +204,13 @@ export async function searchImageInVideo(
 
 export type VideoAnalyzeHit = {
   t: number;
-  kind: string;
+  kind: "known" | "unknown" | "phone" | string;
   class_name?: string;
   label: string;
   model?: string;
   confidence?: number;
-};
-
-export type VideoAnalyzePlate = {
-  plate_number: string;
-  first_t: number;
-  last_t: number;
-  reads: number;
-  ocr_confidence?: number;
-  confidence?: number;
-  /** Small JPEG data URL of the best plate crop. */
-  image?: string;
+  bbox?: [number, number, number, number];
+  using_phone?: boolean;
 };
 
 export type VideoAnalyzeResult = {
@@ -231,12 +222,10 @@ export type VideoAnalyzeResult = {
   hit_count: number;
   known_staff: string[];
   unknown_people: number;
-  vehicles: number;
-  weapons: number;
-  fires: number;
-  plate_requested?: boolean;
-  plate_engine_available?: boolean;
-  plates?: VideoAnalyzePlate[];
+  phones?: number;
+  phone_use_hits?: number;
+  /** Names of people seen using a phone; "unknown" for unrecognised people. */
+  phone_users?: string[];
   hits: VideoAnalyzeHit[];
   output_url: string;
   output_name?: string;
@@ -255,10 +244,7 @@ export async function startVideoAnalyze(
   videoFile: File,
   options: {
     person: boolean;
-    vehicle: boolean;
-    weapon: boolean;
-    fire: boolean;
-    plate?: boolean;
+    phone: boolean;
     matchStaff: boolean;
     sampleFps?: number;
   }
@@ -269,11 +255,8 @@ export async function startVideoAnalyze(
   const form = new FormData();
   form.append("video", videoFile);
   form.append("person", String(options.person));
-  form.append("vehicle", String(options.vehicle));
-  form.append("weapon", String(options.weapon));
-  form.append("fire", String(options.fire));
+  form.append("phone", String(options.phone));
   form.append("match_staff", String(options.matchStaff));
-  form.append("plate", String(Boolean(options.plate)));
   form.append("sample_fps", String(options.sampleFps ?? 0.5));
   const response = await fetch(`${API_BASE_URL}/api/ml/analyze-video/`, {
     method: "POST",
@@ -309,10 +292,7 @@ export async function analyzeVideoFile(
   videoFile: File,
   options: {
     person: boolean;
-    vehicle: boolean;
-    weapon: boolean;
-    fire: boolean;
-    plate?: boolean;
+    phone: boolean;
     matchStaff: boolean;
     sampleFps?: number;
     onProgress?: (job: VideoAnalyzeJob) => void;

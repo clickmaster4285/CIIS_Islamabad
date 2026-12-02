@@ -1,6 +1,6 @@
 import { useRef } from "react"
 import { Link } from "react-router-dom"
-import { FileDown, Flame, Package, Printer, Video } from "lucide-react"
+import { FileDown, Package, Printer, Video } from "lucide-react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -13,20 +13,18 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import type { CameraRecord } from "@/lib/cameras-api"
-import type { FireSmokeLogRecord, MemoDistributionRecord } from "@/lib/memo-distribution-api"
+import type { MemoDistributionRecord } from "@/lib/memo-distribution-api"
 import { outcomeLabel, recordingEntries, videoUrlForEntry } from "@/lib/destruction-record-utils"
 import { getDetentionMemoDetailPath } from "@/routes/config"
 
 type DestructionRecordReportProps = {
   record: MemoDistributionRecord
-  logs: FireSmokeLogRecord[]
   cameras?: CameraRecord[]
   showActions?: boolean
 }
 
 export function DestructionRecordReport({
   record,
-  logs,
   cameras = [],
   showActions = true,
 }: DestructionRecordReportProps) {
@@ -110,14 +108,6 @@ export function DestructionRecordReport({
               <div>
                 <p className="text-muted-foreground text-xs">Cameras used</p>
                 <p className="font-medium">{record.cameraIds.length || (record.camera ? 1 : 0)}</p>
-              </div>
-              <div>
-                <p className="text-muted-foreground text-xs">Fire / smoke</p>
-                {record.smokeFireDetected ? (
-                  <Badge variant="destructive" className="text-[10px]">Detected</Badge>
-                ) : (
-                  <p className="font-medium">None</p>
-                )}
               </div>
               {record.detentionMemoId && (
                 <div className="col-span-2">
@@ -237,9 +227,6 @@ export function DestructionRecordReport({
                           </Badge>
                         )}
                       </div>
-                      {v.includes_ml_overlay && (
-                        <Badge variant="secondary" className="text-[10px]">ML fire/smoke overlay</Badge>
-                      )}
                       <video src={href} controls className="w-full rounded-md border aspect-video bg-black print:hidden" />
                       <p className="text-xs text-muted-foreground print:text-black">
                         Recording: {v.filename || "recording.mp4"}
@@ -260,63 +247,9 @@ export function DestructionRecordReport({
           </CardContent>
         </Card>
 
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base flex items-center gap-2">
-              <Flame className="h-4 w-4" />
-              Fire / smoke detection log ({logs.length})
-            </CardTitle>
-            <CardDescription>
-              Audit trail stored in database (warehouse_firesmokedetectionlog).
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            {logs.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No fire or smoke detections for this session.</p>
-            ) : (
-              <div className="rounded-md border overflow-x-auto">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Time</TableHead>
-                      <TableHead>Warehouse</TableHead>
-                      <TableHead>Place</TableHead>
-                      <TableHead>Camera</TableHead>
-                      <TableHead>Detection</TableHead>
-                      <TableHead>Confidence</TableHead>
-                      <TableHead>Alert</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {logs.map((log) => (
-                      <TableRow key={log.id}>
-                        <TableCell className="text-xs whitespace-nowrap">
-                          {log.createdAt ? new Date(log.createdAt).toLocaleString() : "—"}
-                        </TableCell>
-                        <TableCell className="text-xs">{log.warehouseName || "—"}</TableCell>
-                        <TableCell className="text-xs">{log.placeOfDetention || "—"}</TableCell>
-                        <TableCell className="text-xs">{log.cameraName || "—"}</TableCell>
-                        <TableCell className="text-xs">{log.detectionLabel || log.detectionClass}</TableCell>
-                        <TableCell className="text-xs">{(log.confidence * 100).toFixed(0)}%</TableCell>
-                        <TableCell className="text-xs">
-                          {log.alertTriggered ? (
-                            <Badge variant="destructive" className="text-[10px]">Sent</Badge>
-                          ) : (
-                            <Badge variant="outline" className="text-[10px]">Logged</Badge>
-                          )}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-
         <p className="text-xs text-muted-foreground border-t pt-4">
           Generated from warehouse destruction module. Report reflects server-recorded session data, camera evidence,
-          inventory deductions, and ML fire/smoke audit logs.
+          and inventory deductions.
         </p>
       </div>
     </div>

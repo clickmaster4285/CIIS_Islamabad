@@ -76,7 +76,6 @@ def can_use_voice_agent(user) -> bool:
 CAPABILITY_CHECKS = {
     "cameras.view": lambda u: _role(u) in SURVEILLANCE_ROLES,
     "detections.view": lambda u: _role(u) in SURVEILLANCE_ROLES,
-    "vehicles.view": lambda u: _role(u) in SURVEILLANCE_ROLES,
     "people.view": lambda u: _role(u) in SURVEILLANCE_ROLES,
     "gps.view": lambda u: can_view_all_staff(u),
     "incidents.view": lambda u: _role(u) in SURVEILLANCE_ROLES,

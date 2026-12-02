@@ -50,7 +50,7 @@ export type CityCamerasSection = SectionBase & {
   cameras: CityCameraItem[]
 }
 
-export type CityDetectionGroup = "Person" | "Vehicle" | "Weapon" | "License Plate"
+export type CityDetectionGroup = "Person"
 
 export type CityAiItem = {
   id: number
@@ -70,7 +70,7 @@ export type CityAiSection = SectionBase & {
     total: number
     delta: string
     alerts: number
-    by_type: Record<CityDetectionGroup, number>
+    by_type: Partial<Record<CityDetectionGroup, number>>
   }
   by_hour: { hour: string; count: number }[]
   top_cameras: { key: number; camera: string; count: number }[]
@@ -180,12 +180,7 @@ export type CityCustomsSection = SectionBase & {
     total: number
     destructed: number
     inventory: number
-    recent: (When & { case_no: string; outcome: string; status: string; performed_by: string; smoke_fire: boolean })[]
-  }
-  destruction_alerts: {
-    open: number
-    in_range: number
-    recent: (When & { case_no: string; type: string; severity: string; message: string; acknowledged: boolean })[]
+    recent: (When & { case_no: string; outcome: string; status: string; performed_by: string })[]
   }
   gate_today: {
     visitors: number
@@ -241,7 +236,7 @@ export type CityComparisonRow = {
 }
 
 export type CityChartsSection = SectionBase & {
-  trend: { day: string; people: number; vehicles: number; weapons: number; plates: number }[]
+  trend: { day: string; people: number }[]
   ops: { day: string; seizures: number; detentions: number; visitors: number }[]
   comparison: CityComparisonRow[]
 }

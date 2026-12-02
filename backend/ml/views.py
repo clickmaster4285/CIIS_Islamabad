@@ -214,12 +214,11 @@ class MLVideoAnalyzeAPIView(APIView):
                 status=400,
             )
 
+        # People (known staff / unknown) and mobile phones only; vehicle / weapon / fire /
+        # plate detection were removed from the AI.
         person = _form_bool(request, "person", True)
-        vehicle = _form_bool(request, "vehicle", True)
-        weapon = _form_bool(request, "weapon", True)
-        fire = _form_bool(request, "fire", True)
-        plate = _form_bool(request, "plate", False)
-        if not any([person, vehicle, weapon, fire, plate]):
+        phone = _form_bool(request, "phone", True)
+        if not (person or phone):
             return Response({"detail": "Select at least one detection type."}, status=400)
 
         from .video_analyze_jobs import start_job
@@ -228,11 +227,8 @@ class MLVideoAnalyzeAPIView(APIView):
             video,
             {
                 "person": person,
-                "vehicle": vehicle,
-                "weapon": weapon,
-                "fire": fire,
+                "phone": phone,
                 "match_staff": _form_bool(request, "match_staff", True),
-                "plate": plate,
                 "sample_fps": min(4.0, max(0.5, _form_float(request, "sample_fps", 1.0))),
             },
             owner_id=request.user.pk,

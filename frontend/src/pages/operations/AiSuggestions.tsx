@@ -142,7 +142,7 @@ export default function AiSuggestionsPage() {
   return (
     <ModulePageLayout
       title="AI Suggestions — Camera Health & Visibility"
-      description="OpenCV + purpose-aware YOLO checks: blur, lighting, freeze, FPS, and whether people / vehicles / plates are usable for AI."
+      description="OpenCV + purpose-aware YOLO checks: blur, lighting, freeze, FPS, and whether people / faces are usable for AI."
       breadcrumbs={[
         { label: "AI Monitoring & Analytics" },
         { label: "AI Suggestions" },
@@ -326,8 +326,6 @@ export default function AiSuggestionsPage() {
                   <Metric label="Overexpose %" value={pct((selected.latest?.bright_ratio || 0) * 100)} suffix="%" />
                   <Metric label="Freeze" value={pct((selected.latest?.freeze_score || 0) * 100)} suffix="%" />
                   <Metric label="Person vis." value={pct((selected.latest?.person_visibility || 0) * 100)} suffix="%" />
-                  <Metric label="Vehicle vis." value={pct((selected.latest?.vehicle_visibility || 0) * 100)} suffix="%" />
-                  <Metric label="Plate vis." value={pct((selected.latest?.plate_visibility || 0) * 100)} suffix="%" />
                   <Metric label="Face vis." value={pct((selected.latest?.face_visibility || 0) * 100)} suffix="%" />
                 </div>
 

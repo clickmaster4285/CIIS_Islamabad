@@ -1,23 +1,18 @@
 import { useState } from "react"
-import { AlertTriangle, Car, UserRound } from "lucide-react"
+import { Box, UserRound } from "lucide-react"
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts"
 import { DetectionThumb } from "@/components/city-control/detection-thumb"
 import type { CityAiSection, CityDetectionGroup, CityRangeDays } from "@/lib/city-section-api"
 import { cn } from "@/lib/utils"
 import { Card, EmptyRow, LoadState, Pager, RangePicker, SectionHeader, StatTile, inputClass, useCitySection } from "./shared"
 
-const TYPES: { id: CityDetectionGroup; label: string; tone: "purple" | "blue" | "red" | "green" }[] = [
+const TYPES: { id: CityDetectionGroup; label: string; tone: "purple" }[] = [
   { id: "Person", label: "People", tone: "purple" },
-  { id: "Vehicle", label: "Vehicles", tone: "blue" },
-  { id: "Weapon", label: "Weapons", tone: "red" },
-  { id: "License Plate", label: "Plates", tone: "green" },
 ]
 
 function TypeIcon({ type }: { type: string }) {
   if (type === "Person") return <UserRound className="h-3.5 w-3.5 text-[#7552E8]" />
-  if (type === "Weapon") return <AlertTriangle className="h-3.5 w-3.5 text-[#FF4D59]" />
-  if (type === "License Plate") return <Car className="h-3.5 w-3.5 text-[#0875E1]" />
-  return <Car className="h-3.5 w-3.5 text-[#12A66A]" />
+  return <Box className="h-3.5 w-3.5 text-[#12A66A]" />
 }
 
 export function AiSection({ cityId }: { cityId: string }) {
@@ -46,7 +41,7 @@ export function AiSection({ cityId }: { cityId: string }) {
         <RangePicker value={days} onChange={setDays} />
       </SectionHeader>
 
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-6">
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-3">
         <StatTile label="All detections" value={s.total.toLocaleString()} tone="gray" delta={s.delta} />
         {TYPES.map((t) => (
           <button key={t.id} type="button" onClick={() => setType(type === t.id ? "" : t.id)} className="text-left">

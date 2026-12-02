@@ -56,12 +56,11 @@ class ClipConfig:
     max_sec: float = 30.0
     # Wait after a clip ends before a new one may start on that camera (0 = none)
     cooldown_sec: float = 0.0
-    # Only these classes make a movement clip (danger clips are separate). A cup or a
-    # phone picked up from a desk is not a movement from A to B.
-    clip_classes: frozenset[str] = frozenset()  # empty = PERSON_CLASSES | VEHICLE_CLASSES
-    # Real-movement filter: a finished clip is kept only if a person / vehicle went from
-    # A to B: its feet (people) or wheels (vehicles) moved at least this far, as % of
-    # the frame diagonal. Waving a hand, leaning, or sitting down / standing up in the
+    # Only these classes make a movement clip (danger clips are separate). A phone
+    # picked up from a desk is not a movement from A to B.
+    clip_classes: frozenset[str] = frozenset()  # empty = PERSON_CLASSES
+    # Real-movement filter: a finished clip is kept only if a person went from A to B:
+    # their feet moved at least this far, as % of the frame diagonal. Waving a hand, leaning, or sitting down / standing up in the
     # same place moves the box but not the feet, so it is left out. 0 = keep everything.
     keep_min_pct: float = 5.0
     keep_person_pct: float = 5.0
@@ -74,29 +73,26 @@ class ClipConfig:
     keep_body_shift: float = 1.0
     # Sitting down / standing up in place counts as a move (off: only A → B counts)
     keep_posture_change: bool = False
-    # Always kept, however small the move
-    keep_always_classes: frozenset[str] = frozenset(
-        {"weapon", "gun", "pistol", "rifle", "firearm", "knife_weapon", "heavy-weapon"}
-    )
+    # Always kept, however small the move (none by default)
+    keep_always_classes: frozenset[str] = frozenset()
     # Danger objects: seeing one starts a clip at once (moving or not) and keeps it
     # recording while it is in view. Cooldown and the movement filter do not apply.
-    danger_classes: frozenset[str] = frozenset(
-        {"weapon", "gun", "pistol", "rifle", "firearm", "knife_weapon", "heavy-weapon", "fire", "smoke", "flame"}
-    )
+    # None by default; set ML_DANGER_CLIP_CLASSES (e.g. "cell phone") to turn it on.
+    danger_classes: frozenset[str] = frozenset()
     # A danger object that stays where it was recorded is not recorded again until it
     # moves or has been out of view this long
     danger_rearm_sec: float = 600.0
     # Pixel-motion trigger: a cheap frame-difference check on every sampled frame starts
     # the clip at once (live AI sees each camera only every 1-2 s and misses quick passes).
-    # When the clip ends, YOLO runs on its own frames and keeps it only if a person /
-    # vehicle went from A to B (discover_movers).
+    # When the clip ends, YOLO pose runs on its own frames and keeps it only if a person
+    # went from A to B (discover_movers).
     pixel_trigger: bool = True
     pixel_width: int = 320  # frames are shrunk to this width for the check
     pixel_diff: int = 25  # grey-level change that counts as a changed pixel
     pixel_min_blob_pct: float = 0.15  # biggest changed blob, % of the frame (ignores the OSD clock)
     pixel_light_pct: float = 40.0  # more than this % changed at once = light switched, not motion
     pixel_frames: int = 2  # consecutive sampled frames with motion before a clip starts
-    # Find every person / vehicle that moved in the clip frames (not only the live movers)
+    # Find every person that moved in the clip frames (not only the live movers)
     discover_movers: bool = True
     discover_min_frames: int = 3  # sampled frames an object must be seen in
     # A movement whose object has not been seen moving for this long is ended (no stop
@@ -138,18 +134,12 @@ class ClipConfig:
             ),
             keep_always_classes=frozenset(
                 c.strip().lower()
-                for c in os.getenv(
-                    "ML_MOTION_KEEP_ALWAYS_CLASSES",
-                    "weapon,gun,pistol,rifle,firearm,knife_weapon,heavy-weapon",
-                ).split(",")
+                for c in os.getenv("ML_MOTION_KEEP_ALWAYS_CLASSES", "").split(",")
                 if c.strip()
             ),
             danger_classes=frozenset(
                 c.strip().lower()
-                for c in os.getenv(
-                    "ML_DANGER_CLIP_CLASSES",
-                    "weapon,gun,pistol,rifle,firearm,knife_weapon,heavy-weapon,fire,smoke,flame",
-                ).split(",")
+                for c in os.getenv("ML_DANGER_CLIP_CLASSES", "").split(",")
                 if c.strip()
             ),
             danger_rearm_sec=max(0.0, _env_float("ML_DANGER_REARM_SEC", 600.0)),
@@ -171,10 +161,6 @@ class ClipConfig:
 
 
 PERSON_CLASSES = frozenset({"person", "face"})
-VEHICLE_CLASSES = frozenset(
-    {"car", "motorcycle", "bus", "truck", "bicycle", "vehicle", "microbus", "pickup-van", "van", "rickshaw"}
-)
-VEHICLE_BOX_COLOR = (0, 165, 255)  # orange (BGR)
 
 
 def _box_center(b: list[float]) -> tuple[float, float]:
@@ -206,7 +192,7 @@ def _rescale_det(det: dict[str, Any], k: float) -> dict[str, Any]:
 
 
 def _box_foot(b: list[float]) -> tuple[float, float]:
-    """Bottom centre: a person's feet / a vehicle's wheels on the ground."""
+    """Bottom centre: a person's feet on the ground."""
     return (b[0] + b[2]) / 2.0, b[3]
 
 
@@ -215,7 +201,7 @@ def move_pct(
 ) -> float | None:
     """Net move A → B as % of the frame diagonal (None = can't tell).
 
-    foot=True measures the bottom centre (feet / wheels) instead of the box centre: a
+    foot=True measures the bottom centre (feet) instead of the box centre: a
     raised arm or a lean changes the box centre, not where the object stands.
     """
     diag = (width * width + height * height) ** 0.5 if width and height else 0.0
@@ -236,7 +222,7 @@ class _Movement:
     to_bbox: list[float]
     ended_at: float | None = None
     still_moving: bool = True
-    # Danger object (weapon / fire / smoke): "still_moving" here means "still in view"
+    # Danger object (see ClipConfig.danger_classes): "still_moving" here means "still in view"
     danger: bool = False
     last_seen: float = 0.0
     # Lasting motion key ("g:GP12" or "t:<track>"); falls back to track_id
@@ -303,22 +289,18 @@ class MotionClipRecorder:
         ffmpeg_path: Callable[[], str | None] | None = None,
         frame_sources: FrameSources | None = None,
         pose_batch: PoseBatch | None = None,
-        vehicle_batch: PoseBatch | None = None,
     ):
         self.config = config or ClipConfig.from_env()
         # YOLO pose run on every clip frame after the clip ends (frame-by-frame skeleton + path)
         self._pose_batch = pose_batch
         self._clip_pose = os.getenv("ML_CLIP_POSE_ENABLED", "true").strip().lower() in ("true", "1", "yes")
-        # YOLO vehicle detection on every clip frame (vehicles have no pose)
-        self._vehicle_batch = vehicle_batch
-        self._clip_vehicles = os.getenv("ML_CLIP_VEHICLE_TRACK_ENABLED", "true").strip().lower() in ("true", "1", "yes")
         # Idle pre-roll sample rate (frames kept while nothing records); default half the clip fps.
         try:
             pre_fps = float(os.getenv("ML_MOTION_PREROLL_FPS", "") or self.config.fps / 2.0)
         except (TypeError, ValueError):
             pre_fps = self.config.fps / 2.0
         self._preroll_interval = 1.0 / min(self.config.fps, max(0.5, pre_fps))
-        # Clip pose / vehicle reprocessing: long clips are subsampled to at most this many
+        # Clip pose reprocessing: long clips are subsampled to at most this many
         # frames, and every frame is downscaled to this width for the detector.
         self._reprocess_max_frames = max(16, int(_env_float("ML_CLIP_REPROCESS_MAX_FRAMES", 160)))
         self._reprocess_width = max(320, int(_env_float("ML_CLIP_REPROCESS_WIDTH", 960)))
@@ -339,7 +321,6 @@ class MotionClipRecorder:
             "clips_skipped_small": 0,
             "clips_discovered_movers": 0,
             "clips_pose_tracked": 0,
-            "clips_vehicle_tracked": 0,
         }
 
     # ── lifecycle ─────────────────────────────────────────────
@@ -439,9 +420,6 @@ class MotionClipRecorder:
         cls = str(det.get("class_name") or det.get("label") or "").strip().lower()
         if cls in self.config.danger_classes:
             return cls
-        tag = str(det.get("model") or det.get("model_tag") or "").strip().lower()
-        if tag == "weapon" and "weapon" in self.config.danger_classes:
-            return cls or "weapon"
         return ""
 
     def _danger_key(self, cls: str) -> int:
@@ -490,8 +468,8 @@ class MotionClipRecorder:
                     and (not bbox or not spot[0] or _box_iou(spot[0], bbox) >= 0.3)
                 )
                 if det.get("stale") and not active:
-                    # Box reused from an earlier specialist run (weapon / fire models run every
-                    # Nth inference): it may keep a running danger clip going, never start one.
+                    # Box reused from an earlier inference: it may keep a running danger
+                    # clip going, never start one.
                     continue
                 cam.danger_spots[cls] = (spot[0] if same_spot else bbox, now)
                 if same_spot and not active:
@@ -641,7 +619,7 @@ class MotionClipRecorder:
         kind = ev.get("event")
         if kind == "start":
             if not self.is_clip_class(str(ev.get("class_name") or "")):
-                return rec  # not a person / vehicle: does not start or join a clip
+                return rec  # not a person: does not start or join a clip
             if rec is None:
                 if now < cam.cooldown_until:
                     return None
@@ -714,7 +692,7 @@ class MotionClipRecorder:
         cam.cooldown_until = now + cfg.cooldown_sec
         for mv in rec.moving():
             # A danger object gets one clip per sighting; it is not continued into more parts
-            # (a weapon left on a desk would otherwise record forever). If it moves, the
+            # (an object left on a desk would otherwise record forever). If it moves, the
             # moved spot starts a new clip.
             if mv.danger:
                 mv.still_moving = False
@@ -754,17 +732,14 @@ class MotionClipRecorder:
             print(f"[motion-clip] Encode queue full — dropped clip [{camera_key}]")
 
     def _can_discover(self) -> bool:
-        return self.config.discover_movers and (
-            (self._clip_pose and self._pose_batch is not None)
-            or (self._clip_vehicles and self._vehicle_batch is not None)
-        )
+        return self.config.discover_movers and self._clip_pose and self._pose_batch is not None
 
     def is_clip_class(self, class_name: str) -> bool:
         cls = (class_name or "").strip().lower()
-        return cls in (self.config.clip_classes or (PERSON_CLASSES | VEHICLE_CLASSES))
+        return cls in (self.config.clip_classes or PERSON_CLASSES)
 
     def is_real_move(self, mv: _Movement, width: int, height: int) -> bool:
-        """A person / vehicle went from point A to point B (not a hand wave or a lean)."""
+        """A person went from point A to point B (not a hand wave or a lean)."""
         cfg = self.config
         cls = (mv.class_name or "").strip().lower()
         if mv.danger or cls in cfg.keep_always_classes:
@@ -786,8 +761,8 @@ class MotionClipRecorder:
             return True  # can't measure, keep rather than lose evidence
         if pct >= min_pct:
             return True
-        # Walked / drove toward or away from the camera: little shift on screen, big size
-        # change, and the feet / wheels still moved (standing up grows the box in place)
+        # Walked toward or away from the camera: little shift on screen, big size
+        # change, and the feet still moved (standing up grows the box in place)
         grow = _box_size(mv.to_bbox) / _box_size(mv.from_bbox)
         return (grow >= cfg.keep_scale or grow <= 1.0 / cfg.keep_scale) and pct >= cfg.keep_scale_min_pct
 
@@ -815,7 +790,6 @@ class MotionClipRecorder:
         """Draw movement on the clip frames, tracked frame by frame.
 
         People: YOLO pose on EVERY frame → skeleton per frame + dense hip path.
-        Vehicles: YOLO vehicle detection on EVERY frame → box per frame + dense wheel path.
         Others (or model unavailable): the path from live inference.
         Paths grow with time: A at the start, arrow at the current position.
         """
@@ -842,14 +816,11 @@ class MotionClipRecorder:
                 si += 1
             sample_of[fi] = si
 
-        tracks: list[tuple[str, list[dict[str, Any] | None]]] = []  # ("pose" | "box", track per sample)
+        tracks: list[tuple[str, list[dict[str, Any] | None]]] = []  # ("pose", track per sample)
         drawn_paths: list[tuple[list, float]] = []  # (path, scale)
         handled: set[int] = set()  # id() of movements already drawn
 
-        groups = (
-            ("pose", PERSON_CLASSES, self._pose_batch if self._clip_pose else None),
-            ("box", VEHICLE_CLASSES, self._vehicle_batch if self._clip_vehicles else None),
-        )
+        groups = (("pose", PERSON_CLASSES, self._pose_batch if self._clip_pose else None),)
         for kind, classes, batch_fn in groups:
             group = [mv for mv in moves if (mv.class_name or "").lower() in classes and len(mv.from_bbox) >= 4]
             if (not group and not rec.confirm) or batch_fn is None:
@@ -883,7 +854,7 @@ class MotionClipRecorder:
                         mv.pose_frames = sum(1 for fi in range(n) if track[sample_of[fi]] is not None)
                         mv.path = [[round(x / scale, 1), round(y / scale, 1), t] for x, y, t in path]
                 if tracked_any:
-                    self.stats["clips_pose_tracked" if kind == "pose" else "clips_vehicle_tracked"] += 1
+                    self.stats["clips_pose_tracked"] += 1
             except Exception as exc:
                 print(f"[motion-clip] Frame-by-frame {kind} tracking failed ({exc}) — using live path")
         for mv in moves:
@@ -905,18 +876,15 @@ class MotionClipRecorder:
                 item = track[pos] if pos < len(track) else None
                 if item is None:
                     continue
-                if kind == "pose" and item["pose"].get("keypoints"):
+                if item["pose"].get("keypoints"):
                     draw_skeleton(img, item["pose"]["keypoints"], max(1, thickness - 1))
-                else:
-                    x1, y1, x2, y2 = (int(v) for v in item["pose"]["bbox"][:4])
-                    cv2.rectangle(img, (x1, y1), (x2, y2), VEHICLE_BOX_COLOR, max(1, thickness - 1), cv2.LINE_AA)
             ok, jpeg = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, self.config.jpeg_quality])
             out.append((ts, jpeg.tobytes() if ok else data))
         return out
 
     def _discover(self, rec: _Recording, kind: str, found: list, times: list[float], scale: float,
                   taken: list[set[int]]) -> list[tuple[_Movement, list]]:
-        """Every person (pose) / vehicle (box) in the clip frames that went from A to B.
+        """Every person (pose) in the clip frames that went from A to B.
 
         Objects already given to a live movement are in `taken` and are skipped. Each one is
         followed frame by frame from its first sighting; a track seen in too few frames or
@@ -926,7 +894,7 @@ class MotionClipRecorder:
 
         out: list[tuple[_Movement, list]] = []
         w, h = rec.source_size
-        cls = "person" if kind == "pose" else "vehicle"
+        cls = "person"
         for f in range(len(found)):
             for j in range(len(found[f])):
                 if j in taken[f]:
@@ -1011,7 +979,7 @@ class MotionClipRecorder:
             return
         frames = self._with_paths(rec, frames)
         if not rec.movements:
-            # Pixel motion only (a hand, a screen, a shadow): no person / vehicle went A → B
+            # Pixel motion only (a hand, a screen, a shadow): no person went A → B
             self.stats["clips_skipped_small"] += 1
             return
         ffmpeg = self._ffmpeg_path()

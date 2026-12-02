@@ -38,23 +38,17 @@ const EVENT_TYPES = ["Alert", "Bookmark", "Incident", "AI event"]
 
 /** Demo clips in `public/ai detection/` — each id maps to exactly one file */
 const AI_DETECTION_PLAYBACK = [
-  { id: "smog", label: "Smog", file: "smog.mp4" },
   { id: "person", label: "Person", file: "persons.mp4" },
-  { id: "vehicle", label: "Vehicle", file: "vehicle.mp4" },
-  { id: "vehicles", label: "Vehicles", file: "vehicles.mp4" },
 ] as const
 
 type AiDetectionPlaybackId = (typeof AI_DETECTION_PLAYBACK)[number]["id"]
 
 const AI_DETECTION_VIDEO_SRC: Record<AiDetectionPlaybackId, string> = {
-  smog: "/ai%20detection/smog.mp4",
   person: "/ai%20detection/persons.mp4",
-  vehicle: "/ai%20detection/vehicle.mp4",
-  vehicles: "/ai%20detection/vehicles.mp4",
 }
 
-/** Filters with no demo clip (Person/Vehicle use playback radios above) */
-const OTHER_AI_DETECTION_TYPES = ["Fire", "Intrusion", "Loitering"]
+/** Filters with no demo clip (Person uses the playback radio above) */
+const OTHER_AI_DETECTION_TYPES = ["Mobile phone", "Using phone", "Intrusion", "Loitering"]
 
 function aiDetectionVideoSrc(id: AiDetectionPlaybackId | ""): string | null {
   if (!id) return null
@@ -63,14 +57,11 @@ function aiDetectionVideoSrc(id: AiDetectionPlaybackId | ""): string | null {
 
 function playbackIdFromFilterLabel(label: string): AiDetectionPlaybackId | "" {
   if (label === "Person") return "person"
-  if (label === "Vehicle") return "vehicle"
   return ""
 }
 const ALERT_PRIORITIES = ["Critical", "High", "Medium", "Low"]
-const VEHICLE_TYPES = ["Car", "Truck", "Bus", "Motorcycle", "Bicycle"]
 const BEHAVIOR_TYPES = ["Fighting", "Running", "Loitering", "Fallen", "Crowding"]
-const OBJECT_TYPES = ["Bag", "Weapon", "Fire", "Smoke", "Package"]
-const ANOMALY_TYPES = ["Fever", "Fire", "Hot Spot", "Equipment"]
+const OBJECT_TYPES = ["Mobile phone"]
 const PLAYBACK_SPEEDS = ["0.25x", "0.5x", "1x", "2x", "4x", "8x", "16x", "32x"]
 const EXPORT_FORMATS = ["MP4", "AVI", "MKV"]
 const RESOLUTIONS = ["Original", "1080p", "720p", "480p"]
@@ -105,7 +96,7 @@ export default function PlaybackSearchPage() {
     setAiDetectionPlayback(id)
   }
 
-  const togglePlaybackFilter = (label: "Person" | "Vehicle", checked: boolean) => {
+  const togglePlaybackFilter = (label: "Person", checked: boolean) => {
     const id = playbackIdFromFilterLabel(label)
     if (checked) {
       setPlayback(id)
@@ -232,10 +223,10 @@ export default function PlaybackSearchPage() {
                 <div>
                   <Label className="text-xs">Other AI detection types</Label>
                   <p className="mt-0.5 text-xs text-muted-foreground">
-                    Person / Vehicle also play their clips (Vehicle → vehicle.mp4)
+                    Person also plays its demo clip
                   </p>
                   <div className="mt-1 flex flex-wrap gap-2">
-                    {(["Person", "Vehicle"] as const).map((d) => {
+                    {(["Person"] as const).map((d) => {
                       const playbackId = playbackIdFromFilterLabel(d)
                       const checked = aiDetectionPlayback === playbackId
                       return (
@@ -282,18 +273,10 @@ export default function PlaybackSearchPage() {
                 <div><Label className="text-xs">Age range (0–100)</Label><Slider value={ageRange} onValueChange={setAgeRange} min={0} max={100} className="mt-1" /></div>
                 <div><Label className="text-xs">Clothing color (upper/lower)</Label><Input type="color" className="h-8 w-12 mt-1 p-0.5" /></div>
                 <div><Label className="text-xs">Height estimate (cm)</Label><Input type="number" placeholder="Min–Max cm" className="h-8 mt-1" /></div>
-                <p className="text-xs font-medium text-muted-foreground mt-2">Vehicle search</p>
-                <div><Label className="text-xs">Plate number (wildcard supported)</Label><Input placeholder="Full or partial" className="h-8 mt-1" /></div>
-                <div><Label className="text-xs">Vehicle type</Label><Select><SelectTrigger className="h-8 mt-1"><SelectValue placeholder="Select vehicle type" /></SelectTrigger><SelectContent>{VEHICLE_TYPES.map((v) => <SelectItem key={v} value={v}>{v}</SelectItem>)}</SelectContent></Select></div>
-                <div><Label className="text-xs">Vehicle color</Label><Input type="color" className="h-8 w-12 mt-1 p-0.5" /></div>
-                <div><Label className="text-xs">Upload vehicle image</Label><Input type="file" accept="image/*" className="h-8 mt-1 text-xs" /></div>
                 <p className="text-xs font-medium text-muted-foreground mt-2">Behavior search *</p>
                 <div className="flex flex-wrap gap-2">{BEHAVIOR_TYPES.map((b) => <label key={b} className="flex items-center gap-1 text-xs"><Checkbox />{b}</label>)}</div>
                 <p className="text-xs font-medium text-muted-foreground mt-2">Object search *</p>
                 <div className="flex flex-wrap gap-2">{OBJECT_TYPES.map((o) => <label key={o} className="flex items-center gap-1 text-xs"><Checkbox />{o}</label>)}</div>
-                <p className="text-xs font-medium text-muted-foreground mt-2">Thermal search</p>
-                <div><Label className="text-xs">Temperature above (°C/°F)</Label><Input type="number" placeholder="Min threshold" className="h-8 mt-1" /></div>
-                <div><Label className="text-xs">Anomaly type</Label><Select><SelectTrigger className="h-8 mt-1"><SelectValue placeholder="Select" /></SelectTrigger><SelectContent>{ANOMALY_TYPES.map((a) => <SelectItem key={a} value={a}>{a}</SelectItem>)}</SelectContent></Select></div>
               </CollapsibleContent>
             </Collapsible>
 
@@ -407,8 +390,8 @@ export default function PlaybackSearchPage() {
                   />
                 ) : (
                   <div className="flex h-full min-h-[200px] items-center justify-center bg-muted/30 px-4 text-center text-sm text-muted-foreground">
-                    Playback video area — open Advanced Search and select Smog, Person, or
-                    Vehicle to play a detection clip
+                    Playback video area — open Advanced Search and select Person to play a
+                    detection clip
                   </div>
                 )}
               </div>

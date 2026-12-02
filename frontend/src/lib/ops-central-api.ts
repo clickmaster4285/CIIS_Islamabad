@@ -544,7 +544,7 @@ export type CityControlBoardDetection = {
 
 export type CityControlBoardDetail = {
   detections: CityControlBoardDetection[]
-  trend: { day: string; people: number; vehicles: number; weapons: number; plates: number }[]
+  trend: { day: string; people: number }[]
   ops_bars: { day: string; seizures: number; detentions: number }[]
 }
 

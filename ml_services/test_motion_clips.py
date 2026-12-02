@@ -24,13 +24,13 @@ def frame(i: int) -> np.ndarray:
     return img
 
 
-def start(at: float, tid: int = 1, gid: str = "GV1") -> dict:
-    return {"event": "start", "at": at, "track_id": tid, "global_object_id": gid, "class_name": "car",
+def start(at: float, tid: int = 1, gid: str = "GP1") -> dict:
+    return {"event": "start", "at": at, "track_id": tid, "global_object_id": gid, "class_name": "person",
             "from_bbox": [10, 10, 40, 40], "to_bbox": [20, 10, 50, 40]}
 
 
-def stop(at: float, tid: int = 1, gid: str = "GV1") -> dict:
-    return {"event": "stop", "at": at, "track_id": tid, "global_object_id": gid, "class_name": "car",
+def stop(at: float, tid: int = 1, gid: str = "GP1") -> dict:
+    return {"event": "stop", "at": at, "track_id": tid, "global_object_id": gid, "class_name": "person",
             "from_bbox": [10, 10, 40, 40], "to_bbox": [100, 10, 130, 40]}
 
 
@@ -56,7 +56,7 @@ class MotionClipRecorderTests(unittest.TestCase):
             for ev in events:
                 (self.moving.add if ev["event"] == "start" else self.moving.discard)(ev["track_id"])
             if events or n % INFER_EVERY == 0:
-                dets = [{"track_id": tid, "class_name": "car", "motion_state": "moving", "bbox": [10 + n, 10, 40 + n, 40]}
+                dets = [{"track_id": tid, "class_name": "person", "motion_state": "moving", "bbox": [10 + n, 10, 40 + n, 40]}
                         for tid in self.moving]
                 self.rec.on_motion("cam-5", dets, events, self.t)
             self.rec.add_frame("cam-5", frame(self.i), self.t)
@@ -82,7 +82,7 @@ class MotionClipRecorderTests(unittest.TestCase):
         self.assertAlmostEqual(c["fps"], FPS, delta=0.5)
         self.assertEqual(c["camera_key"], "cam-5")
         mv = c["movements"][0]
-        self.assertEqual((mv["global_object_id"], mv["still_moving"]), ("GV1", False))
+        self.assertEqual((mv["global_object_id"], mv["still_moving"]), ("GP1", False))
         self.assertEqual(mv["to_bbox"][0], 100)
         cid = c["clip_id"]
         self.assertGreater(self.rec.file_path(cid, "video").stat().st_size, 0)
@@ -109,7 +109,7 @@ class MotionClipRecorderTests(unittest.TestCase):
         self.assertTrue(all(c["duration_sec"] <= 30.5 for c in clips))
         second = clips[1]["movements"][0]
         self.assertTrue(second["still_moving"])
-        self.assertEqual(second["global_object_id"], "GV1")
+        self.assertEqual(second["global_object_id"], "GP1")
         # Part 2 starts where part 1 left the object
         self.assertEqual(second["from_bbox"], clips[0]["movements"][0]["to_bbox"])
 
@@ -119,7 +119,7 @@ class MotionClipRecorderTests(unittest.TestCase):
         self.run_for(20, {0: [start(t0)], 3: [start(t0, tid=2, gid="GP4")], 16: [stop(t0 + 2), stop(t0 + 2, tid=2, gid="GP4")]})
         clips = self.flush()
         self.assertEqual(len(clips), 1)
-        self.assertEqual(sorted(m["global_object_id"] for m in clips[0]["movements"]), ["GP4", "GV1"])
+        self.assertEqual(sorted(m["global_object_id"] for m in clips[0]["movements"]), ["GP1", "GP4"])
 
     def test_bad_clip_ids_are_rejected(self):
         self.assertIsNone(self.rec.file_path("../../etc/passwd", "video"))
@@ -133,7 +133,7 @@ class MotionClipRecorderTests(unittest.TestCase):
         self.assertEqual((meta["source_width"], meta["clip_width"]), (160, 160))
 
 
-def small_stop(at: float, tid: int = 1, gid: str = "GV1", cls: str = "car") -> dict:
+def small_stop(at: float, tid: int = 1, gid: str = "GP1", cls: str = "person") -> dict:
     # 4 px on a 160x120 frame (diagonal 200) = 2% → too small to keep
     return {"event": "stop", "at": at, "track_id": tid, "global_object_id": gid, "class_name": cls,
             "from_bbox": [10, 10, 40, 40], "to_bbox": [14, 10, 44, 40]}
@@ -162,7 +162,7 @@ class RealMovementFilterClipTests(unittest.TestCase):
                           16: [stop(t0 + 2), small_stop(t0 + 2, tid=2, gid="GP4", cls="person")]})
         clips = self.flush()
         self.assertEqual(len(clips), 1)
-        self.assertEqual([m["global_object_id"] for m in clips[0]["movements"]], ["GV1"])
+        self.assertEqual([m["global_object_id"] for m in clips[0]["movements"]], ["GP1"])
 
 
 @unittest.skipUnless(_resolve_ffmpeg_path(), "ffmpeg not installed")
@@ -229,11 +229,16 @@ class FramePoseClipTests(unittest.TestCase):
 
 @unittest.skipUnless(_resolve_ffmpeg_path(), "ffmpeg not installed")
 class DangerClipTests(unittest.TestCase):
-    """A weapon / fire in view starts a clip at once, even when nothing moves."""
+    """A configured danger class in view starts a clip at once, even when nothing moves."""
 
-    setUp = MotionClipRecorderTests.setUp
     tearDown = MotionClipRecorderTests.tearDown
     flush = MotionClipRecorderTests.flush
+
+    def setUp(self):
+        MotionClipRecorderTests.setUp(self)
+        cfg = ClipConfig(fps=FPS, preroll_sec=5.0, postroll_sec=2.0, min_sec=10.0, max_sec=30.0, out_dir=self.dir,
+                         pixel_trigger=False, danger_classes=frozenset({"cell phone"}))
+        self.rec = MotionClipRecorder(cfg, ffmpeg_path=_resolve_ffmpeg_path)
 
     def feed(self, seconds: float, danger: list[dict] | None = None):
         for n in range(int(seconds * FPS)):
@@ -244,44 +249,52 @@ class DangerClipTests(unittest.TestCase):
             self.t += 1 / FPS
             self.i += 1
 
-    def test_still_gun_gives_danger_clip(self):
+    def test_still_object_gives_danger_clip(self):
         self.feed(6)
-        gun = {"class_name": "gun", "model": "weapon", "confidence": 0.8, "bbox": [50, 50, 60, 60]}
-        self.feed(4, [gun])   # gun in view 4 s, never moves
-        self.feed(12)         # gone
+        phone = {"class_name": "cell phone", "model": "coco", "confidence": 0.8, "bbox": [50, 50, 60, 60]}
+        self.feed(4, [phone])   # in view 4 s, never moves
+        self.feed(12)           # gone
         clips = self.flush()
         self.assertEqual(len(clips), 1)
         c = clips[0]
         self.assertEqual(c["trigger"], "danger")
         mv = c["movements"][0]
-        self.assertEqual((mv["class_name"], mv["danger"], mv["track_id"], mv["still_moving"]), ("gun", True, None, False))
+        self.assertEqual((mv["class_name"], mv["danger"], mv["track_id"], mv["still_moving"]),
+                         ("cell phone", True, None, False))
 
-    def test_gun_left_in_place_gives_only_one_clip(self):
+    def test_object_left_in_place_gives_only_one_clip(self):
         self.feed(6)
-        gun = {"class_name": "handgun", "model": "weapon", "bbox": [50, 50, 60, 60]}
-        self.feed(70, [gun])          # on the desk for 70 s
-        self.feed(3)                  # flicker: missed for 3 s
-        self.feed(20, [gun])          # back at the same spot
+        phone = {"class_name": "cell phone", "bbox": [50, 50, 60, 60]}
+        self.feed(70, [phone])          # on the desk for 70 s
+        self.feed(3)                    # flicker: missed for 3 s
+        self.feed(20, [phone])          # back at the same spot
         self.feed(12)
         self.assertEqual(len(self.flush()), 1)
 
-    def test_gun_that_moves_gets_a_new_clip(self):
+    def test_object_that_moves_gets_a_new_clip(self):
         self.feed(6)
-        self.feed(4, [{"class_name": "handgun", "model": "weapon", "bbox": [10, 10, 30, 30]}])
+        self.feed(4, [{"class_name": "cell phone", "bbox": [10, 10, 30, 30]}])
         self.feed(12)
-        self.feed(4, [{"class_name": "handgun", "model": "weapon", "bbox": [110, 60, 130, 80]}])
+        self.feed(4, [{"class_name": "cell phone", "bbox": [110, 60, 130, 80]}])
         self.feed(12)
         self.assertEqual(len(self.flush()), 2)
 
-    def test_fire_is_danger_and_person_is_not(self):
-        self.assertEqual(self.rec.danger_class({"class_name": "fire", "model": "smoke"}), "fire")
-        self.assertEqual(self.rec.danger_class({"class_name": "heavy-weapon"}), "heavy-weapon")
+    def test_only_configured_classes_are_danger(self):
+        self.assertEqual(self.rec.danger_class({"class_name": "cell phone"}), "cell phone")
         self.assertEqual(self.rec.danger_class({"class_name": "person", "model": "coco"}), "")
+        self.assertEqual(self.rec.danger_class({"class_name": "gun", "model": "weapon"}), "")
+
+    def test_no_danger_classes_by_default(self):
+        rec = MotionClipRecorder(ClipConfig(out_dir=self.dir))
+        self.assertEqual(rec.danger_class({"class_name": "cell phone"}), "")
+        self.assertEqual(rec.danger_class({"class_name": "gun", "model": "weapon"}), "")
 
     def test_danger_ignores_cooldown(self):
-        rec = MotionClipRecorder(ClipConfig(cooldown_sec=999, out_dir=self.dir, pixel_trigger=False), ffmpeg_path=_resolve_ffmpeg_path)
+        rec = MotionClipRecorder(ClipConfig(cooldown_sec=999, out_dir=self.dir, pixel_trigger=False,
+                                            danger_classes=frozenset({"cell phone"})),
+                                 ffmpeg_path=_resolve_ffmpeg_path)
         rec._cameras["cam-5"] = __import__("motion_clips")._Camera(cooldown_until=self.t + 999)
-        rec.on_motion("cam-5", [], [], self.t, [{"class_name": "fire", "bbox": [1, 1, 5, 5]}])
+        rec.on_motion("cam-5", [], [], self.t, [{"class_name": "cell phone", "bbox": [1, 1, 5, 5]}])
         self.assertIsNotNone(rec._cameras["cam-5"].recording)
 
 
@@ -301,18 +314,13 @@ class RealMovementRuleTests(unittest.TestCase):
     def real(self, mv) -> bool:
         return self.rec.is_real_move(mv, 600, 800)
 
-    def test_object_needs_5_percent(self):
-        self.assertFalse(self.real(self.mv("car", dx=40)))   # 4%
-        self.assertTrue(self.real(self.mv("car", dx=55)))    # 5.5%
-
     def test_person_needs_5_percent(self):
         self.assertFalse(self.real(self.mv("person", dx=40)))  # 4%
         self.assertTrue(self.real(self.mv("person", dx=55)))   # 5.5%
 
-    def test_vehicle_types_need_5_percent(self):
-        for cls in ("truck", "motorcycle", "microbus", "pickup-van"):
-            self.assertFalse(self.real(self.mv(cls, dx=40)), cls)
-            self.assertTrue(self.real(self.mv(cls, dx=55)), cls)
+    def test_vehicles_make_no_clip(self):
+        for cls in ("car", "truck", "motorcycle"):
+            self.assertFalse(self.real(self.mv(cls, dx=200)), cls)
 
     def test_hand_wave_does_not_count(self):
         # Arm raised above the head: box grows upward, feet stay where they are
@@ -345,9 +353,11 @@ class RealMovementRuleTests(unittest.TestCase):
         self.assertTrue(self.real(self.mv("person", grow=0.6)))
         self.assertFalse(self.real(self.mv("person", grow=1.2)))  # standing up / leaning
 
-    def test_weapons_always_kept(self):
-        self.assertTrue(self.real(self.mv("heavy-weapon", dx=1)))
-        self.assertTrue(self.real(self.mv("gun")))
+    def test_keep_always_classes_are_off_by_default(self):
+        self.assertFalse(self.real(self.mv("gun")))
+        rec = MotionClipRecorder(ClipConfig(out_dir=tempfile.gettempdir(),
+                                            keep_always_classes=frozenset({"cell phone"})))
+        self.assertTrue(rec.is_real_move(self.mv("cell phone", dx=1), 600, 800))
 
     def test_other_object_start_does_not_open_a_recording(self):
         ev = {"event": "start", "at": 1.0, "track_id": 9, "class_name": "cell phone",
@@ -358,7 +368,7 @@ class RealMovementRuleTests(unittest.TestCase):
         self.assertIsNotNone(self.rec._cameras["cam-x"].recording)
 
     def test_unknown_size_is_kept(self):
-        self.assertTrue(self.rec.is_real_move(self.mv("car", dx=1), 0, 0))
+        self.assertTrue(self.rec.is_real_move(self.mv("person", dx=1), 0, 0))
 
     def test_zero_threshold_keeps_everything(self):
         rec = MotionClipRecorder(ClipConfig(keep_min_pct=0, keep_person_pct=0, out_dir=tempfile.gettempdir()))
@@ -460,7 +470,7 @@ class PixelTriggerClipTests(unittest.TestCase):
 
 
 class ManyMoversTests(unittest.TestCase):
-    """Several people / vehicles moving on one camera at once all go into the clip."""
+    """Several people moving on one camera at once all go into the clip."""
 
     def setUp(self):
         self.rec = MotionClipRecorder(ClipConfig(out_dir=tempfile.mkdtemp()))
@@ -482,13 +492,13 @@ class ManyMoversTests(unittest.TestCase):
         r = self.rec
         r.on_motion(self.cam, [], [self.ev("start", 1, 1, "g:GP1", 100, 140),
                                    self.ev("start", 1, 2, "g:GP2", 1100, 1060),
-                                   self.ev("start", 2, 3, "g:GV3", 600, 640, cls="car")], 2)
-        r.on_motion(self.cam, [self.det(1, "g:GP1", 500), self.det(2, "g:GP2", 600), self.det(3, "g:GV3", 1000)], [], 6)
+                                   self.ev("start", 2, 3, "g:GP3", 600, 640)], 2)
+        r.on_motion(self.cam, [self.det(1, "g:GP1", 500), self.det(2, "g:GP2", 600), self.det(3, "g:GP3", 1000)], [], 6)
         r.on_motion(self.cam, [], [self.ev("stop", 7, 1, "g:GP1", 100, 520), self.ev("stop", 7, 2, "g:GP2", 1100, 580),
-                                   self.ev("stop", 7, 3, "g:GV3", 600, 1010, cls="car")], 7)
+                                   self.ev("stop", 7, 3, "g:GP3", 600, 1010)], 7)
         rec = self.recording()
         rec.source_size = (1280, 720)
-        self.assertEqual(sorted(mv.key for mv in r.real_movements(rec)), ["g:GP1", "g:GP2", "g:GV3"])
+        self.assertEqual(sorted(mv.key for mv in r.real_movements(rec)), ["g:GP1", "g:GP2", "g:GP3"])
 
     def test_lasting_id_given_while_walking_keeps_the_movement(self):
         r = self.rec
