@@ -110,13 +110,22 @@ class OnnxPoseModel:
             if holder is None:
                 print("[pose] ORT session not found — keeping Ultralytics defaults")
                 return
+            current = holder.session.get_providers()[0]
+            if current != "CPUExecutionProvider":
+                # Ultralytics already put it on the GPU (CUDA on the Linux servers) and bound
+                # its I/O to that session: keep it.
+                print(f"[pose] ONNX session on {current}")
+                return
             opts = ort.SessionOptions()
             opts.intra_op_num_threads = max(1, int(_env_float("ML_POSE_ORT_THREADS", 2)))
             opts.inter_op_num_threads = 1
             opts.add_session_config_entry("session.intra_op.allow_spinning", "0")
             providers = ["CPUExecutionProvider"]
-            if os.getenv("ML_POSE_DML", "true").strip().lower() in ("1", "true", "yes") and (
-                "DmlExecutionProvider" in ort.get_available_providers()
+            available = ort.get_available_providers()
+            if "CUDAExecutionProvider" in available:
+                providers = ["CUDAExecutionProvider", "CPUExecutionProvider"]
+            elif os.getenv("ML_POSE_DML", "true").strip().lower() in ("1", "true", "yes") and (
+                "DmlExecutionProvider" in available
             ):
                 opts.enable_mem_pattern = False
                 opts.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
