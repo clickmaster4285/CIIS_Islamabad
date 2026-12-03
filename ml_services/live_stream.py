@@ -405,6 +405,68 @@ def _rtsp_scale_filter(use_cuda_scale: bool) -> str | None:
     return f"scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2"
 
 
+def _raw_nv12_enabled() -> bool:
+    """GPU path: NVDEC → scale_cuda (NV12) → raw pipe. No MJPEG encode/decode on CPU."""
+    return str(os.getenv("ML_FFMPEG_RAW_NV12", "true") or "true").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+        "on",
+    )
+
+
+def _probe_video_size(ffmpeg_path: str, rtsp_url: str) -> tuple[int, int] | None:
+    """Source resolution via ffprobe (used to keep aspect ratio for the raw GPU path)."""
+    probe = shutil.which("ffprobe")
+    if not probe and ffmpeg_path:
+        cand = Path(ffmpeg_path).with_name("ffprobe")
+        probe = str(cand) if cand.exists() else None
+    if not probe:
+        return None
+    try:
+        out = subprocess.run(
+            [
+                probe,
+                "-v",
+                "error",
+                "-rtsp_transport",
+                "tcp",
+                "-timeout",
+                _ffmpeg_socket_timeout_us(),
+                "-select_streams",
+                "v:0",
+                "-show_entries",
+                "stream=width,height",
+                "-of",
+                "csv=p=0:s=x",
+                rtsp_url,
+            ],
+            capture_output=True,
+            timeout=20,
+        ).stdout.decode("utf-8", errors="replace")
+        m = re.search(r"(\d+)x(\d+)", out)
+        if m:
+            w, h = int(m.group(1)), int(m.group(2))
+            if w > 0 and h > 0:
+                return w, h
+    except Exception:
+        pass
+    return None
+
+
+def _fit_size(src: tuple[int, int], max_w: int, max_h: int) -> tuple[int, int]:
+    """Aspect-preserving fit inside max_w x max_h, never upscaling; even dimensions."""
+    w, h = src
+    scale = 1.0
+    if max_w > 0:
+        scale = min(scale, max_w / w)
+    if max_h > 0:
+        scale = min(scale, max_h / h)
+    nw = max(2, int(w * scale) // 2 * 2)
+    nh = max(2, int(h * scale) // 2 * 2)
+    return nw, nh
+
+
 class CameraStream:
     """Background reader that keeps the newest frame; reconnects on decode failures."""
 
@@ -610,6 +672,9 @@ class FfmpegCameraStream:
         # Prefer GPU scale when NVDEC is on; fall back to CPU scale on ffmpeg errors.
         # Native/4K path skips FFmpeg scale entirely.
         self._use_cuda_scale = self._use_nvdec and not self.keep_native
+        # Raw NV12 GPU path (decode+scale on GPU, no JPEG round-trip on CPU).
+        self._raw = _raw_nv12_enabled()
+        self._raw_size: tuple[int, int] | None = None
         self._last_stderr = ""
         # Stall watchdog: wall time the current ffmpeg started / last produced a frame.
         self._proc_started_at = 0.0
@@ -649,6 +714,36 @@ class FfmpegCameraStream:
             "-threads",
             _ffmpeg_threads(),
         ]
+        if self._raw_active():
+            rw, rh = self._raw_size  # type: ignore[misc]
+            vf = f"scale_cuda=w={rw}:h={rh}:format=nv12,hwdownload,format=nv12"
+            fps_args, fps_filter = _ingest_fps_args(self.ffmpeg_path)
+            if fps_filter:
+                vf = f"{vf},{fps_filter}"
+            return cmd + [
+                "-hwaccel",
+                "cuda",
+                "-hwaccel_device",
+                _cuda_device_index(),
+                "-hwaccel_output_format",
+                "cuda",
+                "-fflags",
+                "nobuffer+discardcorrupt+genpts",
+                "-flags",
+                "low_delay",
+                *_rtsp_stream_input_flags(self.ffmpeg_path),
+                "-i",
+                self.rtsp_url,
+                "-an",
+                "-vf",
+                vf,
+                *fps_args,
+                "-f",
+                "rawvideo",
+                "-pix_fmt",
+                "nv12",
+                "-",
+            ]
         if self._use_nvdec:
             cmd += [
                 "-hwaccel",
@@ -720,6 +815,39 @@ class FfmpegCameraStream:
         except Exception:
             pass
 
+    def _raw_active(self) -> bool:
+        return bool(self._raw and self._use_nvdec and self._raw_size)
+
+    def _ensure_raw_size(self) -> None:
+        """Resolve the raw output size once (aspect-fit to ML_RTSP_SCALE_*, or native)."""
+        if not (self._raw and self._use_nvdec) or self._raw_size:
+            return
+        src = _probe_video_size(self.ffmpeg_path, self.rtsp_url)
+        if self.keep_native:
+            if not src:
+                return  # unknown native size → MJPEG path this attempt
+            size = (src[0] // 2 * 2, src[1] // 2 * 2)
+        else:
+            sw, sh = _rtsp_scale_size()
+            if sw <= 0 and sh <= 0:
+                sw, sh = 1280, 720
+            if src:
+                size = _fit_size(src, sw, sh)
+            else:
+                size = (sw or 1280, sh or 720)
+        self._raw_size = size
+        print(f"[live] {self.label} GPU raw NV12 path {size[0]}x{size[1]} (source {src})")
+
+    def _maybe_fallback_raw(self) -> None:
+        """If the raw GPU path errors (scale_cuda/hwdownload), use the MJPEG path instead."""
+        if not self._raw_active():
+            return
+        err = (self._last_stderr or "").lower()
+        markers = ("scale_cuda", "unsupported conversion", "hwdownload", "impossible to convert", "cuda_error")
+        if any(m in err for m in markers):
+            self._raw = False
+            print(f"[live] {self.label} raw GPU path failed ({err[:120]}) — falling back to MJPEG")
+
     def _maybe_fallback_cpu_scale(self) -> None:
         """If scale_cuda fails, switch to CPU scale on next reconnect."""
         err = (self._last_stderr or "").lower()
@@ -753,6 +881,40 @@ class FfmpegCameraStream:
                 proc.kill()
             except Exception:
                 pass
+
+    def _read_raw_nv12(self, proc: subprocess.Popen, decode_tag: str) -> None:
+        """Read fixed-size NV12 frames from ffmpeg; NV12→BGR is one cheap cv2 call."""
+        w, h = self._raw_size  # type: ignore[misc]
+        frame_bytes = w * h * 3 // 2
+        buf = bytearray(frame_bytes)
+        mv = memoryview(buf)
+        metrics = get_live_metrics()
+        stdout = proc.stdout
+        while self.running and proc.poll() is None:
+            got = 0
+            try:
+                while got < frame_bytes:
+                    n = stdout.readinto(mv[got:])  # type: ignore[union-attr]
+                    if not n:
+                        break
+                    got += n
+            except Exception:
+                break
+            if got < frame_bytes:
+                break  # EOF / killed → reconnect path
+            t0 = time.perf_counter()
+            yuv = np.frombuffer(buf, dtype=np.uint8).reshape(h * 3 // 2, w)
+            frame = cv2.cvtColor(yuv, cv2.COLOR_YUV2BGR_NV12)  # new array; buf reusable
+            metrics.record_stage("acquire.raw_nv12_convert", time.perf_counter() - t0)
+            if not self._logged_res:
+                self._logged_res = True
+                print(f"[live] {self.label} capture {w}x{h} ({decode_tag})")
+            with self.lock:
+                self.frame = frame
+                self.frame_seq += 1
+                self.frame_ts = time.time()
+                self.connected = True
+            self._fail_streak = 0
 
     def _decode_mjpeg_buffer(self, buffer: bytearray) -> np.ndarray | None:
         metrics = get_live_metrics()
@@ -805,37 +967,46 @@ class FfmpegCameraStream:
                 decode_tag += "+scale_cuda"
             elif sw or sh:
                 decode_tag += "+scale"
+            if self._use_nvdec and self._raw:
+                self._ensure_raw_size()
+                if self._raw_active():
+                    decode_tag = "ffmpeg+nvdec+scale_cuda+raw_nv12"
             try:
                 self._last_stderr = ""
                 self._proc_started_at = time.time()
-                self._proc = subprocess.Popen(
+                # Keep a local handle: _stop_proc()/stall watchdog may clear self._proc
+                # from another thread at any moment (was: AttributeError on .stdout).
+                proc = subprocess.Popen(
                     self._ffmpeg_cmd(),
                     stdout=subprocess.PIPE,
                     stderr=subprocess.PIPE,
                     bufsize=0,
                 )
+                self._proc = proc
                 threading.Thread(
                     target=self._drain_stderr,
-                    args=(self._proc,),
+                    args=(proc,),
                     daemon=True,
                     name=f"fferr-{self.label}",
                 ).start()
-            except OSError as exc:
+            except Exception as exc:
                 print(f"[live] Failed to open {self.label} ({decode_tag}): {redact_url(str(exc))}")
                 self.connected = False
                 time.sleep(self._open_retry_delay)
                 continue
 
-            if not self._proc.stdout:
+            if not proc.stdout:
                 self._stop_proc()
                 time.sleep(self._open_retry_delay)
                 continue
 
+            if self._raw_active():
+                self._read_raw_nv12(proc, decode_tag)
             buffer = bytearray()
             self._fail_streak = 0
-            while self.running and self._proc.poll() is None:
+            while self.running and not self._raw_active() and proc.poll() is None:
                 try:
-                    chunk = self._proc.stdout.read(8192)
+                    chunk = proc.stdout.read(8192)
                 except Exception:
                     chunk = b""
                 if not chunk:
@@ -867,6 +1038,7 @@ class FfmpegCameraStream:
             self.connected = False
             if self.running:
                 err_hint = (self._last_stderr or "").strip()
+                self._maybe_fallback_raw()
                 self._maybe_fallback_cpu_scale()
                 if err_hint:
                     print(f"[live] Reconnecting {self.label} ({decode_tag}): {err_hint}")

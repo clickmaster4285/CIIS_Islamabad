@@ -80,9 +80,11 @@ def _slot_tracker(args: IterableSimpleNamespace, counter: _CameraIdCounter) -> B
     class _SlotBYTETracker(BYTETracker):
         track_class = _SlotSTrack
 
-        @staticmethod
-        def reset_id() -> None:  # never reset the shared global counter
-            return None
+        def reset_id(self) -> None:
+            # Never restart the shared per-camera counter. Newer ultralytics (>= ~8.4.2xx) creates
+            # self._ids here and assigns track.next_id = self._ids.__next__ in update(), bypassing
+            # _SlotSTrack.next_id, so feed that iterator from the camera counter too.
+            self._ids = iter(counter.next, None)
 
     return _SlotBYTETracker(args=args)
 
