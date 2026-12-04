@@ -62,6 +62,7 @@ class NvrSerializer(serializers.ModelSerializer):
             "name",
             "ip_address",
             "port",
+            "http_port",
             "username",
             "password",
             "password_set",

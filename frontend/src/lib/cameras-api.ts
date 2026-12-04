@@ -50,6 +50,7 @@ export type NvrRecord = {
   name: string;
   ip_address: string;
   port: number;
+  http_port: number;
   username: string;
   password_set: boolean;
   brand: NvrBrand;
@@ -66,6 +67,7 @@ export type NvrWritePayload = {
   name: string;
   ip_address: string;
   port?: number;
+  http_port?: number;
   username?: string;
   password?: string;
   brand?: NvrBrand;
@@ -446,6 +448,27 @@ export async function bulkCreateCameras(
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(formatApiError(data, "Bulk camera creation failed"));
+  return data;
+}
+
+/** Read the channel list from the NVR itself and save every camera not yet added. */
+export async function syncNvrCameras(
+  nvrId: number,
+  payload: { purposes?: CameraPurpose[]; zone?: string; update_names?: boolean } = {}
+): Promise<{
+  discovered_count: number
+  created: CameraRecord[]
+  count: number
+  updated_channels: number[]
+  skipped_channels: number[]
+}> {
+  const res = await fetch(`${API}/nvrs/${nvrId}/sync-cameras/`, {
+    method: "POST",
+    headers: getAuthHeaders(),
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(formatApiError(data, "Could not fetch cameras from the NVR"));
   return data;
 }
 

@@ -599,7 +599,6 @@ const ALL_NAV_ITEMS: (NavItem | NavGroup)[] = [
     label: "Human Resource",
     children: [
       { label: "Employees", href: ROUTES.EMPLOYEES },
-      { label: "Mobile Alerts", href: ROUTES.MOBILE_ALERTS },
       // { label: "Phone Activity", href: ROUTES.PHONE_ACTIVITY },
       { label: "Face Enrollment", href: ROUTES.FACE_ENROLLMENT },
       { label: "Attendance Monitor", href: ROUTES.ATTENDANCE_MONITOR },
@@ -656,7 +655,6 @@ const ALL_NAV_ITEMS: (NavItem | NavGroup)[] = [
           { label: "Find in Video", href: ROUTES.VIDEO_IMAGE_SEARCH },
           { label: "Video AI Test", href: ROUTES.VIDEO_AI_TEST },
           { label: "Person Journey", href: ROUTES.PERSON_JOURNEY },
-          { label: "GPS Tracking", href: ROUTES.GPS_TRACKING },
           { label: "Anomaly Detection", href: ROUTES.ANOMALY_DETECTION },
         ],
       },
@@ -1019,7 +1017,6 @@ export const GUARD_NAV_SECTIONS: NavSection[] = presentSections([
   { title: "Visitor Management", items: [VISITOR_MANAGEMENT_NAV] },
   { title: "Vehicle Management", items: [VEHICLE_MANAGEMENT_NAV] },
   { title: "Incident Management", items: [{ label: "Incident Creation", href: ROUTES.INCIDENT_CREATION }] },
-  { title: "GPS Tracking", items: [{ label: "GPS Tracking", href: ROUTES.GPS_TRACKING }] },
 ])
 
 /** Shown when a non-admin has no custom grants and no role-default template. */

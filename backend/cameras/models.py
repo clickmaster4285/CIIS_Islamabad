@@ -91,6 +91,10 @@ class Nvr(models.Model):
     name = models.CharField(max_length=150)
     ip_address = models.CharField(max_length=45)
     port = models.PositiveIntegerField(default=554)
+    http_port = models.PositiveIntegerField(
+        default=80,
+        help_text="NVR web/API port (ISAPI / Dahua CGI) used to discover camera channels.",
+    )
     username = models.CharField(max_length=64, default="admin")
     password = EncryptedCharField(max_length=128, blank=True, default="")
     brand = models.CharField(max_length=32, choices=NvrBrand.choices, default=NvrBrand.HIKVISION)

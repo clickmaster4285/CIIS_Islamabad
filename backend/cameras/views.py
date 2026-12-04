@@ -229,6 +229,36 @@ class NvrViewSet(viewsets.ModelViewSet):
     def brands(self, request):
         return Response(nvr_brand_options())
 
+    @action(detail=True, methods=["post"], url_path="sync-cameras")
+    def sync_cameras(self, request, pk=None):
+        """Read the channel list from the NVR itself and save any cameras not yet added."""
+        from .nvr_discovery import NvrDiscoveryError, sync_nvr_cameras
+
+        nvr = self.get_object()
+        _scoped_site_check(request.user, nvr.site)
+        raw_purposes = request.data.get("purposes")
+        purposes = raw_purposes if isinstance(raw_purposes, list) else None
+        zone = str(request.data.get("zone") or "")[:64]
+        update_names = bool(request.data.get("update_names", False))
+        try:
+            result = sync_nvr_cameras(
+                nvr, purposes=purposes, zone=zone, update_names=update_names
+            )
+        except NvrDiscoveryError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
+
+        created = result["created"]
+        return Response(
+            {
+                "discovered_count": len(result["discovered"]),
+                "created": CameraSerializer(created, many=True).data,
+                "count": len(created),
+                "updated_channels": result["updated_channels"],
+                "skipped_channels": result["skipped_channels"],
+            },
+            status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+        )
+
     @action(detail=True, methods=["post"], url_path="bulk-cameras")
     def bulk_cameras(self, request, pk=None):
         """Auto-generate camera entries for channels 1..N on this NVR."""

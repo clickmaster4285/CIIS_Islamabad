@@ -1,0 +1,7166 @@
+{
+  "video_path": "data/sample_videos/synthetic_cctv_lot.mp4",
+  "width": 960,
+  "height": 540,
+  "fps": 10.0,
+  "num_frames": 100,
+  "actors": {
+    "1": "Parked car #1 (STATIONARY, +-2.5px GT jitter)",
+    "2": "Parked car #2 (STATIONARY, +-2.5px GT jitter + car/truck flicker)",
+    "3": "Moving car East->West (frames 10..85, 3-frame pole occlusion 45..47)",
+    "4": "Walking human West->East (frames 5..95, low-conf dip 50..52)",
+    "5": "Multi-phase human: South (10..35) -> Stationary (36..65) -> North-East (66..95)"
+  },
+  "frames": [
+    {
+      "frame_idx": 0,
+      "timestamp_s": 0.0,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.91,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            111.69,
+            95.79,
+            228.99,
+            153.97
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.908,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            715.31,
+            399.43,
+            834.14,
+            461.75
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 1,
+      "timestamp_s": 0.1,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.873,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            114.13,
+            94.72,
+            229.61,
+            155.72
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.833,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            714.27,
+            395.82,
+            837.64,
+            462.66
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 2,
+      "timestamp_s": 0.2,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.908,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            111.27,
+            96.35,
+            229.97,
+            157.39
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.829,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            713.83,
+            395.72,
+            834.27,
+            462.92
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 3,
+      "timestamp_s": 0.3,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.907,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            114.34,
+            93.13,
+            227.35,
+            155.85
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.829,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            712.15,
+            397.88,
+            834.63,
+            462.85
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 4,
+      "timestamp_s": 0.4,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.879,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            113.66,
+            95.0,
+            227.06,
+            157.66
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.89,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            713.44,
+            396.94,
+            836.91,
+            460.2
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 5,
+      "timestamp_s": 0.5,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.858,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            109.54,
+            95.43,
+            228.82,
+            157.03
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 7,
+          "label": "truck",
+          "conf": 0.888,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            713.79,
+            398.34,
+            834.2,
+            460.07
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.903,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            45.93,
+            174.16,
+            74.64,
+            232.32
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 6,
+      "timestamp_s": 0.6,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.89,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            112.3,
+            93.02,
+            225.65,
+            155.68
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 7,
+          "label": "truck",
+          "conf": 0.831,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            713.54,
+            399.77,
+            834.67,
+            459.79
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.873,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            54.5,
+            174.39,
+            83.14,
+            232.68
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 7,
+      "timestamp_s": 0.7,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.9,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            111.53,
+            95.57,
+            226.33,
+            153.61
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 7,
+          "label": "truck",
+          "conf": 0.819,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            715.11,
+            397.81,
+            834.31,
+            462.01
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.862,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            64.47,
+            173.87,
+            91.71,
+            231.52
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 8,
+      "timestamp_s": 0.8,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.897,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            111.31,
+            91.94,
+            226.09,
+            158.31
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 7,
+          "label": "truck",
+          "conf": 0.901,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            715.0,
+            396.83,
+            838.35,
+            463.39
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.907,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            72.88,
+            173.45,
+            100.03,
+            232.97
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 9,
+      "timestamp_s": 0.9,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.881,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            110.51,
+            93.03,
+            228.4,
+            154.38
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 7,
+          "label": "truck",
+          "conf": 0.896,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            715.29,
+            399.1,
+            835.66,
+            462.64
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.897,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            82.36,
+            173.0,
+            109.8,
+            230.9
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 10,
+      "timestamp_s": 1.0,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.884,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            111.15,
+            92.22,
+            226.02,
+            156.44
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.827,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            716.13,
+            398.41,
+            835.23,
+            462.45
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.862,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            819.38,
+            268.95,
+            942.85,
+            329.75
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.889,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            89.98,
+            175.05,
+            118.17,
+            231.94
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.854,
+          "expected_state": "MOVING",
+          "expected_direction": "S",
+          "bbox": [
+            265.49,
+            152.06,
+            293.82,
+            208.56
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 11,
+      "timestamp_s": 1.1,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.914,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            113.98,
+            92.2,
+            228.27,
+            154.04
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.877,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            712.91,
+            398.8,
+            837.13,
+            463.34
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.87,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            808.25,
+            268.19,
+            929.61,
+            331.16
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.88,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            99.79,
+            174.74,
+            126.56,
+            233.09
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.856,
+          "expected_state": "MOVING",
+          "expected_direction": "S",
+          "bbox": [
+            266.05,
+            158.27,
+            295.31,
+            215.99
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 12,
+      "timestamp_s": 1.2,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.844,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            111.68,
+            96.46,
+            229.96,
+            157.24
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.899,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            715.97,
+            398.09,
+            835.08,
+            463.36
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.92,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            796.62,
+            267.78,
+            921.74,
+            330.29
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.925,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            107.38,
+            173.09,
+            136.79,
+            231.17
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.846,
+          "expected_state": "MOVING",
+          "expected_direction": "S",
+          "bbox": [
+            266.3,
+            167.12,
+            293.09,
+            223.43
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 13,
+      "timestamp_s": 1.3,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.91,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            114.36,
+            94.0,
+            226.22,
+            153.57
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.833,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            712.16,
+            398.89,
+            834.11,
+            462.03
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.922,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            786.24,
+            268.1,
+            910.91,
+            331.65
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.909,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            116.11,
+            173.1,
+            146.03,
+            231.75
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.857,
+          "expected_state": "MOVING",
+          "expected_direction": "S",
+          "bbox": [
+            265.97,
+            174.49,
+            295.37,
+            231.36
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 14,
+      "timestamp_s": 1.4,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.923,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            109.62,
+            94.28,
+            228.67,
+            154.03
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.824,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            713.6,
+            400.33,
+            836.48,
+            464.17
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.932,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            774.9,
+            269.85,
+            897.55,
+            329.83
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.916,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            126.71,
+            173.36,
+            154.07,
+            232.25
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.908,
+          "expected_state": "MOVING",
+          "expected_direction": "S",
+          "bbox": [
+            266.31,
+            180.74,
+            293.62,
+            238.78
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 15,
+      "timestamp_s": 1.5,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.899,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            113.84,
+            93.77,
+            226.74,
+            154.68
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 7,
+          "label": "truck",
+          "conf": 0.885,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            715.58,
+            396.03,
+            833.83,
+            462.47
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.873,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            765.97,
+            268.43,
+            887.93,
+            332.26
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.863,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            134.48,
+            173.17,
+            162.08,
+            230.85
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.835,
+          "expected_state": "MOVING",
+          "expected_direction": "S",
+          "bbox": [
+            265.02,
+            186.66,
+            294.27,
+            246.54
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 16,
+      "timestamp_s": 1.6,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.875,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            111.09,
+            94.02,
+            229.88,
+            157.76
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 7,
+          "label": "truck",
+          "conf": 0.814,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            712.41,
+            396.68,
+            834.75,
+            462.36
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.897,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            752.65,
+            268.62,
+            878.07,
+            329.81
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.917,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            142.92,
+            175.02,
+            171.04,
+            232.82
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.911,
+          "expected_state": "MOVING",
+          "expected_direction": "S",
+          "bbox": [
+            267.44,
+            195.91,
+            294.84,
+            253.43
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 17,
+      "timestamp_s": 1.7,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.91,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            110.17,
+            94.18,
+            228.07,
+            157.79
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 7,
+          "label": "truck",
+          "conf": 0.856,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            713.43,
+            398.7,
+            834.83,
+            460.2
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.903,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            742.75,
+            268.2,
+            866.6,
+            330.6
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.876,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            152.71,
+            174.45,
+            180.51,
+            233.08
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.912,
+          "expected_state": "MOVING",
+          "expected_direction": "S",
+          "bbox": [
+            265.94,
+            201.49,
+            294.11,
+            261.05
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 18,
+      "timestamp_s": 1.8,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.899,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            113.52,
+            94.16,
+            228.66,
+            154.94
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 7,
+          "label": "truck",
+          "conf": 0.883,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            712.51,
+            398.97,
+            837.8,
+            460.16
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.915,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            731.79,
+            269.68,
+            855.75,
+            332.31
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.861,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            163.1,
+            174.72,
+            190.22,
+            232.68
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.902,
+          "expected_state": "MOVING",
+          "expected_direction": "S",
+          "bbox": [
+            267.34,
+            209.26,
+            294.27,
+            266.79
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 19,
+      "timestamp_s": 1.9,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.895,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            110.36,
+            94.32,
+            228.36,
+            155.83
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 7,
+          "label": "truck",
+          "conf": 0.862,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            715.32,
+            399.5,
+            835.96,
+            462.5
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.944,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            720.86,
+            267.85,
+            844.76,
+            331.47
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.883,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            170.66,
+            174.41,
+            197.6,
+            232.96
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.899,
+          "expected_state": "MOVING",
+          "expected_direction": "S",
+          "bbox": [
+            265.31,
+            216.59,
+            293.44,
+            273.97
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 20,
+      "timestamp_s": 2.0,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.853,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            114.18,
+            93.69,
+            227.42,
+            157.15
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.865,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            716.18,
+            399.4,
+            835.9,
+            461.38
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.949,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            711.65,
+            270.35,
+            833.86,
+            332.05
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.901,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            178.09,
+            174.21,
+            207.45,
+            230.83
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.871,
+          "expected_state": "MOVING",
+          "expected_direction": "S",
+          "bbox": [
+            266.98,
+            223.39,
+            293.88,
+            281.83
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 21,
+      "timestamp_s": 2.1,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.867,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            114.09,
+            95.41,
+            226.05,
+            158.49
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.898,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            712.92,
+            399.68,
+            834.03,
+            464.5
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.92,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            701.45,
+            267.77,
+            826.19,
+            329.59
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.869,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            187.14,
+            174.66,
+            215.28,
+            232.99
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.889,
+          "expected_state": "MOVING",
+          "expected_direction": "S",
+          "bbox": [
+            264.61,
+            229.52,
+            292.65,
+            289.32
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 22,
+      "timestamp_s": 2.2,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.912,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            110.69,
+            95.75,
+            225.79,
+            157.5
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.903,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            715.36,
+            398.99,
+            837.69,
+            459.7
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.878,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            688.87,
+            269.01,
+            814.74,
+            331.39
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.918,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            196.17,
+            174.56,
+            224.26,
+            231.45
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.894,
+          "expected_state": "MOVING",
+          "expected_direction": "S",
+          "bbox": [
+            267.44,
+            238.33,
+            292.66,
+            296.35
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 23,
+      "timestamp_s": 2.3,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.844,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            113.92,
+            95.05,
+            226.37,
+            153.96
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.828,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            716.4,
+            397.79,
+            837.42,
+            462.68
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.912,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            677.94,
+            270.34,
+            802.4,
+            331.23
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.906,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            206.36,
+            175.06,
+            233.16,
+            232.02
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.866,
+          "expected_state": "MOVING",
+          "expected_direction": "S",
+          "bbox": [
+            265.92,
+            244.86,
+            292.9,
+            303.33
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 24,
+      "timestamp_s": 2.4,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.867,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            111.64,
+            94.55,
+            228.67,
+            155.56
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.851,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            712.59,
+            398.44,
+            835.09,
+            459.68
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.898,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            668.92,
+            268.18,
+            793.22,
+            331.2
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.906,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            215.36,
+            174.37,
+            242.56,
+            232.69
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.879,
+          "expected_state": "MOVING",
+          "expected_direction": "S",
+          "bbox": [
+            265.79,
+            253.38,
+            293.58,
+            311.04
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 25,
+      "timestamp_s": 2.5,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.906,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            113.93,
+            96.11,
+            228.02,
+            156.1
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 7,
+          "label": "truck",
+          "conf": 0.89,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            713.07,
+            399.69,
+            835.97,
+            460.08
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.866,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            659.03,
+            267.67,
+            781.34,
+            330.5
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.864,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            223.55,
+            174.58,
+            250.84,
+            232.79
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.907,
+          "expected_state": "MOVING",
+          "expected_direction": "S",
+          "bbox": [
+            265.62,
+            258.96,
+            294.3,
+            316.86
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 26,
+      "timestamp_s": 2.6,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.873,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            114.29,
+            96.48,
+            229.36,
+            155.05
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 7,
+          "label": "truck",
+          "conf": 0.879,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            715.03,
+            397.44,
+            836.7,
+            459.55
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.879,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            647.08,
+            267.99,
+            770.0,
+            332.01
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.929,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            233.13,
+            174.81,
+            262.18,
+            231.14
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.87,
+          "expected_state": "MOVING",
+          "expected_direction": "S",
+          "bbox": [
+            265.68,
+            265.74,
+            294.77,
+            324.8
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 27,
+      "timestamp_s": 2.7,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.882,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            110.25,
+            92.4,
+            230.04,
+            153.72
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 7,
+          "label": "truck",
+          "conf": 0.833,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            712.96,
+            397.95,
+            836.43,
+            461.97
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.868,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            636.23,
+            270.03,
+            761.41,
+            331.45
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.904,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            242.63,
+            172.94,
+            269.68,
+            232.09
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.86,
+          "expected_state": "MOVING",
+          "expected_direction": "S",
+          "bbox": [
+            267.03,
+            273.95,
+            294.81,
+            333.06
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 28,
+      "timestamp_s": 2.8,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.885,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            114.05,
+            94.44,
+            229.75,
+            155.2
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 7,
+          "label": "truck",
+          "conf": 0.86,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            714.16,
+            396.02,
+            835.49,
+            464.09
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.917,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            625.03,
+            268.52,
+            749.07,
+            329.57
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.924,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            249.88,
+            173.54,
+            278.24,
+            230.82
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.855,
+          "expected_state": "MOVING",
+          "expected_direction": "S",
+          "bbox": [
+            266.61,
+            282.4,
+            295.45,
+            340.36
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 29,
+      "timestamp_s": 2.9,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.883,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            113.31,
+            96.02,
+            229.1,
+            158.32
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 7,
+          "label": "truck",
+          "conf": 0.888,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            715.83,
+            396.07,
+            837.16,
+            461.7
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.91,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            615.46,
+            270.41,
+            740.45,
+            330.36
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.909,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            259.6,
+            173.63,
+            286.1,
+            230.9
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.9,
+          "expected_state": "MOVING",
+          "expected_direction": "S",
+          "bbox": [
+            265.97,
+            290.46,
+            293.89,
+            348.43
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 30,
+      "timestamp_s": 3.0,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.877,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            113.47,
+            91.92,
+            228.28,
+            157.51
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.902,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            715.61,
+            395.68,
+            835.36,
+            459.74
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.87,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            605.53,
+            269.64,
+            729.82,
+            332.1
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.909,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            268.72,
+            172.92,
+            295.36,
+            232.29
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.907,
+          "expected_state": "MOVING",
+          "expected_direction": "S",
+          "bbox": [
+            264.51,
+            296.04,
+            294.53,
+            352.59
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 31,
+      "timestamp_s": 3.1,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.876,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            113.98,
+            94.86,
+            226.69,
+            157.76
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.845,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            715.77,
+            396.99,
+            836.45,
+            461.48
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.885,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            595.16,
+            268.06,
+            716.75,
+            330.53
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.907,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            277.74,
+            175.2,
+            304.51,
+            231.78
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.842,
+          "expected_state": "MOVING",
+          "expected_direction": "S",
+          "bbox": [
+            266.22,
+            304.49,
+            294.6,
+            361.29
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 32,
+      "timestamp_s": 3.2,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.875,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            114.08,
+            93.98,
+            226.17,
+            155.33
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.817,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            712.51,
+            395.59,
+            835.77,
+            462.67
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.891,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            582.76,
+            270.38,
+            707.76,
+            331.12
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.873,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            286.95,
+            173.36,
+            313.58,
+            232.98
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.878,
+          "expected_state": "MOVING",
+          "expected_direction": "S",
+          "bbox": [
+            266.73,
+            310.27,
+            294.46,
+            367.4
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 33,
+      "timestamp_s": 3.3,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.862,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            111.11,
+            92.28,
+            229.87,
+            154.92
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.866,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            715.46,
+            399.42,
+            835.69,
+            461.88
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.95,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            573.52,
+            269.94,
+            698.21,
+            331.86
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.865,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            295.15,
+            173.04,
+            323.37,
+            233.09
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.876,
+          "expected_state": "MOVING",
+          "expected_direction": "S",
+          "bbox": [
+            265.8,
+            316.61,
+            295.38,
+            374.81
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 34,
+      "timestamp_s": 3.4,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.844,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            110.73,
+            91.83,
+            227.78,
+            156.08
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.841,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            711.75,
+            396.06,
+            835.42,
+            459.8
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.923,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            561.12,
+            268.41,
+            685.68,
+            330.75
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.85,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            303.07,
+            174.87,
+            330.8,
+            232.02
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.874,
+          "expected_state": "MOVING",
+          "expected_direction": "S",
+          "bbox": [
+            265.5,
+            324.79,
+            294.84,
+            384.02
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 35,
+      "timestamp_s": 3.5,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.863,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            111.11,
+            92.71,
+            227.9,
+            156.92
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 7,
+          "label": "truck",
+          "conf": 0.833,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            713.15,
+            400.15,
+            833.74,
+            461.8
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.924,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            549.95,
+            267.64,
+            673.91,
+            332.26
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.851,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            312.25,
+            172.88,
+            340.07,
+            232.29
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.852,
+          "expected_state": "MOVING",
+          "expected_direction": "S",
+          "bbox": [
+            266.21,
+            332.27,
+            295.05,
+            388.51
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 36,
+      "timestamp_s": 3.6,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.917,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            112.6,
+            92.31,
+            229.36,
+            157.78
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 7,
+          "label": "truck",
+          "conf": 0.835,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            716.09,
+            397.77,
+            836.52,
+            464.42
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.893,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            541.94,
+            268.46,
+            665.9,
+            331.3
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.867,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            321.79,
+            173.56,
+            348.99,
+            230.87
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.861,
+          "expected_state": "STATIONARY",
+          "expected_direction": null,
+          "bbox": [
+            264.56,
+            331.0,
+            294.68,
+            390.62
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 37,
+      "timestamp_s": 3.7,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.906,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            111.09,
+            95.95,
+            228.47,
+            154.13
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 7,
+          "label": "truck",
+          "conf": 0.824,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            714.97,
+            396.36,
+            836.04,
+            464.46
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.86,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            528.55,
+            270.48,
+            654.25,
+            329.88
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.922,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            330.91,
+            174.09,
+            358.29,
+            231.46
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.835,
+          "expected_state": "STATIONARY",
+          "expected_direction": null,
+          "bbox": [
+            266.28,
+            331.38,
+            294.49,
+            391.01
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 38,
+      "timestamp_s": 3.8,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.842,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            112.48,
+            92.66,
+            229.87,
+            154.77
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 7,
+          "label": "truck",
+          "conf": 0.871,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            714.27,
+            397.48,
+            836.89,
+            463.13
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.911,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            519.78,
+            270.45,
+            642.76,
+            331.04
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.851,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            339.71,
+            174.05,
+            366.78,
+            231.03
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.91,
+          "expected_state": "STATIONARY",
+          "expected_direction": null,
+          "bbox": [
+            265.69,
+            332.55,
+            292.95,
+            391.38
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 39,
+      "timestamp_s": 3.9,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.856,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            110.5,
+            95.79,
+            230.06,
+            154.56
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 7,
+          "label": "truck",
+          "conf": 0.857,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            715.17,
+            399.89,
+            835.4,
+            462.09
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.927,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            509.69,
+            269.85,
+            633.21,
+            329.81
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.922,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            348.88,
+            174.72,
+            375.04,
+            231.29
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.897,
+          "expected_state": "STATIONARY",
+          "expected_direction": null,
+          "bbox": [
+            264.57,
+            333.44,
+            293.63,
+            390.66
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 40,
+      "timestamp_s": 4.0,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.92,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            111.47,
+            93.1,
+            228.54,
+            156.4
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.851,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            714.51,
+            400.18,
+            835.84,
+            460.48
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.894,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            497.68,
+            267.89,
+            620.99,
+            331.55
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.877,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            358.09,
+            173.38,
+            384.04,
+            232.61
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.909,
+          "expected_state": "STATIONARY",
+          "expected_direction": null,
+          "bbox": [
+            265.33,
+            331.11,
+            293.06,
+            390.07
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 41,
+      "timestamp_s": 4.1,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.882,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            110.8,
+            91.73,
+            227.91,
+            158.3
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.875,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            713.98,
+            396.05,
+            834.76,
+            460.97
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.929,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            488.13,
+            270.2,
+            612.45,
+            332.45
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.926,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            364.97,
+            173.13,
+            393.53,
+            232.13
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.839,
+          "expected_state": "STATIONARY",
+          "expected_direction": null,
+          "bbox": [
+            267.04,
+            332.35,
+            294.13,
+            389.0
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 42,
+      "timestamp_s": 4.2,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.863,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            110.3,
+            95.76,
+            228.42,
+            157.18
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.84,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            713.36,
+            397.52,
+            837.3,
+            463.36
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.879,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            478.32,
+            267.86,
+            602.19,
+            329.8
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.871,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            375.83,
+            173.23,
+            402.79,
+            231.88
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.852,
+          "expected_state": "STATIONARY",
+          "expected_direction": null,
+          "bbox": [
+            266.63,
+            333.05,
+            295.12,
+            389.52
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 43,
+      "timestamp_s": 4.3,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.888,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            110.74,
+            92.72,
+            226.31,
+            158.2
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.899,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            715.39,
+            398.09,
+            835.95,
+            462.15
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.908,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            465.8,
+            267.9,
+            588.88,
+            332.36
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.889,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            385.09,
+            173.19,
+            412.13,
+            231.3
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.853,
+          "expected_state": "STATIONARY",
+          "expected_direction": null,
+          "bbox": [
+            264.59,
+            330.86,
+            295.25,
+            389.46
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 44,
+      "timestamp_s": 4.4,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.895,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            111.83,
+            93.5,
+            228.16,
+            154.44
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.909,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            715.59,
+            399.21,
+            835.84,
+            460.26
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.943,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            454.52,
+            267.65,
+            578.53,
+            331.88
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.9,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            393.6,
+            174.7,
+            420.31,
+            233.02
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.869,
+          "expected_state": "STATIONARY",
+          "expected_direction": null,
+          "bbox": [
+            266.42,
+            330.51,
+            295.48,
+            389.34
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 45,
+      "timestamp_s": 4.5,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.846,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            111.79,
+            92.15,
+            226.26,
+            156.66
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 7,
+          "label": "truck",
+          "conf": 0.849,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            716.11,
+            397.1,
+            837.13,
+            461.81
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.903,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            402.24,
+            173.93,
+            431.08,
+            231.62
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.846,
+          "expected_state": "STATIONARY",
+          "expected_direction": null,
+          "bbox": [
+            266.53,
+            333.04,
+            292.62,
+            389.85
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 46,
+      "timestamp_s": 4.6,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.92,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            113.25,
+            96.46,
+            228.16,
+            156.8
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 7,
+          "label": "truck",
+          "conf": 0.84,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            716.24,
+            397.33,
+            837.19,
+            461.52
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.895,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            410.53,
+            174.02,
+            438.98,
+            231.81
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.888,
+          "expected_state": "STATIONARY",
+          "expected_direction": null,
+          "bbox": [
+            265.53,
+            331.72,
+            293.82,
+            388.88
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 47,
+      "timestamp_s": 4.7,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.848,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            112.84,
+            94.78,
+            228.81,
+            153.6
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 7,
+          "label": "truck",
+          "conf": 0.843,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            712.49,
+            399.39,
+            837.8,
+            460.73
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.903,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            418.11,
+            173.46,
+            446.13,
+            231.48
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.891,
+          "expected_state": "STATIONARY",
+          "expected_direction": null,
+          "bbox": [
+            267.23,
+            331.11,
+            294.13,
+            390.6
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 48,
+      "timestamp_s": 4.8,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.926,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            112.55,
+            92.78,
+            228.63,
+            155.1
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 7,
+          "label": "truck",
+          "conf": 0.908,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            713.5,
+            398.93,
+            833.62,
+            461.5
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.939,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            413.33,
+            268.83,
+            538.31,
+            332.06
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.876,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            428.11,
+            173.98,
+            456.32,
+            231.6
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.852,
+          "expected_state": "STATIONARY",
+          "expected_direction": null,
+          "bbox": [
+            267.24,
+            333.27,
+            295.03,
+            391.43
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 49,
+      "timestamp_s": 4.9,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.907,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            113.32,
+            95.31,
+            227.9,
+            155.78
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 7,
+          "label": "truck",
+          "conf": 0.834,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            714.72,
+            396.95,
+            834.79,
+            462.43
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.897,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            401.16,
+            269.95,
+            527.08,
+            330.0
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.851,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            436.61,
+            174.71,
+            465.81,
+            231.13
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.9,
+          "expected_state": "STATIONARY",
+          "expected_direction": null,
+          "bbox": [
+            264.85,
+            331.67,
+            295.5,
+            389.08
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 50,
+      "timestamp_s": 5.0,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.854,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            111.61,
+            94.6,
+            230.16,
+            158.4
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.817,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            712.19,
+            399.45,
+            834.85,
+            463.92
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.92,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            389.84,
+            270.0,
+            514.03,
+            330.77
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.22,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            446.13,
+            174.0,
+            474.45,
+            232.37
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.919,
+          "expected_state": "STATIONARY",
+          "expected_direction": null,
+          "bbox": [
+            267.5,
+            332.05,
+            292.79,
+            390.68
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 51,
+      "timestamp_s": 5.1,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.928,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            111.09,
+            93.81,
+            227.62,
+            153.76
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.877,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            713.27,
+            399.44,
+            837.66,
+            463.61
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.897,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            380.46,
+            269.75,
+            505.9,
+            330.97
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.22,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            455.94,
+            173.15,
+            483.91,
+            231.03
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.844,
+          "expected_state": "STATIONARY",
+          "expected_direction": null,
+          "bbox": [
+            266.1,
+            330.7,
+            292.66,
+            388.5
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 52,
+      "timestamp_s": 5.2,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.879,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            113.37,
+            91.67,
+            228.76,
+            157.62
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.827,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            712.23,
+            399.8,
+            837.62,
+            462.19
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.934,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            368.78,
+            268.68,
+            494.71,
+            330.27
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.22,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            464.61,
+            174.01,
+            492.6,
+            231.92
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.863,
+          "expected_state": "STATIONARY",
+          "expected_direction": null,
+          "bbox": [
+            265.16,
+            331.13,
+            294.75,
+            388.86
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 53,
+      "timestamp_s": 5.3,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.848,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            110.38,
+            92.38,
+            229.62,
+            155.49
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.909,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            712.19,
+            398.77,
+            835.74,
+            461.46
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.939,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            360.43,
+            270.12,
+            482.08,
+            330.16
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.902,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            472.49,
+            174.56,
+            501.16,
+            232.12
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.905,
+          "expected_state": "STATIONARY",
+          "expected_direction": null,
+          "bbox": [
+            266.63,
+            330.58,
+            292.65,
+            390.3
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 54,
+      "timestamp_s": 5.4,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.884,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            110.8,
+            93.59,
+            229.29,
+            157.63
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.866,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            713.43,
+            396.85,
+            836.11,
+            461.07
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.911,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            349.53,
+            267.7,
+            471.5,
+            330.14
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.922,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            482.35,
+            173.21,
+            510.94,
+            231.93
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.873,
+          "expected_state": "STATIONARY",
+          "expected_direction": null,
+          "bbox": [
+            267.31,
+            330.68,
+            293.15,
+            390.26
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 55,
+      "timestamp_s": 5.5,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.858,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            112.9,
+            92.57,
+            226.0,
+            154.53
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 7,
+          "label": "truck",
+          "conf": 0.852,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            712.38,
+            396.17,
+            837.8,
+            461.1
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.892,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            336.67,
+            268.57,
+            461.29,
+            331.33
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.866,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            490.93,
+            175.03,
+            517.04,
+            231.06
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.84,
+          "expected_state": "STATIONARY",
+          "expected_direction": null,
+          "bbox": [
+            266.36,
+            330.87,
+            295.06,
+            390.76
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 56,
+      "timestamp_s": 5.6,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.914,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            112.13,
+            96.48,
+            225.72,
+            155.51
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 7,
+          "label": "truck",
+          "conf": 0.842,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            716.24,
+            398.38,
+            837.53,
+            460.35
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.948,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            327.0,
+            268.98,
+            452.41,
+            330.64
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.882,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            499.2,
+            173.11,
+            526.57,
+            231.26
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.839,
+          "expected_state": "STATIONARY",
+          "expected_direction": null,
+          "bbox": [
+            267.1,
+            332.27,
+            293.58,
+            389.73
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 57,
+      "timestamp_s": 5.7,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.879,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            112.67,
+            96.13,
+            230.16,
+            155.46
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 7,
+          "label": "truck",
+          "conf": 0.843,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            713.76,
+            398.34,
+            835.81,
+            462.79
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.91,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            316.46,
+            268.54,
+            440.64,
+            329.78
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.863,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            508.54,
+            173.73,
+            535.31,
+            232.15
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.898,
+          "expected_state": "STATIONARY",
+          "expected_direction": null,
+          "bbox": [
+            265.27,
+            332.98,
+            295.28,
+            390.29
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 58,
+      "timestamp_s": 5.8,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.9,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            109.76,
+            96.23,
+            227.46,
+            158.12
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 7,
+          "label": "truck",
+          "conf": 0.868,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            711.52,
+            395.69,
+            836.9,
+            462.31
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.862,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            306.73,
+            270.06,
+            429.99,
+            330.9
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.85,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            517.69,
+            173.59,
+            545.91,
+            231.7
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.881,
+          "expected_state": "STATIONARY",
+          "expected_direction": null,
+          "bbox": [
+            265.31,
+            330.98,
+            294.82,
+            389.99
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 59,
+      "timestamp_s": 5.9,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.888,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            114.33,
+            96.32,
+            229.78,
+            154.44
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 7,
+          "label": "truck",
+          "conf": 0.869,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            715.89,
+            397.37,
+            834.01,
+            463.55
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.903,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            295.19,
+            270.45,
+            419.32,
+            330.77
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.88,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            525.8,
+            173.08,
+            554.71,
+            232.81
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.856,
+          "expected_state": "STATIONARY",
+          "expected_direction": null,
+          "bbox": [
+            265.41,
+            333.12,
+            292.57,
+            390.06
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 60,
+      "timestamp_s": 6.0,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.882,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            112.95,
+            92.32,
+            228.84,
+            155.38
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.872,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            711.7,
+            397.81,
+            836.11,
+            460.57
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.873,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            284.07,
+            268.53,
+            407.79,
+            332.34
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.882,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            535.74,
+            175.14,
+            561.99,
+            232.36
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.908,
+          "expected_state": "STATIONARY",
+          "expected_direction": null,
+          "bbox": [
+            266.4,
+            331.79,
+            293.79,
+            388.61
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 61,
+      "timestamp_s": 6.1,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.888,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            114.47,
+            96.29,
+            225.7,
+            157.03
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.84,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            716.01,
+            395.73,
+            838.18,
+            463.69
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.871,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            272.68,
+            270.0,
+            396.97,
+            331.1
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.923,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            544.16,
+            173.75,
+            571.87,
+            230.95
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.917,
+          "expected_state": "STATIONARY",
+          "expected_direction": null,
+          "bbox": [
+            265.43,
+            331.07,
+            293.36,
+            391.39
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 62,
+      "timestamp_s": 6.2,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.848,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            113.84,
+            95.04,
+            229.65,
+            158.38
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.894,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            716.22,
+            396.13,
+            837.48,
+            462.23
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.909,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            264.2,
+            270.42,
+            387.61,
+            330.95
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.887,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            552.73,
+            173.67,
+            580.74,
+            231.02
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.837,
+          "expected_state": "STATIONARY",
+          "expected_direction": null,
+          "bbox": [
+            266.84,
+            331.84,
+            295.29,
+            390.34
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 63,
+      "timestamp_s": 6.3,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.843,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            110.29,
+            92.53,
+            230.38,
+            154.59
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.862,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            716.18,
+            400.39,
+            834.68,
+            459.75
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.874,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            251.69,
+            268.09,
+            377.21,
+            332.24
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.893,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            562.3,
+            173.28,
+            590.72,
+            232.28
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.908,
+          "expected_state": "STATIONARY",
+          "expected_direction": null,
+          "bbox": [
+            267.35,
+            331.54,
+            292.77,
+            389.18
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 64,
+      "timestamp_s": 6.4,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.879,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            114.23,
+            93.39,
+            229.35,
+            156.2
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.828,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            713.1,
+            398.77,
+            836.86,
+            461.67
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.881,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            242.67,
+            268.01,
+            367.31,
+            330.06
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.859,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            569.99,
+            174.05,
+            598.02,
+            231.85
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.92,
+          "expected_state": "STATIONARY",
+          "expected_direction": null,
+          "bbox": [
+            265.96,
+            331.93,
+            293.77,
+            388.7
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 65,
+      "timestamp_s": 6.5,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.893,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            110.64,
+            94.69,
+            225.75,
+            158.41
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 7,
+          "label": "truck",
+          "conf": 0.857,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            715.98,
+            397.88,
+            833.8,
+            463.61
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.918,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            231.85,
+            268.78,
+            355.41,
+            332.07
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.9,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            578.63,
+            174.39,
+            607.41,
+            233.11
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.863,
+          "expected_state": "STATIONARY",
+          "expected_direction": null,
+          "bbox": [
+            265.78,
+            332.94,
+            294.02,
+            390.71
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 66,
+      "timestamp_s": 6.6,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.881,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            110.58,
+            95.23,
+            226.16,
+            154.49
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 7,
+          "label": "truck",
+          "conf": 0.873,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            715.24,
+            399.97,
+            834.86,
+            460.05
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.946,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            219.96,
+            268.09,
+            344.37,
+            331.09
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.921,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            588.63,
+            174.5,
+            615.22,
+            231.66
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.873,
+          "expected_state": "MOVING",
+          "expected_direction": "NE",
+          "bbox": [
+            264.94,
+            331.32,
+            293.42,
+            388.88
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 67,
+      "timestamp_s": 6.7,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.89,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            113.03,
+            91.85,
+            227.91,
+            157.41
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 7,
+          "label": "truck",
+          "conf": 0.885,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            715.58,
+            397.74,
+            837.6,
+            460.7
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.892,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            209.03,
+            268.9,
+            333.68,
+            330.22
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.91,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            596.55,
+            173.45,
+            624.11,
+            231.85
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.857,
+          "expected_state": "MOVING",
+          "expected_direction": "NE",
+          "bbox": [
+            273.61,
+            325.21,
+            302.79,
+            385.29
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 68,
+      "timestamp_s": 6.8,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.885,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            112.71,
+            95.84,
+            230.49,
+            156.57
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 7,
+          "label": "truck",
+          "conf": 0.899,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            716.04,
+            399.46,
+            835.8,
+            459.91
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.861,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            198.93,
+            268.98,
+            322.72,
+            331.2
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.894,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            606.81,
+            173.06,
+            633.34,
+            232.7
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.906,
+          "expected_state": "MOVING",
+          "expected_direction": "NE",
+          "bbox": [
+            284.48,
+            321.12,
+            312.17,
+            377.44
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 69,
+      "timestamp_s": 6.9,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.876,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            110.84,
+            94.53,
+            230.19,
+            155.22
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 7,
+          "label": "truck",
+          "conf": 0.866,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            712.98,
+            396.35,
+            834.48,
+            459.79
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.945,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            188.71,
+            270.0,
+            313.54,
+            330.08
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.864,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            615.75,
+            173.44,
+            643.99,
+            231.14
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.891,
+          "expected_state": "MOVING",
+          "expected_direction": "NE",
+          "bbox": [
+            291.94,
+            312.21,
+            318.33,
+            372.39
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 70,
+      "timestamp_s": 7.0,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.864,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            111.65,
+            93.66,
+            226.77,
+            157.38
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.887,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            713.39,
+            399.68,
+            834.57,
+            459.52
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.911,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            179.48,
+            267.62,
+            301.12,
+            331.06
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.915,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            623.01,
+            173.75,
+            652.59,
+            231.69
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.847,
+          "expected_state": "MOVING",
+          "expected_direction": "NE",
+          "bbox": [
+            298.09,
+            306.73,
+            326.94,
+            366.09
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 71,
+      "timestamp_s": 7.1,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.898,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            112.95,
+            96.41,
+            227.56,
+            155.52
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.902,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            712.73,
+            399.15,
+            837.27,
+            459.99
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.902,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            166.1,
+            268.06,
+            290.89,
+            330.37
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.914,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            633.98,
+            174.73,
+            660.44,
+            231.46
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.853,
+          "expected_state": "MOVING",
+          "expected_direction": "NE",
+          "bbox": [
+            305.91,
+            302.33,
+            334.71,
+            358.17
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 72,
+      "timestamp_s": 7.2,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.916,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            111.5,
+            91.68,
+            226.31,
+            156.7
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.888,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            712.55,
+            400.09,
+            837.75,
+            463.74
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.88,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            155.65,
+            270.1,
+            280.42,
+            331.36
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.911,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            641.11,
+            174.67,
+            671.05,
+            232.55
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.87,
+          "expected_state": "MOVING",
+          "expected_direction": "NE",
+          "bbox": [
+            317.13,
+            295.08,
+            344.73,
+            353.96
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 73,
+      "timestamp_s": 7.3,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.907,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            110.94,
+            92.09,
+            226.69,
+            156.01
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.861,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            714.41,
+            397.48,
+            837.43,
+            464.07
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.882,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            146.71,
+            269.53,
+            270.07,
+            330.07
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.914,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            651.11,
+            174.53,
+            679.0,
+            233.16
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.862,
+          "expected_state": "MOVING",
+          "expected_direction": "NE",
+          "bbox": [
+            324.41,
+            288.92,
+            353.46,
+            345.78
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 74,
+      "timestamp_s": 7.4,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.877,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            113.88,
+            92.92,
+            229.44,
+            155.41
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.908,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            715.92,
+            397.01,
+            837.35,
+            461.18
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.915,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            135.48,
+            269.99,
+            257.57,
+            330.16
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.907,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            659.15,
+            173.99,
+            685.93,
+            231.64
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.908,
+          "expected_state": "MOVING",
+          "expected_direction": "NE",
+          "bbox": [
+            330.59,
+            281.69,
+            361.34,
+            338.65
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 75,
+      "timestamp_s": 7.5,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.907,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            110.79,
+            95.83,
+            229.23,
+            157.93
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 7,
+          "label": "truck",
+          "conf": 0.832,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            714.16,
+            399.4,
+            834.73,
+            460.65
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.862,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            126.38,
+            269.63,
+            249.41,
+            331.73
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.893,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            667.94,
+            173.88,
+            696.34,
+            231.28
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.91,
+          "expected_state": "MOVING",
+          "expected_direction": "NE",
+          "bbox": [
+            340.94,
+            275.55,
+            368.24,
+            332.92
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 76,
+      "timestamp_s": 7.6,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.928,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            114.01,
+            96.11,
+            227.16,
+            154.35
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 7,
+          "label": "truck",
+          "conf": 0.831,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            711.95,
+            396.1,
+            833.86,
+            464.45
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.867,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            112.9,
+            269.98,
+            238.24,
+            331.82
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.9,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            677.92,
+            174.33,
+            705.05,
+            232.51
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.87,
+          "expected_state": "MOVING",
+          "expected_direction": "NE",
+          "bbox": [
+            348.54,
+            269.9,
+            376.01,
+            328.89
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 77,
+      "timestamp_s": 7.7,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.863,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            110.27,
+            92.73,
+            229.71,
+            155.15
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 7,
+          "label": "truck",
+          "conf": 0.879,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            715.78,
+            395.89,
+            837.33,
+            461.04
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.879,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            103.57,
+            270.23,
+            226.39,
+            331.21
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.873,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            686.13,
+            174.29,
+            714.26,
+            232.3
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.842,
+          "expected_state": "MOVING",
+          "expected_direction": "NE",
+          "bbox": [
+            357.58,
+            264.52,
+            385.55,
+            320.72
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 78,
+      "timestamp_s": 7.8,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.88,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            111.55,
+            91.93,
+            226.61,
+            155.7
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 7,
+          "label": "truck",
+          "conf": 0.884,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            712.69,
+            399.65,
+            836.23,
+            463.3
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.903,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            93.0,
+            269.36,
+            218.28,
+            330.98
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.892,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            695.24,
+            174.57,
+            721.97,
+            232.04
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.873,
+          "expected_state": "MOVING",
+          "expected_direction": "NE",
+          "bbox": [
+            366.27,
+            257.98,
+            392.9,
+            317.39
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 79,
+      "timestamp_s": 7.9,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.881,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            110.4,
+            92.58,
+            225.98,
+            153.5
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 7,
+          "label": "truck",
+          "conf": 0.853,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            715.35,
+            399.17,
+            833.66,
+            462.35
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.874,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            83.32,
+            268.0,
+            206.38,
+            330.48
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.901,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            703.79,
+            174.62,
+            731.35,
+            232.97
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.875,
+          "expected_state": "MOVING",
+          "expected_direction": "NE",
+          "bbox": [
+            374.77,
+            252.05,
+            403.5,
+            308.17
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 80,
+      "timestamp_s": 8.0,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.866,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            110.75,
+            92.81,
+            228.41,
+            158.47
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.909,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            714.13,
+            398.7,
+            837.8,
+            464.16
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.878,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            71.09,
+            270.0,
+            194.41,
+            330.82
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.929,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            714.16,
+            174.97,
+            741.72,
+            231.45
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.859,
+          "expected_state": "MOVING",
+          "expected_direction": "NE",
+          "bbox": [
+            382.14,
+            245.18,
+            410.02,
+            303.41
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 81,
+      "timestamp_s": 8.1,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.877,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            113.25,
+            93.17,
+            227.15,
+            154.14
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.829,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            715.75,
+            397.73,
+            834.64,
+            463.3
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.91,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            59.56,
+            268.45,
+            184.03,
+            331.47
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.872,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            720.96,
+            172.93,
+            750.2,
+            230.85
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.906,
+          "expected_state": "MOVING",
+          "expected_direction": "NE",
+          "bbox": [
+            388.97,
+            239.32,
+            417.83,
+            296.83
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 82,
+      "timestamp_s": 8.2,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.846,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            113.51,
+            95.97,
+            225.56,
+            154.39
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.9,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            714.25,
+            396.25,
+            834.51,
+            462.8
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.925,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            50.3,
+            270.36,
+            173.98,
+            330.4
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.888,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            729.66,
+            173.34,
+            756.91,
+            231.65
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.894,
+          "expected_state": "MOVING",
+          "expected_direction": "NE",
+          "bbox": [
+            396.56,
+            232.82,
+            426.43,
+            291.33
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 83,
+      "timestamp_s": 8.3,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.91,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            113.55,
+            95.06,
+            226.01,
+            155.88
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.87,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            712.73,
+            395.71,
+            834.62,
+            461.77
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.897,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            38.03,
+            269.97,
+            164.28,
+            330.1
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.924,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            737.84,
+            175.02,
+            768.08,
+            230.83
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.899,
+          "expected_state": "MOVING",
+          "expected_direction": "NE",
+          "bbox": [
+            408.41,
+            227.22,
+            436.41,
+            284.15
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 84,
+      "timestamp_s": 8.4,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.847,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            113.75,
+            94.57,
+            228.57,
+            155.59
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.867,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            712.27,
+            399.2,
+            833.88,
+            463.15
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.936,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            28.92,
+            269.03,
+            152.44,
+            332.41
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.909,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            747.69,
+            173.22,
+            775.33,
+            231.91
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.915,
+          "expected_state": "MOVING",
+          "expected_direction": "NE",
+          "bbox": [
+            415.7,
+            219.15,
+            444.08,
+            277.63
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 85,
+      "timestamp_s": 8.5,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.917,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            110.71,
+            94.59,
+            230.13,
+            154.79
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 7,
+          "label": "truck",
+          "conf": 0.879,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            716.44,
+            396.25,
+            833.94,
+            462.87
+          ]
+        },
+        {
+          "gt_id": 3,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.891,
+          "expected_state": "MOVING",
+          "expected_direction": "W",
+          "bbox": [
+            16.71,
+            268.93,
+            142.76,
+            330.36
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.877,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            757.83,
+            174.05,
+            785.82,
+            231.87
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.916,
+          "expected_state": "MOVING",
+          "expected_direction": "NE",
+          "bbox": [
+            423.45,
+            212.85,
+            452.16,
+            271.97
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 86,
+      "timestamp_s": 8.6,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.853,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            110.26,
+            94.94,
+            225.74,
+            154.93
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 7,
+          "label": "truck",
+          "conf": 0.824,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            713.71,
+            397.57,
+            836.11,
+            460.9
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.853,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            766.27,
+            173.7,
+            794.36,
+            231.06
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.831,
+          "expected_state": "MOVING",
+          "expected_direction": "NE",
+          "bbox": [
+            431.24,
+            207.87,
+            459.68,
+            266.93
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 87,
+      "timestamp_s": 8.7,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.874,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            112.15,
+            94.47,
+            225.61,
+            156.08
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 7,
+          "label": "truck",
+          "conf": 0.844,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            713.61,
+            396.0,
+            837.41,
+            464.21
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.852,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            775.24,
+            174.63,
+            802.48,
+            232.69
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.887,
+          "expected_state": "MOVING",
+          "expected_direction": "NE",
+          "bbox": [
+            441.29,
+            203.44,
+            466.63,
+            259.83
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 88,
+      "timestamp_s": 8.8,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.889,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            110.23,
+            93.18,
+            230.44,
+            153.58
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 7,
+          "label": "truck",
+          "conf": 0.855,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            715.71,
+            397.12,
+            835.9,
+            464.39
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.888,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            783.11,
+            172.92,
+            813.07,
+            231.44
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.875,
+          "expected_state": "MOVING",
+          "expected_direction": "NE",
+          "bbox": [
+            446.77,
+            194.77,
+            477.29,
+            253.01
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 89,
+      "timestamp_s": 8.9,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.927,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            110.79,
+            94.02,
+            229.8,
+            155.74
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 7,
+          "label": "truck",
+          "conf": 0.838,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            715.78,
+            397.45,
+            836.15,
+            464.38
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.865,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            792.52,
+            172.87,
+            820.74,
+            231.28
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.891,
+          "expected_state": "MOVING",
+          "expected_direction": "NE",
+          "bbox": [
+            455.04,
+            189.52,
+            483.29,
+            246.57
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 90,
+      "timestamp_s": 9.0,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.871,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            113.08,
+            93.83,
+            227.31,
+            157.76
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.867,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            712.57,
+            400.0,
+            835.21,
+            459.69
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.89,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            801.1,
+            173.37,
+            830.59,
+            231.11
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.903,
+          "expected_state": "MOVING",
+          "expected_direction": "NE",
+          "bbox": [
+            466.31,
+            183.32,
+            493.63,
+            241.64
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 91,
+      "timestamp_s": 9.1,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.929,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            111.21,
+            92.31,
+            228.1,
+            156.17
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.828,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            714.57,
+            395.57,
+            838.14,
+            460.82
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.853,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            809.06,
+            173.38,
+            837.46,
+            230.88
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.855,
+          "expected_state": "MOVING",
+          "expected_direction": "NE",
+          "bbox": [
+            472.08,
+            176.64,
+            500.66,
+            234.52
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 92,
+      "timestamp_s": 9.2,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.87,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            109.95,
+            91.63,
+            226.51,
+            157.28
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.909,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            716.14,
+            398.02,
+            836.16,
+            461.07
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.912,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            819.64,
+            174.83,
+            847.95,
+            231.84
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.899,
+          "expected_state": "MOVING",
+          "expected_direction": "NE",
+          "bbox": [
+            481.92,
+            170.43,
+            510.29,
+            227.78
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 93,
+      "timestamp_s": 9.3,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.929,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            113.35,
+            91.97,
+            228.78,
+            153.67
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.887,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            715.5,
+            398.51,
+            837.78,
+            459.99
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.872,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            827.79,
+            172.9,
+            855.88,
+            231.44
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.865,
+          "expected_state": "MOVING",
+          "expected_direction": "NE",
+          "bbox": [
+            488.78,
+            165.14,
+            516.31,
+            223.18
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 94,
+      "timestamp_s": 9.4,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.878,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            111.14,
+            94.01,
+            227.59,
+            154.79
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.86,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            712.26,
+            397.26,
+            836.33,
+            461.57
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.916,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            836.42,
+            175.13,
+            865.68,
+            233.12
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.905,
+          "expected_state": "MOVING",
+          "expected_direction": "NE",
+          "bbox": [
+            496.93,
+            158.08,
+            525.01,
+            216.95
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 95,
+      "timestamp_s": 9.5,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.893,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            110.82,
+            96.15,
+            226.08,
+            156.32
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 7,
+          "label": "truck",
+          "conf": 0.882,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            711.79,
+            398.49,
+            837.58,
+            459.84
+          ]
+        },
+        {
+          "gt_id": 4,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.891,
+          "expected_state": "MOVING",
+          "expected_direction": "E",
+          "bbox": [
+            845.42,
+            174.39,
+            873.08,
+            233.05
+          ]
+        },
+        {
+          "gt_id": 5,
+          "category": "human",
+          "class_id": 0,
+          "label": "person",
+          "conf": 0.911,
+          "expected_state": "MOVING",
+          "expected_direction": "NE",
+          "bbox": [
+            505.06,
+            151.47,
+            534.26,
+            210.65
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 96,
+      "timestamp_s": 9.6,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.88,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            110.28,
+            92.02,
+            230.5,
+            155.78
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 7,
+          "label": "truck",
+          "conf": 0.897,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            713.91,
+            400.11,
+            833.94,
+            460.07
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 97,
+      "timestamp_s": 9.7,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.924,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            114.24,
+            93.07,
+            227.28,
+            155.76
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 7,
+          "label": "truck",
+          "conf": 0.852,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            712.45,
+            399.99,
+            834.77,
+            463.03
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 98,
+      "timestamp_s": 9.8,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.846,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            109.69,
+            94.77,
+            227.2,
+            156.78
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 7,
+          "label": "truck",
+          "conf": 0.819,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            716.25,
+            399.24,
+            837.88,
+            460.18
+          ]
+        }
+      ]
+    },
+    {
+      "frame_idx": 99,
+      "timestamp_s": 9.9,
+      "detections": [
+        {
+          "gt_id": 1,
+          "category": "vehicle",
+          "class_id": 2,
+          "label": "car",
+          "conf": 0.869,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            111.34,
+            94.19,
+            226.98,
+            153.8
+          ]
+        },
+        {
+          "gt_id": 2,
+          "category": "vehicle",
+          "class_id": 7,
+          "label": "truck",
+          "conf": 0.847,
+          "expected_state": "STATIONARY",
+          "bbox": [
+            712.77,
+            397.43,
+            834.48,
+            460.81
+          ]
+        }
+      ]
+    }
+  ]
+}

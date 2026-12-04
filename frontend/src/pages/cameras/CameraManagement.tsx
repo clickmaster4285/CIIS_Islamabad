@@ -13,6 +13,7 @@ import {
   Layers,
   Pencil,
   Plus,
+  RefreshCw,
   Trash2,
   Video,
   Wifi,
@@ -50,6 +51,7 @@ import {
   fetchNvrs,
   fetchSites,
   getPreviewMjpegUrl,
+  syncNvrCameras,
   updateCamera,
   updateNvr,
   updateSite,
@@ -79,6 +81,7 @@ const emptyNvrForm = (siteId?: number): NvrWritePayload => ({
   name: "",
   ip_address: "",
   port: 554,
+  http_port: 80,
   username: "admin",
   password: "",
   brand: "hikvision",
@@ -108,6 +111,8 @@ export function CameraManagementContent({
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  const [notice, setNotice] = useState<string | null>(null)
+  const [syncingNvrId, setSyncingNvrId] = useState<number | null>(null)
 
   const [filterSiteId, setFilterSiteId] = useState<string>("all")
   const [filterNvrId, setFilterNvrId] = useState<string>("all")
@@ -235,19 +240,50 @@ export function CameraManagementContent({
     }
   }
 
+  /** Pull the channel list from the NVR and save every camera not yet added. */
+  const fetchNvrCameras = async (nvrId: number, nvrName: string) => {
+    setSyncingNvrId(nvrId)
+    setError(null)
+    setNotice(null)
+    try {
+      const res = await syncNvrCameras(nvrId, { purposes: [...ALL_CAMERA_PURPOSES] })
+      const already = res.skipped_channels.length
+      setNotice(
+        `${nvrName}: found ${res.discovered_count} camera${res.discovered_count === 1 ? "" : "s"} on the NVR — ` +
+          `${res.count} added` +
+          (already ? `, ${already} already saved` : "") +
+          "."
+      )
+      return true
+    } catch (err) {
+      setError(
+        `${nvrName}: ${err instanceof Error ? err.message : "Could not fetch cameras from the NVR"}`
+      )
+      return false
+    } finally {
+      setSyncingNvrId(null)
+    }
+  }
+
   const onSaveNvr = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!nvrForm.site || !nvrForm.name.trim() || !nvrForm.ip_address.trim()) return
     setSaving(true)
     setError(null)
+    setNotice(null)
     try {
+      let created: NvrRecord | null = null
       if (editingNvrId) {
         await updateNvr(editingNvrId, nvrForm)
       } else {
-        await createNvr(nvrForm)
+        created = await createNvr(nvrForm)
       }
       setNvrForm(emptyNvrForm(filterSiteId !== "all" ? Number(filterSiteId) : undefined))
       setEditingNvrId(null)
+      if (created?.id) {
+        // New NVR: read its cameras straight from the device and save them.
+        await fetchNvrCameras(created.id, created.name)
+      }
       await load()
       notifyUpdated()
     } catch (err) {
@@ -377,6 +413,11 @@ export function CameraManagementContent({
       {error && (
         <p className="text-sm text-destructive rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2">
           {error}
+        </p>
+      )}
+      {notice && (
+        <p className="text-sm text-green-700 dark:text-green-400 rounded-md border border-green-600/30 bg-green-600/5 px-3 py-2">
+          {notice}
         </p>
       )}
 
@@ -550,7 +591,7 @@ export function CameraManagementContent({
             <Card className="min-w-0 lg:col-span-2">
               <CardHeader>
                 <CardTitle className="text-lg">{editingNvrId ? "Edit NVR" : "Add NVR"}</CardTitle>
-                <CardDescription>Step 2 — register device credentials (stored securely on server only).</CardDescription>
+                <CardDescription>Step 2 — register the NVR. All cameras on it are fetched and saved automatically.</CardDescription>
               </CardHeader>
               <CardContent>
                 <form onSubmit={onSaveNvr} className="space-y-4">
@@ -572,14 +613,18 @@ export function CameraManagementContent({
                     <Label>NVR name</Label>
                     <Input value={nvrForm.name} onChange={(e) => setNvrForm((p) => ({ ...p, name: e.target.value }))} placeholder="Main NVR" required />
                   </div>
+                  <div className="space-y-2">
+                    <Label>IP address</Label>
+                    <Input className="font-mono" value={nvrForm.ip_address} onChange={(e) => setNvrForm((p) => ({ ...p, ip_address: e.target.value }))} required />
+                  </div>
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-2">
-                      <Label>IP address</Label>
-                      <Input className="font-mono" value={nvrForm.ip_address} onChange={(e) => setNvrForm((p) => ({ ...p, ip_address: e.target.value }))} required />
+                      <Label>RTSP port</Label>
+                      <Input type="number" value={nvrForm.port ?? 554} onChange={(e) => setNvrForm((p) => ({ ...p, port: Number(e.target.value) }))} />
                     </div>
                     <div className="space-y-2">
-                      <Label>Port</Label>
-                      <Input type="number" value={nvrForm.port ?? 554} onChange={(e) => setNvrForm((p) => ({ ...p, port: Number(e.target.value) }))} />
+                      <Label>HTTP port</Label>
+                      <Input type="number" value={nvrForm.http_port ?? 80} onChange={(e) => setNvrForm((p) => ({ ...p, http_port: Number(e.target.value) }))} />
                     </div>
                   </div>
                   <div className="grid grid-cols-2 gap-3">
@@ -612,7 +657,20 @@ export function CameraManagementContent({
                       className="font-mono text-xs"
                     />
                   </div>
-                  <Button type="submit" disabled={saving}>{saving ? "Saving…" : editingNvrId ? "Update NVR" : "Register NVR"}</Button>
+                  <div className="flex flex-wrap gap-2">
+                    <Button type="submit" disabled={saving}>
+                      {saving
+                        ? syncingNvrId
+                          ? "Fetching cameras…"
+                          : "Saving…"
+                        : editingNvrId
+                          ? "Update NVR"
+                          : "Register NVR & fetch cameras"}
+                    </Button>
+                    {editingNvrId && (
+                      <Button type="button" variant="outline" onClick={() => { setEditingNvrId(null); setNvrForm(emptyNvrForm()) }}>Cancel</Button>
+                    )}
+                  </div>
                 </form>
               </CardContent>
             </Card>
@@ -640,6 +698,22 @@ export function CameraManagementContent({
                         <TableCell><Badge variant="secondary">{n.brand_label}</Badge></TableCell>
                         <TableCell>{n.camera_count}</TableCell>
                         <TableCell className="whitespace-nowrap text-right">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            title="Fetch cameras from this NVR and save new ones"
+                            disabled={syncingNvrId !== null || saving}
+                            onClick={async () => {
+                              const ok = await fetchNvrCameras(n.id, n.name)
+                              if (ok) {
+                                await load()
+                                notifyUpdated()
+                              }
+                            }}
+                          >
+                            <RefreshCw className={`h-4 w-4 mr-1 ${syncingNvrId === n.id ? "animate-spin" : ""}`} />
+                            {syncingNvrId === n.id ? "Fetching…" : "Fetch cameras"}
+                          </Button>
                           <Button variant="ghost" size="icon" onClick={() => {
                             setEditingNvrId(n.id)
                             setNvrForm({
@@ -647,6 +721,7 @@ export function CameraManagementContent({
                               name: n.name,
                               ip_address: n.ip_address,
                               port: n.port,
+                              http_port: n.http_port ?? 80,
                               username: n.username,
                               brand: n.brand,
                               stream_path_template: n.stream_path_template,
@@ -841,7 +916,7 @@ export function CameraManagementContent({
                 ) : filteredCameras.length === 0 ? (
                   <div className="rounded-lg border border-dashed py-12 text-center text-sm text-muted-foreground">
                     <Video className="h-8 w-8 mx-auto mb-2 opacity-40" />
-                    No cameras yet. Add a site and NVR first, then create channels.
+                    No cameras yet. Add a site, then register an NVR — its cameras are fetched automatically.
                   </div>
                 ) : (
                   <div className="max-w-full overflow-hidden rounded-lg border">
