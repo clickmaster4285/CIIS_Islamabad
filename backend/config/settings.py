@@ -264,6 +264,11 @@ CACHES = {
         "BACKEND": "django.core.cache.backends.filebased.FileBasedCache",
         "LOCATION": os.getenv("LOGIN_GUARD_CACHE_DIR", str(BASE_DIR / ".cache" / "login_guard")),
     },
+    # Who is watching the All Cities wall (ops_central/wall_lock.py) — shared by all workers.
+    "wall_lock": {
+        "BACKEND": "django.core.cache.backends.filebased.FileBasedCache",
+        "LOCATION": os.getenv("WALL_LOCK_CACHE_DIR", str(BASE_DIR / ".cache" / "wall_lock")),
+    },
 }
 
 # Password validation
@@ -389,6 +394,14 @@ GO2RTC_ENABLED = bool(GO2RTC_URL) and os.getenv("GO2RTC_ENABLED", "true").strip(
     "1",
     "yes",
 )
+# Wall main-stream pass-through: go2rtc re-muxes NVR H.265 to fMP4, browser decodes it (MSE).
+# GO2RTC_TICKET_SECRET must equal the same key in frontend/.env (the /go2rtc relay checks it).
+GO2RTC_MSE_ENABLED = os.getenv("GO2RTC_MSE_ENABLED", "true").strip().lower() in ("true", "1", "yes")
+GO2RTC_TICKET_SECRET = os.getenv("GO2RTC_TICKET_SECRET", "").strip()
+try:
+    GO2RTC_TICKET_TTL_SEC = max(10, int(os.getenv("GO2RTC_TICKET_TTL_SEC", "60")))
+except (TypeError, ValueError):
+    GO2RTC_TICKET_TTL_SEC = 60
 # All Cities viewing path (direct NVR via ffmpeg) — 0 = native 4K (grid + fullscreen)
 try:
     VIEW_STREAM_MAX_WIDTH = max(0, int(os.getenv("VIEW_STREAM_MAX_WIDTH", "0")))
@@ -402,6 +415,17 @@ try:
     VIEW_STREAM_JPEG_QUALITY = max(2, min(int(os.getenv("VIEW_STREAM_JPEG_QUALITY", "3")), 12))
 except (TypeError, ValueError):
     VIEW_STREAM_JPEG_QUALITY = 3
+# Live-stream caps (ops_central.stream_limits). The All Cities wall opens one stream per
+# tile (up to 64 on an 8x8 page) and only one user may watch it at a time (wall_lock.py),
+# so the old 6-per-user cap made every tile after the 6th fail with 429.
+try:
+    OPS_MAX_STREAMS_PER_USER = max(0, int(os.getenv("OPS_MAX_STREAMS_PER_USER", "64")))
+except (TypeError, ValueError):
+    OPS_MAX_STREAMS_PER_USER = 64
+try:
+    OPS_MAX_CONCURRENT_STREAMS = max(0, int(os.getenv("OPS_MAX_CONCURRENT_STREAMS", "100")))
+except (TypeError, ValueError):
+    OPS_MAX_CONCURRENT_STREAMS = 100
 
 # Video recovery — GPU acceleration (PyTorch CUDA + FFmpeg NVENC)
 VIDEO_RECOVERY_USE_GPU = os.getenv("VIDEO_RECOVERY_USE_GPU", "True").lower() in ("true", "1", "yes")

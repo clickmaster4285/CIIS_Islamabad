@@ -84,6 +84,17 @@ class OfflineMonitorTests(TestCase):
             self._run({}, 1000.0)
         self.assertFalse(CameraOfflineAlert.objects.exists())
 
+    def test_unassigning_ml_server_clears_stale_offline(self):
+        self._run({}, 0.0)
+        self._run({}, 100.0)
+        self.cam.refresh_from_db()
+        self.assertEqual(self.cam.status, CameraStatus.OFFLINE)
+        with mock.patch("ml.client.camera_ml_base_url", return_value=""):
+            self._run({}, 200.0)
+        self.cam.refresh_from_db()
+        self.assertEqual(self.cam.status, CameraStatus.ONLINE)
+        self.assertFalse(CameraOfflineAlert.objects.filter(is_open=True).exists())
+
 
 class OfflineAlertApiTests(TestCase):
     def setUp(self):

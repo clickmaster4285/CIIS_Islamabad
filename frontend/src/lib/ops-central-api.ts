@@ -138,6 +138,8 @@ export type OpsCamera = {
   view_stream_url?: string
   /** Hub WebRTC signaling (go2rtc viewing path). Prefer over MJPEG on All Cities wall. */
   webrtc_stream_url?: string
+  /** Hub ticket URL for the main-stream MSE player (go2rtc H.265 pass-through). Preferred on the wall. */
+  mse_stream_url?: string
   status?: string
   is_active?: boolean
   connected?: boolean
@@ -294,6 +296,37 @@ export async function fetchAllCitiesStreams(opts?: {
     count: data.count ?? (data.cameras || []).length,
     server_count: data.server_count ?? (data.servers || []).length,
   }
+}
+
+/** Who is watching the All Cities wall (only one user at a time). */
+export type WallLockStatus = {
+  locked: boolean
+  held_by_me: boolean
+  holder: { name: string; since: number; expires_in: number } | null
+  can_force: boolean
+  lease_seconds: number
+}
+
+/** Take or renew the wall. `granted` is false while another user is watching it. */
+export async function acquireWallLock(force = false): Promise<{ granted: boolean; status: WallLockStatus }> {
+  const res = await fetch(`${API}/ops/all-cities-wall-lock/`, {
+    method: "POST",
+    headers: getAuthHeaders(),
+    body: JSON.stringify({ force }),
+  })
+  const data = await res.json().catch(() => ({}))
+  if (res.status === 409) return { granted: false, status: data as WallLockStatus }
+  if (!res.ok) throw new Error(formatApiError(data, "Could not open the wall view"))
+  return { granted: true, status: data as WallLockStatus }
+}
+
+/** Free the wall for the next user (keepalive so it also works while the tab closes). */
+export function releaseWallLock(): void {
+  void fetch(`${API}/ops/all-cities-wall-lock/`, {
+    method: "DELETE",
+    headers: getAuthHeaders(),
+    keepalive: true,
+  }).catch(() => {})
 }
 
 /** Per-user All Cities camera checkbox selection (persisted in DB). */

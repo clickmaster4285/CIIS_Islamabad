@@ -9,6 +9,7 @@ import {
   Expand,
   LayoutGrid,
   Loader2,
+  Lock,
   MapPin,
   Maximize2,
   Minimize2,
@@ -47,6 +48,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { getStoredUser } from "@/lib/auth"
+import { useWallLock } from "@/hooks/use-wall-lock"
 import {
   canViewAllCitiesCameras,
   getCamerasWallLabel,
@@ -67,6 +69,7 @@ import {
 } from "@/lib/custom-wall-layout"
 import { ROUTES } from "@/routes/config"
 import { WebRtcPlayer, type WebRtcPlayerHandle } from "@/components/cameras/webrtc-player"
+import { MsePlayer, browserSupportsHevcMse, type MsePlayerHandle } from "@/components/cameras/mse-player"
 import {
   fetchAllCitiesSelection,
   fetchAllCitiesStreams,
@@ -138,12 +141,15 @@ function camerasFingerprint(
     ml_live_stream_url?: string
     view_stream_url?: string
     webrtc_stream_url?: string
+    mse_stream_url?: string
   }>
 ): string {
+  // Every stream URL is part of the key: a list cached by an older build (or from before
+  // go2rtc came up) must not hide newly offered viewing paths.
   return list
     .map(
       (c) =>
-        `${c.server_id ?? 0}:${c.id}:${c.code}:${(c.view_stream_url || "").trim()}:${(c.ml_live_stream_url || "").trim()}`
+        `${c.server_id ?? 0}:${c.id}:${c.code}:${(c.view_stream_url || "").trim()}:${(c.ml_live_stream_url || "").trim()}:${(c.webrtc_stream_url || "").trim()}:${(c.mse_stream_url || "").trim()}`
     )
     .join("|")
 }
@@ -598,17 +604,25 @@ const StreamTile = memo(function StreamTile({
   const [jpegSrc, setJpegSrc] = useState<string | null>(null)
   const [hasFrame, setHasFrame] = useState(false)
   const [webrtcFailed, setWebrtcFailed] = useState(false)
+  const [mseFailed, setMseFailed] = useState(false)
+  const [mseRestart, setMseRestart] = useState(0)
+  const [hevcOk] = useState(browserSupportsHevcMse)
   const imgRef = useRef<HTMLImageElement | null>(null)
   const webrtcRef = useRef<WebRtcPlayerHandle | null>(null)
+  const mseRef = useRef<MsePlayerHandle | null>(null)
+  const mseDropsRef = useRef(0)
   const retryTimerRef = useRef<number | null>(null)
   const pollTimerRef = useRef<number | null>(null)
   const hasFrameRef = useRef(false)
 
-  // Viewing path: WebRTC (go2rtc H.265→H.264) first; fallback = native 4K NVR MJPEG (/view/).
+  // Viewing path: main stream untouched (go2rtc H.265 → fMP4 → MSE, GPU decode in the browser)
+  // first; then WebRTC (go2rtc H.265→H.264 transcode); then NVR MJPEG (/view/).
   // Never use ML 720p AI buffer for the All Cities wall.
   const viewRaw = (camera.view_stream_url || "").trim()
   const webrtcRaw = (camera.webrtc_stream_url || "").trim()
-  const useWebrtc = Boolean(webrtcRaw) && !webrtcFailed && (liveEnabled || isFullscreen)
+  const mseRaw = (camera.mse_stream_url || "").trim()
+  const useMse = hevcOk && Boolean(mseRaw) && !mseFailed && (liveEnabled || isFullscreen)
+  const useWebrtc = !useMse && Boolean(webrtcRaw) && !webrtcFailed && (liveEnabled || isFullscreen)
 
   const raw =
     viewRaw ||
@@ -617,7 +631,7 @@ const StreamTile = memo(function StreamTile({
   const tokenizedMjpeg = raw ? withOpsStreamToken(raw) : null
   const tokenizedJpeg = raw ? withOpsStreamToken(opsMjpegUrlToJpeg(raw)) : null
   // 4K MJPEG whenever WebRTC is off/failed (grid + fullscreen).
-  const useMjpeg = !useWebrtc && Boolean(tokenizedMjpeg) && (liveEnabled || isFullscreen)
+  const useMjpeg = !useMse && !useWebrtc && Boolean(tokenizedMjpeg) && (liveEnabled || isFullscreen)
   const mjpegSrc =
     useMjpeg && tokenizedMjpeg
       ? `${tokenizedMjpeg}${tokenizedMjpeg.includes("?") ? "&" : "?"}r=${retry}&max_width=0`
@@ -634,23 +648,27 @@ const StreamTile = memo(function StreamTile({
   // Give WebRTC another chance when the camera's streams change (adjust state during render).
   const [webrtcKey, setWebrtcKey] = useState({
     webrtc: camera.webrtc_stream_url,
+    mse: camera.mse_stream_url,
     view: camera.view_stream_url,
     id: camera.id,
     server: camera.server_id,
   })
   if (
     webrtcKey.webrtc !== camera.webrtc_stream_url ||
+    webrtcKey.mse !== camera.mse_stream_url ||
     webrtcKey.view !== camera.view_stream_url ||
     webrtcKey.id !== camera.id ||
     webrtcKey.server !== camera.server_id
   ) {
     setWebrtcKey({
       webrtc: camera.webrtc_stream_url,
+      mse: camera.mse_stream_url,
       view: camera.view_stream_url,
       id: camera.id,
       server: camera.server_id,
     })
     setWebrtcFailed(false)
+    setMseFailed(false)
   }
 
   useEffect(() => {
@@ -671,9 +689,9 @@ const StreamTile = memo(function StreamTile({
   }, [liveEnabled])
 
   useEffect(() => {
-    if (useWebrtc || useMjpeg || !liveEnabled || !tokenizedJpeg) {
+    if (useMse || useWebrtc || useMjpeg || !liveEnabled || !tokenizedJpeg) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- drop the stale JPEG frame when the poll loop stops, so a restart does not show it
-      if (!useMjpeg && !useWebrtc) setJpegSrc(null)
+      if (!useMjpeg && !useWebrtc && !useMse) setJpegSrc(null)
       return
     }
     let cancelled = false
@@ -711,7 +729,7 @@ const StreamTile = memo(function StreamTile({
       }
     }
     // hasFrame intentionally omitted — avoid resetting the poll loop every frame
-  }, [useWebrtc, useMjpeg, liveEnabled, tokenizedJpeg, retry, camera.server_id, camera.id, camera.code])
+  }, [useMse, useWebrtc, useMjpeg, liveEnabled, tokenizedJpeg, retry, camera.server_id, camera.id, camera.code])
 
   const exitFullscreen = useCallback(() => setIsFullscreen(false), [])
 
@@ -739,6 +757,9 @@ const StreamTile = memo(function StreamTile({
     setHasFrame(false)
     hasFrameRef.current = false
     setWebrtcFailed(false)
+    setMseFailed(false)
+    mseDropsRef.current = 0
+    setMseRestart((n) => n + 1)
     setRetry((n) => n + 1)
   }
 
@@ -749,8 +770,8 @@ const StreamTile = memo(function StreamTile({
       const stamp = new Date().toISOString().replace(/[:.]/g, "-")
       link.download = `${(camera.code || camera.name || "camera").replace(/\s+/g, "_")}_${stamp}.png`
 
-      if (useWebrtc) {
-        const video = webrtcRef.current?.videoElement()
+      if (useWebrtc || useMse) {
+        const video = (useMse ? mseRef.current : webrtcRef.current)?.videoElement()
         if (!video || !video.videoWidth) return
         canvas.width = video.videoWidth
         canvas.height = video.videoHeight
@@ -773,7 +794,7 @@ const StreamTile = memo(function StreamTile({
     }
   }
 
-  const showImg = !useWebrtc && Boolean(src && !error)
+  const showImg = !useMse && !useWebrtc && Boolean(src && !error)
 
   return (
     <div
@@ -792,7 +813,39 @@ const StreamTile = memo(function StreamTile({
           isFullscreen && "min-h-0 max-h-none max-w-none flex-1 aspect-auto",
         )}
       >
-        {useWebrtc && webrtcRaw ? (
+        {useMse ? (
+          <MsePlayer
+            ref={mseRef}
+            key={`mse-${camera.server_id}-${camera.id}-${mseRestart}`}
+            ticketUrl={mseRaw}
+            className={cn(
+              "h-full w-full",
+              wallMode || isFullscreen ? "object-cover" : "object-contain",
+            )}
+            onPlaying={() => {
+              mseDropsRef.current = 0
+              setError(false)
+              hasFrameRef.current = true
+              setHasFrame(true)
+            }}
+            onError={(_message, afterPlay) => {
+              hasFrameRef.current = false
+              setHasFrame(false)
+              // A drop after playing is usually a network blip: reconnect the main stream.
+              // Never played (no H.265 decoder, camera offline): fall back to WebRTC / MJPEG.
+              if (afterPlay && mseDropsRef.current < 5) {
+                mseDropsRef.current += 1
+                if (retryTimerRef.current != null) window.clearTimeout(retryTimerRef.current)
+                retryTimerRef.current = window.setTimeout(
+                  () => setMseRestart((n) => n + 1),
+                  1000 * mseDropsRef.current,
+                )
+              } else {
+                setMseFailed(true)
+              }
+            }}
+          />
+        ) : useWebrtc && webrtcRaw ? (
           <WebRtcPlayer
             ref={webrtcRef}
             key={`${camera.server_id}-${camera.id}-${retry}`}
@@ -856,14 +909,16 @@ const StreamTile = memo(function StreamTile({
           <Badge className="max-w-full truncate bg-sky-700/90 text-white">
             {camera.server_name || "Server"}
           </Badge>
-          {useWebrtc && hasFrame ? (
+          {useMse && hasFrame ? (
+            <Badge className="bg-violet-600/90 text-white">Main stream</Badge>
+          ) : useWebrtc && hasFrame ? (
             <Badge className="bg-violet-600/90 text-white">WebRTC 4K</Badge>
           ) : viewRaw && hasFrame ? (
             <Badge className="bg-violet-600/90 text-white">4K</Badge>
           ) : null}
           {hasFrame || (useWebrtc && !error) || (useMjpeg && src && !error) ? (
             <Badge className="bg-emerald-600/90 text-white">Live</Badge>
-          ) : (useWebrtc || src) && !error ? (
+          ) : (useMse || useWebrtc || src) && !error ? (
             <Badge className="bg-amber-600/90 text-white">Loading</Badge>
           ) : null}
         </div>
@@ -964,7 +1019,7 @@ const StreamTile = memo(function StreamTile({
           <span>
             {camera.name}
             {camera.server_name ? ` · ${camera.server_name}` : ""}
-            {useWebrtc ? " · WebRTC" : ""}
+            {useMse ? " · Main stream" : useWebrtc ? " · WebRTC" : ""}
             {" · Press Esc or tap minimize to exit"}
           </span>
           <Button
@@ -1010,6 +1065,8 @@ export default function AllCitiesCamerasPage() {
   const preferenceSetRef = useRef(false)
   const loadGenRef = useRef(0)
   const abortRef = useRef<AbortController | null>(null)
+  // One viewer at a time: tiles only stream while this user holds the wall.
+  const wall = useWallLock(allowed)
 
   const cameraKey = useCallback(
     (camera: Pick<CityCamera, "server_id" | "id" | "code">) =>
@@ -1344,11 +1401,12 @@ export default function AllCitiesCamerasPage() {
 
   const liveStreamKeys = useMemo(() => {
     const keys = new Set<string>()
+    if (!wall.held) return keys
     for (const cam of pagedCameras) {
       keys.add(`${cam.server_id ?? 0}:${cam.id}:${cam.code}`)
     }
     return keys
-  }, [pagedCameras])
+  }, [pagedCameras, wall.held])
 
   if (!allowed) {
     return <Navigate to={ROUTES.DASHBOARD} replace />
@@ -1501,6 +1559,26 @@ export default function AllCitiesCamerasPage() {
         </div>
       }
     >
+      {wall.status?.locked && !wall.held ? (
+        <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-amber-950">
+          <Lock className="h-5 w-5 shrink-0" />
+          <div className="min-w-0 flex-1 text-sm">
+            <p className="font-medium">
+              {wall.status?.holder
+                ? `Wall view is in use by ${wall.status.holder.name}.`
+                : "Wall view is in use by another user."}
+            </p>
+            <p className="text-amber-900/80">
+              Only one user can watch the wall at a time. It opens here automatically when they leave.
+            </p>
+          </div>
+          {wall.status?.can_force ? (
+            <Button type="button" size="sm" variant="outline" onClick={() => void wall.takeOver()}>
+              Take over
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
       <div className="mb-4">
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
           <div className="rounded-lg border border-border bg-muted/30 px-3 py-2.5">

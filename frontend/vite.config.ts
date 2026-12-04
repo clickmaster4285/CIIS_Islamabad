@@ -4,6 +4,8 @@ import basicSsl from "@vitejs/plugin-basic-ssl"
 import { VitePWA } from "vite-plugin-pwa"
 import * as path from "path"
 import * as fs from "fs"
+import * as crypto from "crypto"
+import type { IncomingMessage, ServerResponse } from "http"
 
 const projectRoot = path.resolve(__dirname)
 
@@ -29,6 +31,26 @@ export default defineConfig(({ mode }) => {
   // Same-origin /api + /media + /ml via proxy.
   const proxyTarget = apiBase || "http://127.0.0.1:8000"
   const mlProxyTarget = env.VITE_ML_SERVICE_URL?.trim() || "http://127.0.0.1:8100"
+  // go2rtc (127.0.0.1 only). Browsers reach just its MSE WebSocket, through /go2rtc, with a
+  // ticket Django signs per camera (ops_central/go2rtc.py sign_ws_ticket).
+  const go2rtcTarget = env.GO2RTC_URL?.trim() || "http://127.0.0.1:1984"
+  const go2rtcSecret = env.GO2RTC_TICKET_SECRET?.trim() || ""
+  const go2rtcTicketOk = (rawUrl: string | undefined): boolean => {
+    if (!go2rtcSecret || !rawUrl) return false
+    const u = new URL(rawUrl, "http://relay")
+    if (u.pathname !== "/go2rtc/api/ws") return false
+    const keys = [...u.searchParams.keys()]
+    // Only src: go2rtc also takes dst= (publish into a stream) — never let that through.
+    if (keys.length !== 3 || !["src", "exp", "sig"].every((k) => u.searchParams.getAll(k).length === 1)) {
+      return false
+    }
+    const src = u.searchParams.get("src") || ""
+    const exp = Number(u.searchParams.get("exp"))
+    const sig = u.searchParams.get("sig") || ""
+    if (!src || !Number.isFinite(exp) || exp * 1000 < Date.now() || !/^[0-9a-f]{64}$/.test(sig)) return false
+    const want = crypto.createHmac("sha256", go2rtcSecret).update(`${src}.${exp}`).digest()
+    return crypto.timingSafeEqual(want, Buffer.from(sig, "hex"))
+  }
   const useDevProxy =
     !apiBase ||
     apiBase.startsWith("http://127.0.0.1") ||
@@ -159,6 +181,19 @@ export default defineConfig(({ mode }) => {
                 },
               },
               "/media": { target: proxyTarget, changeOrigin: true, secure: false },
+              // Wall main stream (H.265 pass-through, MSE). WebSocket only, signed ticket only.
+              "/go2rtc": {
+                target: go2rtcTarget,
+                ws: true,
+                changeOrigin: true,
+                rewriteWsOrigin: true,
+                timeout: 0,
+                proxyTimeout: 0,
+                rewrite: (p: string) => p.replace(/^\/go2rtc/, ""),
+                // res is undefined for WebSocket upgrades; every plain HTTP request is refused.
+                bypass: (req: IncomingMessage, res?: ServerResponse) =>
+                  res === undefined && go2rtcTicketOk(req.url) ? undefined : false,
+              },
               "/socket.io": {
                 // Long-polling only (Django runserver cannot upgrade WebSocket).
                 target: proxyTarget,

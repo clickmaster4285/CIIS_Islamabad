@@ -51,7 +51,11 @@ from .go2rtc import (
     ensure_stream as _go2rtc_ensure_stream,
     exchange_webrtc_sdp as _go2rtc_exchange_sdp,
     go2rtc_configured as _go2rtc_configured,
+    ensure_passthrough_stream as _go2rtc_ensure_passthrough,
     health_ok as _go2rtc_health_ok,
+    mse_enabled as _go2rtc_mse_enabled,
+    mse_stream_name as _go2rtc_mse_name,
+    sign_ws_ticket as _go2rtc_sign_ticket,
     stream_name_for as _go2rtc_stream_name,
 )
 from . import stream_limits
@@ -340,6 +344,7 @@ def _attach_proxy_urls(server_id: int | None, cameras: list[dict]) -> list[dict]
         and _go2rtc_configured()
         and _go2rtc_health_ok()
     )
+    mse_on = webrtc_on and _go2rtc_mse_enabled()
     out = []
     for cam in cameras:
         row = _browser_camera_row(cam)
@@ -362,6 +367,8 @@ def _attach_proxy_urls(server_id: int | None, cameras: list[dict]) -> list[dict]
                     row["webrtc_stream_url"] = (
                         f"/api/ops/servers/{server_id}/webrtc/?stream_key={key}"
                     )
+                if mse_on:
+                    row["mse_stream_url"] = f"/api/ops/servers/{server_id}/mse/?stream_key={key}"
             elif cam_id is not None:
                 row["ml_live_stream_url"] = (
                     f"/api/ops/servers/{server_id}/mjpeg/?camera_id={cam_id}&kind=live"
@@ -373,6 +380,8 @@ def _attach_proxy_urls(server_id: int | None, cameras: list[dict]) -> list[dict]
                     row["webrtc_stream_url"] = (
                         f"/api/ops/servers/{server_id}/webrtc/?camera_id={cam_id}"
                     )
+                if mse_on:
+                    row["mse_stream_url"] = f"/api/ops/servers/{server_id}/mse/?camera_id={cam_id}"
         out.append(row)
     return out
 
@@ -633,6 +642,33 @@ class RemoteServerViewSet(viewsets.ModelViewSet):
                 "remaining_count": len(remaining),
             }
         )
+
+
+class AllCitiesWallLockAPIView(APIView):
+    """One viewer at a time for the All Cities wall (see wall_lock.py).
+
+    GET → who holds the wall. POST → take / renew it (``{"force": true}`` lets a super admin
+    take it over). DELETE → give it up.
+    """
+
+    permission_classes = [IsOpsViewer]
+
+    def get(self, request):
+        from . import wall_lock
+
+        return Response(wall_lock.status_for(request.user))
+
+    def post(self, request):
+        from . import wall_lock
+
+        force = str(request.data.get("force", "")).lower() in ("1", "true", "yes")
+        granted, data = wall_lock.acquire(request.user, force=force)
+        return Response(data, status=status.HTTP_200_OK if granted else status.HTTP_409_CONFLICT)
+
+    def delete(self, request):
+        from . import wall_lock
+
+        return Response(wall_lock.release(request.user))
 
 
 class AllCitiesCameraSelectionAPIView(APIView):
@@ -1524,6 +1560,49 @@ class RemoteWebRtcProxyView(APIView):
             )
 
         return HttpResponse(answer, content_type="application/sdp")
+
+
+class RemoteMseTicketView(APIView):
+    """
+    Main-stream pass-through for the wall: registers the NVR RTSP in go2rtc as-is (H.265, no
+    transcode) and returns a signed, short-lived WebSocket path for the /go2rtc relay.
+    GET ?stream_key=cam-N | ?camera_id=N  ->  {"ws_path": "/go2rtc/api/ws?src=...&exp=...&sig=..."}
+    """
+
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    def get(self, request, pk: int):
+        user = _ops_user_from_request(request)
+        if user is None:
+            return Response({"detail": "Authentication required."}, status=status.HTTP_401_UNAUTHORIZED)
+        if not (_go2rtc_configured() and _go2rtc_mse_enabled()):
+            return Response(
+                {"detail": "Main-stream pass-through is off. Set GO2RTC_URL and GO2RTC_TICKET_SECRET."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+        server = _scoped_servers(user).filter(pk=pk, is_active=True).first()
+        if server is None:
+            return Response({"detail": "Server not found."}, status=status.HTTP_404_NOT_FOUND)
+
+        stream_key = (request.query_params.get("stream_key") or "").strip()
+        camera_id = (request.query_params.get("camera_id") or "").strip()
+        if not stream_key and camera_id:
+            stream_key = f"cam-{camera_id}"
+        if not stream_key:
+            return Response({"detail": "stream_key or camera_id is required."}, status=status.HTTP_400_BAD_REQUEST)
+
+        rtsp_url = _resolve_stream_rtsp_url(server, stream_key)
+        if not rtsp_url:
+            return Response({"detail": f"No RTSP URL for {stream_key}."}, status=status.HTTP_404_NOT_FOUND)
+
+        name = _go2rtc_mse_name(pk, stream_key)
+        if not _go2rtc_ensure_passthrough(name, rtsp_url):
+            return Response({"detail": "go2rtc is not reachable."}, status=status.HTTP_502_BAD_GATEWAY)
+
+        exp, sig = _go2rtc_sign_ticket(name)
+        ws_path = f"/go2rtc/api/ws?src={quote(name, safe='')}&exp={exp}&sig={sig}"
+        return Response({"ws_path": ws_path}, headers={"Cache-Control": "no-store"})
 
 
 class RemoteViewStreamView(APIView):

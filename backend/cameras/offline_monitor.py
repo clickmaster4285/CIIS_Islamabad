@@ -113,10 +113,19 @@ def check_once() -> dict[str, int]:
     cameras = Camera.objects.filter(is_active=True).select_related("ml_server", "nvr")
     for camera in cameras:
         live, reason = _camera_state(camera, nodes)
+        open_alert = CameraOfflineAlert.objects.filter(camera=camera, is_open=True).order_by("-went_offline_at").first()
         if live is None:
             _first_bad.pop(camera.pk, None)
+            # No longer monitored (ML server unassigned): undo what this monitor set earlier,
+            # otherwise the camera stays "Offline" forever because nothing re-checks it.
+            if open_alert:
+                if camera.status == CameraStatus.OFFLINE:
+                    _set_status(camera, CameraStatus.ONLINE)
+                open_alert.is_open = False
+                open_alert.back_online_at = now
+                open_alert.save(update_fields=["is_open", "back_online_at"])
+                came_back += 1
             continue
-        open_alert = CameraOfflineAlert.objects.filter(camera=camera, is_open=True).order_by("-went_offline_at").first()
         if live:
             _first_bad.pop(camera.pk, None)
             if camera.status == CameraStatus.OFFLINE:

@@ -10,6 +10,7 @@ from .distribution_views import (
 from .views import (
     AllCitiesCameraSelectionAPIView,
     AllCitiesStreamsAPIView,
+    AllCitiesWallLockAPIView,
     AnalyticsDashboardAPIView,
     AnalyticsEventLogAPIView,
     CityCamerasAPIView,
@@ -22,6 +23,7 @@ from .views import (
     RemoteServerViewSet,
     RemoteViewStreamView,
     RemoteWebRtcProxyView,
+    RemoteMseTicketView,
 )
 
 router = DefaultRouter()
@@ -53,6 +55,11 @@ urlpatterns = [
         "ops/city-cameras/<str:code>/",
         CityCamerasAPIView.as_view(),
         name="ops-city-cameras",
+    ),
+    path(
+        "ops/all-cities-wall-lock/",
+        AllCitiesWallLockAPIView.as_view(),
+        name="ops-all-cities-wall-lock",
     ),
     path(
         "ops/all-cities-selection/",
@@ -88,6 +95,11 @@ urlpatterns = [
         "ops/servers/<int:pk>/webrtc/",
         RemoteWebRtcProxyView.as_view(),
         name="ops-remote-webrtc",
+    ),
+    path(
+        "ops/servers/<int:pk>/mse/",
+        RemoteMseTicketView.as_view(),
+        name="ops-remote-mse",
     ),
     path(
         "ops/servers/<int:pk>/view/",
