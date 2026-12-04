@@ -44,6 +44,10 @@ import {
 } from "@/lib/ops-central-api"
 import { cn } from "@/lib/utils"
 
+/** Network address this app was opened on (e.g. 192.168.50.248) — default for new server URLs. */
+const NETWORK_HOST =
+  typeof window !== "undefined" && window.location.hostname ? window.location.hostname : "localhost"
+
 function OpsStreamTile({
   camera,
   onRemove,
@@ -135,8 +139,8 @@ export default function OpsCentralPage() {
 
   const [qcName, setQcName] = useState("Islamabad")
   const [qcMode, setQcMode] = useState<"django" | "ml">("django")
-  const [qcDjango, setQcDjango] = useState("192.168.199.12:8000")
-  const [qcMl, setQcMl] = useState("192.168.199.12:8100")
+  const [qcDjango, setQcDjango] = useState(`${NETWORK_HOST}:8000`)
+  const [qcMl, setQcMl] = useState(`${NETWORK_HOST}:8100`)
   const [qcLocation, setQcLocation] = useState("DI_KHAN")
 
   const [showAdd, setShowAdd] = useState(false)
@@ -444,7 +448,7 @@ export default function OpsCentralPage() {
                     <Input
                       value={formDjango}
                       onChange={(e) => setFormDjango(e.target.value)}
-                      placeholder="192.168.199.12:8000"
+                      placeholder={`${NETWORK_HOST}:8000`}
                     />
                   </div>
                   <div className="space-y-2">
@@ -452,7 +456,7 @@ export default function OpsCentralPage() {
                     <Input
                       value={formMl}
                       onChange={(e) => setFormMl(e.target.value)}
-                      placeholder="192.168.199.12:8100"
+                      placeholder={`${NETWORK_HOST}:8100`}
                     />
                   </div>
                 </>
@@ -462,7 +466,7 @@ export default function OpsCentralPage() {
                   <Input
                     value={formMl}
                     onChange={(e) => setFormMl(e.target.value)}
-                    placeholder="192.168.199.12:8100"
+                    placeholder={`${NETWORK_HOST}:8100`}
                   />
                   <p className="text-xs text-muted-foreground">Port 8100 added if omitted.</p>
                 </div>
@@ -522,7 +526,7 @@ export default function OpsCentralPage() {
                       <Input
                         value={qcDjango}
                         onChange={(e) => setQcDjango(e.target.value)}
-                        placeholder="192.168.199.12:8000"
+                        placeholder={`${NETWORK_HOST}:8000`}
                       />
                     </div>
                     <div className="space-y-1.5">
@@ -530,7 +534,7 @@ export default function OpsCentralPage() {
                       <Input
                         value={qcMl}
                         onChange={(e) => setQcMl(e.target.value)}
-                        placeholder="192.168.199.12:8100"
+                        placeholder={`${NETWORK_HOST}:8100`}
                       />
                       <p className="text-[11px] text-muted-foreground">
                         Django mode reads that city’s DB for seizures / detentions / staff.
@@ -543,7 +547,7 @@ export default function OpsCentralPage() {
                     <Input
                       value={qcMl}
                       onChange={(e) => setQcMl(e.target.value)}
-                      placeholder="192.168.199.12:8100"
+                      placeholder={`${NETWORK_HOST}:8100`}
                     />
                     <p className="text-[11px] text-muted-foreground">
                       ML only — cameras from this node’s /live/status.

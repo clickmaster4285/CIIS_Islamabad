@@ -119,7 +119,7 @@ class RemoteServerSerializer(serializers.ModelSerializer):
         if mode == ConnectionMode.ML:
             if not (ml or "").strip():
                 raise serializers.ValidationError(
-                    {"ml_base_url": "ML server URL is required (e.g. 192.168.199.12:8100)."}
+                    {"ml_base_url": "ML server URL is required (e.g. <ml-server-ip>:8100)."}
                 )
             if not (base or "").strip():
                 attrs["base_url"] = ml or attrs.get("ml_base_url") or ""

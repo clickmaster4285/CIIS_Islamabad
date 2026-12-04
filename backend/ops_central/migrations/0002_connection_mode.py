@@ -33,7 +33,7 @@ class Migration(migrations.Migration):
         migrations.AlterField(
             model_name='remoteserver',
             name='ml_base_url',
-            field=models.URLField(blank=True, default='', help_text='ML service root e.g. http://192.168.199.12:8100', max_length=500),
+            field=models.URLField(blank=True, default='', help_text='ML service root e.g. http://<ml-server-ip>:8100', max_length=500),
         ),
         migrations.AlterField(
             model_name='remoteserver',

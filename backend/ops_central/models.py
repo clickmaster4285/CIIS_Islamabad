@@ -35,7 +35,7 @@ class RemoteServer(models.Model):
         max_length=500,
         blank=True,
         default="",
-        help_text="ML service root e.g. http://192.168.199.12:8100",
+        help_text="ML service root e.g. http://<ml-server-ip>:8100",
     )
     auth_token = EncryptedCharField(
         max_length=255,
