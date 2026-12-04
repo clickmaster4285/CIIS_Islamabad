@@ -5,6 +5,8 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import threading
+import time
 from typing import Iterator
 
 
@@ -232,6 +234,55 @@ def _preview_vf() -> str:
     return f"fps={fps},scale='min(iw,{max_w})':-2:flags=lanczos"
 
 
+# A stream that produces no video for this long is killed, so the HTTP response ends and
+# its slot in ops_central.stream_limits is released. Without this, ffmpeg blocked on a
+# dead NVR (network drop) holds the slot forever and users get "429 Too many streams".
+MJPEG_STALL_SEC = max(5.0, float(os.getenv("MJPEG_STALL_SEC", "20") or 20))
+
+
+def _iter_mjpeg_parts(proc: subprocess.Popen) -> Iterator[bytes]:
+    """Yield multipart JPEG parts from ffmpeg stdout; kill ffmpeg on stall or close."""
+    last_data = [time.monotonic()]
+    done = threading.Event()
+
+    def _watchdog() -> None:
+        while not done.wait(2.0):
+            if time.monotonic() - last_data[0] > MJPEG_STALL_SEC:
+                try:
+                    proc.kill()  # the blocked read below then returns EOF
+                except Exception:
+                    pass
+                return
+
+    threading.Thread(target=_watchdog, daemon=True, name="mjpeg-stall-watchdog").start()
+
+    buffer = b""
+    try:
+        while True:
+            chunk = proc.stdout.read(4096)
+            if not chunk:
+                break
+            last_data[0] = time.monotonic()
+            buffer += chunk
+            start = buffer.find(b"\xff\xd8")
+            end = buffer.find(b"\xff\xd9")
+            if start == -1 or end == -1 or end < start:
+                continue
+            jpg = buffer[start : end + 2]
+            buffer = buffer[end + 2 :]
+            yield (
+                b"--frame\r\n"
+                b"Content-Type: image/jpeg\r\n\r\n" + jpg + b"\r\n"
+            )
+    finally:
+        done.set()
+        proc.kill()
+        try:
+            proc.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+
+
 def generate_mjpeg_frames(rtsp_url: str) -> Iterator[bytes]:
     """Yield multipart MJPEG chunks from an NVR main RTSP source via ffmpeg.
 
@@ -270,30 +321,7 @@ def generate_mjpeg_frames(rtsp_url: str) -> Iterator[bytes]:
     if not proc.stdout:
         proc.kill()
         return
-
-    buffer = b""
-    try:
-        while True:
-            chunk = proc.stdout.read(4096)
-            if not chunk:
-                break
-            buffer += chunk
-            start = buffer.find(b"\xff\xd8")
-            end = buffer.find(b"\xff\xd9")
-            if start == -1 or end == -1 or end < start:
-                continue
-            jpg = buffer[start : end + 2]
-            buffer = buffer[end + 2 :]
-            yield (
-                b"--frame\r\n"
-                b"Content-Type: image/jpeg\r\n\r\n" + jpg + b"\r\n"
-            )
-    finally:
-        proc.kill()
-        try:
-            proc.wait(timeout=2)
-        except subprocess.TimeoutExpired:
-            proc.kill()
+    yield from _iter_mjpeg_parts(proc)
 
 
 def generate_view_mjpeg_frames(
@@ -322,14 +350,7 @@ def generate_view_mjpeg_frames(
         "-loglevel",
         "error",
         *hwaccel_input_flags(),
-        "-rtsp_transport",
-        "tcp",
-        "-fflags",
-        "nobuffer+discardcorrupt",
-        "-flags",
-        "low_delay",
-        "-err_detect",
-        "ignore_err",
+        *rtsp_input_extra(),
         "-i",
         rtsp_url,
         "-an",
@@ -353,30 +374,7 @@ def generate_view_mjpeg_frames(
     if not proc.stdout:
         proc.kill()
         return
-
-    buffer = b""
-    try:
-        while True:
-            chunk = proc.stdout.read(4096)
-            if not chunk:
-                break
-            buffer += chunk
-            start = buffer.find(b"\xff\xd8")
-            end = buffer.find(b"\xff\xd9")
-            if start == -1 or end == -1 or end < start:
-                continue
-            jpg = buffer[start : end + 2]
-            buffer = buffer[end + 2 :]
-            yield (
-                b"--frame\r\n"
-                b"Content-Type: image/jpeg\r\n\r\n" + jpg + b"\r\n"
-            )
-    finally:
-        proc.kill()
-        try:
-            proc.wait(timeout=2)
-        except subprocess.TimeoutExpired:
-            proc.kill()
+    yield from _iter_mjpeg_parts(proc)
 
 
 def capture_view_jpeg_frame(
