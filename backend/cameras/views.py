@@ -334,8 +334,15 @@ class CameraViewSet(viewsets.ModelViewSet):
         serializer.is_valid(raise_exception=True)
         nvr = serializer.validated_data.get("nvr", cam.nvr)
         _scoped_site_check(request.user, getattr(nvr, "site", None))
+        old_name = cam.name
         cam = serializer.save()
-        return Response(CameraSerializer(cam).data)
+        data = CameraSerializer(cam).data
+        if (cam.name or "").strip() and cam.name != old_name:
+            # Saved here first; then mirror the new name onto the NVR channel (best effort).
+            from .nvr_discovery import push_camera_name_to_nvr
+
+            data["nvr_name_sync"] = push_camera_name_to_nvr(cam)
+        return Response(data)
 
     def partial_update(self, request, *args, **kwargs):
         kwargs["partial"] = True

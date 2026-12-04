@@ -306,6 +306,7 @@ export function CameraManagementContent({
     }
     setSaving(true)
     setError(null)
+    setNotice(null)
     try {
       const payload: CameraWritePayload = {
         ...cameraForm,
@@ -313,7 +314,13 @@ export function CameraManagementContent({
         purpose: selectedPurposes[0],
       }
       if (editingCameraId) {
-        await updateCamera(editingCameraId, payload)
+        const saved = await updateCamera(editingCameraId, payload)
+        const sync = saved.nvr_name_sync
+        if (sync) {
+          // Renamed: the name is saved here; say whether the NVR channel took it too.
+          if (sync.ok) setNotice(`Camera renamed to "${saved.name}". ${sync.message}`)
+          else setError(`Camera renamed to "${saved.name}" here, but not on the NVR: ${sync.message}`)
+        }
       } else {
         await createCamera(payload)
       }

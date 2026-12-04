@@ -541,7 +541,13 @@ export async function createCamera(payload: CameraWritePayload): Promise<CameraR
   return data;
 }
 
-export async function updateCamera(id: number, payload: Partial<CameraWritePayload>): Promise<CameraRecord> {
+/** Present after a rename: whether the new name was also written to the NVR channel. */
+export type NvrNameSync = { ok: boolean; message: string };
+
+export async function updateCamera(
+  id: number,
+  payload: Partial<CameraWritePayload>
+): Promise<CameraRecord & { nvr_name_sync?: NvrNameSync }> {
   const res = await fetch(`${API}/cameras/${id}/`, {
     method: "PATCH",
     headers: getAuthHeaders(),

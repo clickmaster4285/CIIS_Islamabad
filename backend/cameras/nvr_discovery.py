@@ -7,7 +7,10 @@ infrastructure_monitoring.nvr_health. Credentials never leave the server.
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any
+from urllib.parse import quote
+from xml.sax.saxutils import escape as xml_escape
 
 from .models import CAMERA_PURPOSE_OPTIONS, Camera, CameraStatus, Nvr, NvrBrand
 
@@ -129,3 +132,110 @@ def sync_nvr_cameras(
         "updated_channels": updated,
         "skipped_channels": skipped,
     }
+
+
+# ---------------------------------------------------------------------------------------------
+# Push a camera name back to the NVR (channel title / OSD name)
+# ---------------------------------------------------------------------------------------------
+
+NVR_RENAME_TIMEOUT_SEC = 6.0
+_AUTH_FAILED = "NVR rejected the username/password saved for it"
+
+
+def _auth_failed(code, body, exc) -> bool:
+    """``_http_request_ex`` answers (None, "401 unauthorized", None) when digest login fails."""
+    return exc is None and (code in (401, 403) or (code is None and "401" in (body or "")))
+_NAME_TAG = re.compile(r"(<name>)(.*?)(</name>)", re.S | re.I)
+
+
+def _hikvision_rename(ip: str, *, username: str, password: str, port: int, channel: int, name: str):
+    """ISAPI: GET the channel XML, replace <name>, PUT it back. Returns (ok, message, reachable)."""
+    from infrastructure_monitoring.nvr_health import _http_request_ex
+
+    # IP-camera (proxy) channels on NVRs first, then local video inputs (DVR / analog).
+    paths = (
+        f"/ISAPI/ContentMgmt/InputProxy/channels/{channel}",
+        f"/ISAPI/System/Video/inputs/channels/{channel}",
+    )
+    kw = {"username": username, "password": password, "port": port, "timeout": NVR_RENAME_TIMEOUT_SEC}
+    last = ""
+    for path in paths:
+        code, body, exc = _http_request_ex("GET", ip, path, **kw)
+        if exc is not None:
+            return False, f"NVR {ip}:{port} not reachable", False
+        if _auth_failed(code, body, exc):
+            return False, _AUTH_FAILED, False
+        if code != 200 or not body or not _NAME_TAG.search(body):
+            last = f"HTTP {code} on {path}"
+            continue
+        new_body = _NAME_TAG.sub(lambda m: m.group(1) + xml_escape(name) + m.group(3), body, count=1)
+        code, resp, exc = _http_request_ex("PUT", ip, path, data=new_body, **kw)
+        if exc is not None:
+            return False, f"NVR {ip}:{port} not reachable", False
+        if code == 200:
+            return True, "", True
+        if _auth_failed(code, resp, exc):
+            return False, "NVR refused the change (check the NVR user has configuration rights)", False
+        last = f"HTTP {code} on {path}"
+    return False, f"NVR did not accept the name ({last})", True
+
+
+def _dahua_rename(ip: str, *, username: str, password: str, port: int, channel: int, name: str):
+    """Dahua CGI: ChannelTitle[n].Name is 0-based. Returns (ok, message, reachable)."""
+    from infrastructure_monitoring.nvr_health import _http_request_ex
+
+    path = (
+        "/cgi-bin/configManager.cgi?action=setConfig&"
+        f"ChannelTitle[{channel - 1}].Name={quote(name, safe='')}"
+    )
+    code, body, exc = _http_request_ex(
+        "GET", ip, path, username=username, password=password, port=port, timeout=NVR_RENAME_TIMEOUT_SEC
+    )
+    if exc is not None:
+        return False, f"NVR {ip}:{port} not reachable", False
+    if code == 200 and (body or "").strip().upper() == "OK":
+        return True, "", True
+    if _auth_failed(code, body, exc):
+        return False, _AUTH_FAILED, False
+    return False, f"NVR did not accept the name (HTTP {code})", True
+
+
+def push_camera_name_to_nvr(camera: Camera) -> dict[str, Any]:
+    """Rename the camera's channel on its NVR to ``camera.name``.
+
+    Never raises: returns {"ok": bool, "message": str}. The app's saved name stays the
+    source of truth when the NVR cannot be updated.
+    """
+    nvr = camera.nvr
+    channel = int(camera.channel or 0)
+    name = (camera.name or "").strip()
+    if nvr is None or channel < 1 or not name:
+        return {"ok": False, "message": "Camera has no NVR channel to rename."}
+    ip = (nvr.ip_address or "").strip()
+    if not ip:
+        return {"ok": False, "message": "NVR has no IP address."}
+    kw = {
+        "username": (nvr.username or "").strip(),
+        "password": nvr.password or "",
+        "port": int(nvr.http_port or 80),
+        "channel": channel,
+        "name": name[:32],  # NVR channel titles are short (Hikvision 32, Dahua 31-63)
+    }
+    order = (
+        [_dahua_rename, _hikvision_rename]
+        if nvr.brand == NvrBrand.DAHUA
+        else [_hikvision_rename, _dahua_rename]
+    )
+    message = ""
+    for fn in order:
+        try:
+            ok, message, reachable = fn(ip, **kw)
+        except Exception as exc:  # parse / unexpected device answer
+            logger.debug("NVR %s rename via %s failed: %s", nvr.pk, fn.__name__, exc)
+            ok, message, reachable = False, "NVR rename failed", True
+        if ok:
+            logger.info("Renamed NVR %s channel %s to %r", nvr.pk, channel, kw["name"])
+            return {"ok": True, "message": f"Name updated on NVR {nvr.name} (channel {channel})."}
+        if not reachable:
+            break  # no point trying the other protocol
+    return {"ok": False, "message": message or "NVR rename failed"}
