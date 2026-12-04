@@ -1,6 +1,6 @@
 import type { UploadValue } from "@/components/hr/add-staff/step2-documents-upload"
 import { staffMediaPathFromUrl } from "@/lib/staff-api"
-import { preloadHumanFaceModel, validateHumanFaceFile } from "@/lib/human-face-validation"
+import { REQUIRED_FACE_PHOTOS, checkFacePhoto, poseFromFileName, poseFromPhotoUrl, type FacePoseId } from "@/lib/face-poses"
 
 /** Move the chosen profile photo to index 0 (backend mirrors first path as profile_image). */
 export function photosOrderedForProfile(
@@ -31,8 +31,17 @@ export function primaryStaffPhotoFile(photos: UploadValue[]): File | undefined {
   return match?.file ?? undefined
 }
 
+/** New photos to upload: only ones the face check accepted. */
 export function newStaffPhotoFiles(photos: UploadValue[]): File[] {
-  return photos.map((p) => p.file).filter((f): f is File => f instanceof File)
+  return photos
+    .filter((p) => !p.checkError && !p.validating)
+    .map((p) => p.file)
+    .filter((f): f is File => f instanceof File)
+}
+
+/** Pose slot of a photo (new capture or saved photo); "" = unlabelled. */
+export function photoPose(p: UploadValue): string {
+  return p.pose || poseFromPhotoUrl(p.previewUrl) || ""
 }
 
 /** Server-stored photo paths to retain on update (existing previews only). */
@@ -60,7 +69,7 @@ export function createStaffPhotoPreviews(files: File[]): UploadValue[] {
  * Merge newly accepted uploads. New files replace server-only previews (edit mode)
  * so profile_image always maps to the latest upload.
  */
-export function mergeStaffPhotos(prev: UploadValue[], accepted: UploadValue[], max = 5): UploadValue[] {
+export function mergeStaffPhotos(prev: UploadValue[], accepted: UploadValue[], max = REQUIRED_FACE_PHOTOS): UploadValue[] {
   if (accepted.length === 0) return prev.slice(0, max)
 
   const keptFiles = prev.filter((p) => p.file instanceof File)
@@ -104,38 +113,59 @@ type StaffPhotoUploadOptions = {
 }
 
 /**
- * Add staff photos with instant preview, then validate faces in the background.
- * Invalid photos are removed after the check completes.
+ * Add guided recognition photos with instant preview, then check each one on the server with
+ * the same face check enrollment uses (plus the pose angle).
+ *
+ * - A file named "pose-<id>.jpg" (camera capture for a chosen slot) goes into that slot and
+ *   replaces whatever was there (retake). Other files fill the next empty slots in order.
+ * - A rejected photo stays in its slot with the reason (checkError) so HR can see exactly
+ *   which shot failed and retake it; it is never uploaded.
  */
 export async function ingestStaffPhotoFiles({
   files,
   currentCount,
-  max = 5,
+  max = REQUIRED_FACE_PHOTOS,
   setPhotos,
   onValidationError,
 }: StaffPhotoUploadOptions): Promise<void> {
-  const remaining = Math.max(0, max - currentCount)
-  const batch = files.slice(0, remaining)
+  const explicit = files.filter((f) => poseFromFileName(f))
+  const plain = files.filter((f) => !poseFromFileName(f)).slice(0, Math.max(0, max - currentCount))
+  const batch = [...explicit, ...plain]
   if (batch.length === 0) return
 
-  const staged = createStaffPhotoPreviews(batch)
-  setPhotos((prev) => mergeStaffPhotos(prev, staged))
-  preloadHumanFaceModel()
+  const staged: UploadValue[] = batch.map((file) => ({
+    file,
+    previewUrl: URL.createObjectURL(file),
+    validating: true,
+    pose: poseFromFileName(file),
+  }))
+
+  setPhotos((prev) => {
+    const replaced = new Set(staged.map((s) => s.pose).filter(Boolean))
+    const kept = prev.filter((p) => {
+      if (replaced.has(photoPose(p))) {
+        revokeBlobUrl(p.previewUrl)
+        return false
+      }
+      return true
+    })
+    // Uploaded files keep no pose (any clear photo is fine); only camera captures are taken
+    // for a pose, and only those get the head-angle check.
+    return [...kept, ...staged].slice(0, max)
+  })
 
   await Promise.all(
     staged.map(async (item) => {
       if (!item.file) return
-      const result = await validateHumanFaceFile(item.file, { mode: "staff" })
-      setPhotos((prev) => {
-        const idx = prev.findIndex((p) => p.previewUrl === item.previewUrl)
-        if (idx === -1) return prev
-        if (!result.ok) {
-          revokeBlobUrl(item.previewUrl)
-          onValidationError(result.message)
-          return prev.filter((_, i) => i !== idx)
-        }
-        return prev.map((p, i) => (i === idx ? { ...p, validating: false } : p))
-      })
+      const result = await checkFacePhoto(item.file, (item.pose || "") as FacePoseId | "")
+      setPhotos((prev) =>
+        prev.map((p) =>
+          p.previewUrl === item.previewUrl
+            ? { ...p, validating: false, checkError: result.accepted ? undefined : result.message }
+            : p
+        )
+      )
+      if (!result.accepted) onValidationError(result.message)
     })
   )
 }

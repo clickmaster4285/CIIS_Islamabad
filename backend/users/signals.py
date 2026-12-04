@@ -58,3 +58,34 @@ def enroll_staff_face_on_save(sender, instance: Staff, created: bool, **kwargs):
         schedule_staff_face_sync(instance.pk, force=True)
     except Exception:
         logger.exception("Failed to schedule face enrollment for staff %s", instance.pk)
+
+
+# ── Alpha AI Tracker: ping Alpha so it pulls the updated employee list right away ──
+from django.db.models.signals import post_delete  # noqa: E402
+
+from .alpha_notify import notify_employees_changed  # noqa: E402
+
+
+@receiver(post_save, sender=Staff, dispatch_uid="alpha_notify_staff_saved")
+def alpha_notify_staff_saved(sender, instance: Staff, **kwargs):
+    notify_employees_changed()
+
+
+@receiver(post_delete, sender=Staff, dispatch_uid="alpha_notify_staff_deleted")
+def alpha_notify_staff_deleted(sender, instance: Staff, **kwargs):
+    notify_employees_changed()
+
+
+# Face enrollment changed (CIIS rebuilds these entries after every (re)training): ping Alpha so
+# it copies the new face profile at once. on_commit + debounce collapse a rebuild into one ping.
+from identity.models import FaceGalleryEntry  # noqa: E402
+
+
+@receiver(post_save, sender=FaceGalleryEntry, dispatch_uid="alpha_notify_face_saved")
+def alpha_notify_face_saved(sender, instance, **kwargs):
+    notify_employees_changed()
+
+
+@receiver(post_delete, sender=FaceGalleryEntry, dispatch_uid="alpha_notify_face_deleted")
+def alpha_notify_face_deleted(sender, instance, **kwargs):
+    notify_employees_changed()

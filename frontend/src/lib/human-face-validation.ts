@@ -27,7 +27,7 @@ type RawFace = {
 
 type BlazeFaceModel = {
   estimateFaces: (
-    input: HTMLImageElement | HTMLCanvasElement,
+    input: HTMLImageElement | HTMLCanvasElement | HTMLVideoElement,
     returnTensors?: boolean
   ) => Promise<RawFace[]>
 }
@@ -362,4 +362,35 @@ export async function validateHumanFaceImage(
     console.warn("Human face validation failed:", err)
     return { ok: false, message: rejectionMessage(mode) }
   }
+}
+
+
+export type LiveFace = {
+  probability: number
+  /** Face box as a fraction of the frame (0–1). */
+  box: { x: number; y: number; width: number; height: number }
+}
+
+/**
+ * Faces in the current frame of a playing camera video, for auto-capture. Only faces at or above
+ * minProbability are returned. Throws if the model cannot be loaded.
+ */
+export async function detectFacesInVideo(video: HTMLVideoElement, minProbability = 0.8): Promise<LiveFace[]> {
+  const w = video.videoWidth
+  const h = video.videoHeight
+  if (!w || !h) return []
+  const model = await loadFaceModel()
+  const rawFaces = await model.estimateFaces(video, false)
+  const faces: LiveFace[] = []
+  for (const raw of rawFaces) {
+    const face = await parseFace(raw)
+    if (!face || face.probability < minProbability) continue
+    const [x1, y1] = face.topLeft
+    const [x2, y2] = face.bottomRight
+    faces.push({
+      probability: face.probability,
+      box: { x: x1 / w, y: y1 / h, width: (x2 - x1) / w, height: (y2 - y1) / h },
+    })
+  }
+  return faces
 }

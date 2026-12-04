@@ -1,5 +1,57 @@
 import { API_BASE_URL, getAuthHeaders, getAuthHeadersFormData, getStoredToken } from "@/lib/api";
 
+export type AttendanceFaceStatus = {
+  status: "enrolled" | "training" | "failed" | "needs_photos" | "not_trained" | "not_enrolled";
+  label: string;
+  /** Why training failed (status "failed"). */
+  error?: string | null;
+  photos: number;
+  required: number;
+  model: string | null;
+  updated_at: string | null;
+  /** Every staff photo: its pose slot and whether the attendance face could use it (and why not). */
+  photo_checks?: StaffPhotoCheck[];
+};
+
+export type StaffPhotoCheck = {
+  index: number;
+  path: string;
+  url: string;
+  /** front | left_slight | left | right_slight | right | up | down | front_return | "" (unlabelled) */
+  pose: string;
+  status: "ok" | "rejected" | "pending";
+  message: string;
+};
+
+/** A photo check reduced to accepted (true) / not accepted (false) / not checked yet (null). */
+export type PhotoCheckResult = {
+  path: string;
+  url: string;
+  pose: string;
+  ok: boolean | null;
+  reason: string;
+};
+
+/**
+ * Backends send the per-photo result in one of two shapes:
+ *   { status: "ok"|"rejected"|"pending", message }       (current backend)
+ *   { ok: true|false|null, reason }                      (older Peshawar build)
+ * Read either so the page never shows "Not checked yet" for a photo that was checked.
+ */
+export function normalizePhotoChecks(raw: unknown): PhotoCheckResult[] {
+  if (!Array.isArray(raw)) return []
+  return raw.map((item) => {
+    const c = (item ?? {}) as Record<string, unknown>
+    let ok: boolean | null = null
+    if (typeof c.ok === "boolean") ok = c.ok
+    else if (c.status === "ok") ok = true
+    else if (c.status === "rejected") ok = false
+    const reason = String(c.reason ?? c.message ?? "") ||
+      (ok === null ? "Not checked yet (checking runs a few seconds after saving)" : "")
+    return { path: String(c.path ?? ""), url: String(c.url ?? ""), pose: String(c.pose ?? ""), ok, reason }
+  })
+}
+
 /** Staff record as returned by the backend (list/detail). */
 export type StaffRecord = {
   id: number;
@@ -18,6 +70,8 @@ export type StaffRecord = {
   profile_image: string | null;
   staff_photos?: string[] | null;
   staff_photo_urls?: string[] | null;
+  /** Attendance face (InsightFace ArcFace 512-d) enrollment, built from the staff photos. */
+  attendance_face?: AttendanceFaceStatus | null;
   email?: string | null;
   phone_primary?: string | null;
   phone_alternate?: string | null;
@@ -530,6 +584,12 @@ export async function fetchStaff(): Promise<StaffRecord[]> {
 }
 
 /** Employee directory — database / local staff only. */
+/** Poll every few seconds while any staff face is still training, so "Training…" updates itself. */
+export function refetchWhileFaceTraining(data: StaffRecord | StaffRecord[] | null | undefined): number | false {
+  const rows = Array.isArray(data) ? data : data ? [data] : [];
+  return rows.some((s) => s.attendance_face?.status === "training") ? 3000 : false;
+}
+
 export async function fetchEmployeesDirectory(): Promise<StaffRecord[]> {
   const apiStaff = await fetchStaff();
   return apiStaff.map((s) => ({
@@ -756,6 +816,8 @@ export type CreateStaffPayload = {
   profile_from_keep?: boolean;
   staff_photos?: File[] | null;
   staff_photos_keep?: string[] | null;
+  /** Edit form: the user removed every staff photo, so the server must clear them too. */
+  staff_photos_clear?: boolean;
   resume_file?: File | null;
   joining_letter_file?: File | null;
   contract_file?: File | null;
@@ -795,6 +857,7 @@ function buildStaffMultipartFormData(
     "staff_photos",
     "staff_photo_files",
     "staff_photos_keep",
+    "staff_photos_clear",
     "profile_from_keep",
     "cnic_front",
     "cnic_back",
@@ -867,6 +930,10 @@ function buildStaffMultipartFormData(
 
   if (r.profile_from_keep === true) {
     fd.append("profile_from_keep", "1");
+  }
+
+  if (r.staff_photos_clear === true) {
+    fd.append("staff_photos_clear", "1");
   }
 
   for (const [sourceKey, targetKey] of Object.entries(STAFF_FILE_FIELD_MAP)) {

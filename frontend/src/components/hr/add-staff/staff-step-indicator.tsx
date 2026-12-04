@@ -13,7 +13,7 @@ export function StaffStepIndicator({ currentStep = 1 }: { currentStep?: number }
         width: "100%",
         display: "flex",
         justifyContent: "center",
-        padding: "40px 56px",
+        padding: "12px 56px",
         background: "#f8f9fa",
       }}
     >
@@ -31,7 +31,7 @@ export function StaffStepIndicator({ currentStep = 1 }: { currentStep?: number }
             position: "absolute",
             left: 0,
             right: 0,
-            top: 17,
+            top: 13,
             height: 2,
             backgroundColor: "#d9d9d9",
             zIndex: 0,
@@ -41,7 +41,7 @@ export function StaffStepIndicator({ currentStep = 1 }: { currentStep?: number }
           style={{
             position: "absolute",
             left: 0,
-            top: 17,
+            top: 13,
             height: 2,
             width: `${((currentStep - 0.5) / steps.length) * 100}%`,
             backgroundColor: ACTIVE_BLUE,
@@ -68,8 +68,8 @@ export function StaffStepIndicator({ currentStep = 1 }: { currentStep?: number }
             >
               <div
                 style={{
-                  width: 36,
-                  height: 36,
+                  width: 28,
+                  height: 28,
                   borderRadius: "50%",
                   display: "flex",
                   alignItems: "center",
@@ -81,7 +81,7 @@ export function StaffStepIndicator({ currentStep = 1 }: { currentStep?: number }
               >
                 <span
                   style={{
-                    fontSize: 13,
+                    fontSize: 12,
                     fontWeight: 600,
                     color: isActiveOrCompleted ? "#fff" : "#adb5bd",
                     letterSpacing: "0.01em",
@@ -93,17 +93,15 @@ export function StaffStepIndicator({ currentStep = 1 }: { currentStep?: number }
 
               <div
                 style={{
-                  marginTop: 6,
+                  marginTop: 4,
                   textAlign: "center",
-                  fontSize: 14,
-                  lineHeight: 1.4,
+                  fontSize: 13,
+                  lineHeight: 1.3,
                   fontWeight: isActive ? 600 : 400,
                   color: isActive ? ACTIVE_BLUE : "#6c757d",
                 }}
               >
-                {step.labelLines.map((line, i) => (
-                  <div key={i}>{line}</div>
-                ))}
+                {step.labelLines.join(" ")}
               </div>
             </div>
           )

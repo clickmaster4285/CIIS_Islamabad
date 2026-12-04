@@ -7,8 +7,14 @@ import { useToast } from "@/hooks/use-toast"
 export type UploadValue = {
   file: File | null
   previewUrl: string | null
-  /** True while client-side face check is running for this preview. */
+  /** True while the face check is running for this preview. */
   validating?: boolean
+  /** Set when the server's attendance face check did not accept this saved photo. */
+  rejectedReason?: string
+  /** Guided recognition photo slot (front, left_slight, …); "" / undefined = unlabelled. */
+  pose?: string
+  /** Why the face check rejected this photo. Rejected photos are shown but never uploaded. */
+  checkError?: string
 }
 
 export interface UploadedFileItem {

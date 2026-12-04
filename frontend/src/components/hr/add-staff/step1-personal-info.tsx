@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react"
 import { Camera, Loader2, UserCircle, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -6,6 +7,8 @@ import { Textarea } from "@/components/ui/textarea"
 import { cn } from "@/lib/utils"
 import type { UploadValue } from "@/components/hr/add-staff/step2-documents-upload"
 import { CameraCapture } from "@/components/camera-capture"
+import { FACE_POSES, REQUIRED_FACE_PHOTOS, facePose, withPoseName } from "@/lib/face-poses"
+import { photoPose } from "@/lib/staff-photo-utils"
 import { useFormik } from "formik"
 import * as Yup from "yup"
 import {
@@ -434,8 +437,25 @@ export function AddStaffStep1PersonalInfo({
   bpsOptions: { value: string; label: string }[]
   qualificationOptions?: { value: string; label: string }[]
 }) {
-  const maxPhotos = 5
+  const maxPhotos = REQUIRED_FACE_PHOTOS
   const filled = staffPhotos.slice(0, maxPhotos)
+  // Camera captures follow the 8 poses in order; each is checked by the server as it is taken.
+  const takenPoses = new Set(filled.filter((p) => !p.checkError).map(photoPose).filter(Boolean))
+  const firstOpenPose = FACE_POSES.find((fp) => !takenPoses.has(fp.id)) ?? FACE_POSES[0]
+  // The person can click an empty slot to take that pose next; otherwise poses go in order.
+  const [selectedPoseId, setSelectedPoseId] = useState<string | null>(null)
+  const selectedPose =
+    selectedPoseId && !takenPoses.has(selectedPoseId) ? facePose(selectedPoseId) : undefined
+  const nextPose = selectedPose ?? firstOpenPose
+  const nextPoseNumber = FACE_POSES.findIndex((fp) => fp.id === nextPose.id) + 1
+  const allPhotosAccepted =
+    filled.length >= maxPhotos && filled.every((p) => !p.validating && !p.checkError)
+  useEffect(() => {
+    if (cameraOpen && allPhotosAccepted) onCloseCamera?.()
+  }, [cameraOpen, allPhotosAccepted, onCloseCamera])
+  // Poses not taken yet, in capture order: their names label the empty slots.
+  const usedPoses = new Set(filled.map(photoPose).filter(Boolean))
+  const openPoses = FACE_POSES.filter((fp) => !usedPoses.has(fp.id))
   const emptySlots = Math.max(0, maxPhotos - filled.length)
   const activeProfileIndex =
     filled.length === 0 ? 0 : Math.min(Math.max(0, profilePhotoIndex), filled.length - 1)
@@ -706,22 +726,26 @@ export function AddStaffStep1PersonalInfo({
         <Label className="text-[22px] font-bold text-foreground">Personal Details</Label>
 
         {/* Photograph Upload */}
-        <div className="space-y-2">
+        {/* Sized by the space this section really has (sidebar open or not), not the screen. */}
+        <div className="@container space-y-2">
           <Label className="text-base font-medium text-foreground">Photograph Upload</Label>
-          <div className="flex flex-col sm:flex-row gap-4 items-start">
+          <div className="flex flex-col @3xl:flex-row gap-4 @3xl:items-stretch">
             {/* Capture/Upload Box */}
             <div
               className={cn(
                 "flex flex-col items-center justify-center gap-3 rounded-lg border-2 border-dashed bg-muted/20 py-6 px-3 transition-colors min-w-0 shrink-0",
-                "border-muted-foreground/30 hover:border-primary/40 hover:bg-muted/30 w-[280px]"
+                "border-muted-foreground/30 hover:border-primary/40 hover:bg-muted/30 w-full @3xl:w-[280px]"
               )}
             >
               {cameraOpen && onCaptureFromCamera ? (
                 <div className="w-full">
                   <CameraCapture
-                    title="Capture staff photo"
-                    description="Capture a photo to add into staff images."
-                    onCapture={(file) => onCaptureFromCamera(file)}
+                    title={`Photo ${nextPoseNumber} of ${FACE_POSES.length}: ${nextPose.label}`}
+                    description={nextPose.hint}
+                    onCapture={(file) => onCaptureFromCamera(withPoseName(file, nextPose.id))}
+                    keepOpen
+                    autoStart
+                    singleStopButton
                     onCancel={onCloseCamera}
                   />
                 </div>
@@ -734,7 +758,7 @@ export function AddStaffStep1PersonalInfo({
                     Upload a Staff Photograph
                   </p>
                   <p className="text-xs text-muted-foreground text-center">
-                    Image size: Max 2MB, Format JPG/PNG. Up to 5 images for recognition.
+                    Image size: Max 2MB, Format JPG/PNG. Up to {maxPhotos} images for recognition. Each photo is checked as it is taken.
                   </p>
                   <div className="flex flex-col gap-2 w-full">
                     <Button
@@ -760,32 +784,42 @@ export function AddStaffStep1PersonalInfo({
             </div>
 
             {/* Captured Images Grid */}
-            <div className="flex flex-col gap-3 min-w-0 flex-1">
-              <p className="text-sm font-medium text-muted-foreground">Captured images</p>
-              <div className="overflow-x-auto overflow-y-hidden pb-2">
-                <div className="grid grid-cols-5 gap-3 min-w-[calc(12rem*5+0.75rem*4)] w-max">
+            <div className="@container/photos flex flex-col gap-2 min-w-0 flex-1">
+              <div>
+                <div className="grid grid-cols-2 @lg/photos:grid-cols-4 gap-3 w-full">
                   {filled.map((img, idx) => {
                     const isProfile = idx === activeProfileIndex
+                    const notAccepted = img.checkError || img.rejectedReason
                     return (
                     <div
                       key={idx}
                       className={cn(
-                        "group relative h-[14.5rem] w-48 shrink-0",
-                        isProfile && "ring-2 ring-[#3366FF] rounded-md"
+                        "group relative aspect-video w-full min-w-0",
+                        isProfile && "ring-2 ring-[#3366FF] rounded-md",
+                        notAccepted && "ring-2 ring-red-500 rounded-md"
                       )}
+                      title={notAccepted ? `Not accepted for attendance: ${notAccepted}` : undefined}
                     >
                       {img.previewUrl ? (
                         <>
                           <img
                             src={img.previewUrl}
-                            alt={`Staff ${idx + 1}`}
+                            alt={facePose(photoPose(img))?.label ?? `Staff ${idx + 1}`}
                             className="h-full w-full rounded-md border border-border object-contain bg-muted"
                             decoding="async"
                           />
+                          <span className="absolute right-7 top-1 z-[1] max-w-[8rem] truncate rounded bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold text-white shadow">
+                            {facePose(photoPose(img))?.label ?? "Uploaded"}
+                          </span>
                           {img.validating && (
                             <div className="absolute inset-0 flex items-center justify-center rounded-md bg-black/35">
                               <Loader2 className="h-6 w-6 animate-spin text-white" aria-hidden />
                               <span className="sr-only">Checking face…</span>
+                            </div>
+                          )}
+                          {notAccepted && !img.validating && (
+                            <div className="absolute inset-x-1 bottom-1 z-[1] rounded-md bg-red-600/90 px-2 py-1 text-[11px] font-medium leading-tight text-white shadow group-hover:opacity-0">
+                              Not accepted: {notAccepted}
                             </div>
                           )}
                           {isProfile && (
@@ -823,19 +857,53 @@ export function AddStaffStep1PersonalInfo({
                   
                   {Array.from({ length: emptySlots }).map((_, i) => {
                     const slotNumber = filled.length + i + 1
+                    const pose = openPoses[i]
+                    const isActive = pose?.id === nextPose.id
+                    const selectSlot = () => {
+                      if (!pose) return
+                      setSelectedPoseId(pose.id)
+                      if (!cameraOpen && onCaptureFromCamera) onOpenCamera()
+                    }
                     return (
-                      <div
+                      <button
+                        type="button"
                         key={`empty-${slotNumber}`}
-                        className="relative h-[14.5rem] w-48 shrink-0 rounded-md border-2 border-dashed border-muted-foreground/40 bg-white flex items-center justify-center"
+                        onClick={selectSlot}
+                        disabled={!pose}
+                        aria-pressed={isActive}
+                        title={pose ? `Take the "${pose.label}" photo` : undefined}
+                        className={cn(
+                          "relative aspect-video w-full min-w-0 rounded-md border-2 border-dashed bg-white flex items-center justify-center transition-colors",
+                          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3366FF]/60",
+                          isActive
+                            ? "border-[#3366FF] bg-[#3366FF]/5 ring-2 ring-[#3366FF]/30"
+                            : "border-muted-foreground/40 hover:border-[#3366FF]/60 hover:bg-[#3366FF]/5 cursor-pointer"
+                        )}
                       >
-                        <span className="text-sm text-muted-foreground">{slotNumber}</span>
-                      </div>
+                        {isActive && (
+                          <span className="absolute left-1 top-1 rounded bg-[#3366FF] px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white shadow">
+                            {cameraOpen ? "Capturing" : "Next"}
+                          </span>
+                        )}
+                        <span
+                          className={cn(
+                            "flex max-w-full items-center gap-1 px-2 pt-3 text-center text-xs font-medium leading-tight",
+                            isActive ? "text-[#3366FF]" : "text-muted-foreground"
+                          )}
+                        >
+                          {isActive && <Camera className="h-3.5 w-3.5 shrink-0" aria-hidden />}
+                          <span className="truncate">
+                            {slotNumber}
+                            {pose ? ` · ${pose.label}` : ""}
+                          </span>
+                        </span>
+                      </button>
                     )
                   })}
                 </div>
               </div>
               <p className="text-xs text-muted-foreground">
-                {filled.length} / {maxPhotos} images
+                <span className="font-medium">Captured images:</span> {filled.length} / {maxPhotos}
                 {filled.length > 0 ? " · Hover a photo to set it as the profile image" : ""}
               </p>
             </div>
