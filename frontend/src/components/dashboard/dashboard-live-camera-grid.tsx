@@ -30,7 +30,11 @@ export function DashboardLiveCameraGrid() {
     allocatedOnly: true,
   })
 
-  const feeds = useMemo(() => cameras.slice(0, layoutCount(layout)), [cameras, layout])
+  // Live cameras first; offline ones only fill tiles that are left over.
+  const feeds = useMemo(() => {
+    const isOffline = (c: (typeof cameras)[number]) => (c.status || "").toLowerCase() === "offline"
+    return [...cameras.filter((c) => !isOffline(c)), ...cameras.filter(isOffline)].slice(0, layoutCount(layout))
+  }, [cameras, layout])
 
   return (
     <Card>

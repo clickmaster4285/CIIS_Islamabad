@@ -161,7 +161,13 @@ export default function LiveCameraGridPage() {
     )
   }, [allCameras, cameraSearch])
 
-  const gridCameras = useMemo(() => cameras.slice(0, gridCount(layout)), [cameras, layout])
+  // Live cameras fill the tiles first; offline ones only take tiles that are left over.
+  // (In plain list order the first NVR channels can all be offline and fill a 3x3 with blanks.)
+  const gridCameras = useMemo(() => {
+    const isOffline = (c: CameraRecord) => (c.status || "").toLowerCase() === "offline"
+    const ordered = [...cameras.filter((c) => !isOffline(c)), ...cameras.filter(isOffline)]
+    return ordered.slice(0, gridCount(layout))
+  }, [cameras, layout])
 
   return (
     <ModulePageLayout
