@@ -1175,18 +1175,36 @@ export default function AllCitiesCamerasPage() {
     }
   }, [allowed])
 
-  // Prune stale keys once cameras are known — do not loop or wipe during soft refresh
+  // Repair, then prune, stale keys once cameras are known — do not loop or wipe during soft refresh.
+  // Keys carry the ML server id, which changes when the GPU load balancer (or an admin / auto-
+  // distribute) moves a camera to another ML server. A key whose camera now runs on another of
+  // this hub's ML servers is re-pointed to it instead of silently dropping the camera from the wall.
   useEffect(() => {
     if (!selectionReady || cameras.length === 0) return
     const availableKeys = new Set(cameras.map((camera) => cameraKey(camera)))
+    const mlServerIds = new Set(
+      servers.filter((s) => (s.connection_mode || "ml") === "ml").map((s) => s.id)
+    )
+    const byIdCode = new Map<string, string>()
+    for (const camera of cameras) {
+      if (mlServerIds.has(camera.server_id ?? -1)) byIdCode.set(`${camera.id}:${camera.code}`, cameraKey(camera))
+    }
     setSelectedCameraKeys((keys) => {
       if (keys.length === 0) return keys
-      const next = keys.filter((key) => availableKeys.has(key))
+      const next: string[] = []
+      for (const key of keys) {
+        let resolved: string | undefined = availableKeys.has(key) ? key : undefined
+        if (!resolved) {
+          const [sid, ...rest] = key.split(":")
+          if (mlServerIds.has(Number(sid))) resolved = byIdCode.get(rest.join(":"))
+        }
+        if (resolved && !next.includes(resolved)) next.push(resolved)
+      }
       if (next.length === 0 && keys.length > 0) return keys
       if (next.length === keys.length && next.every((key, i) => key === keys[i])) return keys
       return next
     })
-  }, [cameras, cameraKey, selectionReady])
+  }, [cameras, cameraKey, selectionReady, servers])
 
   // Persist selection only after hydrate, and only when it actually changed
   useEffect(() => {
@@ -1283,10 +1301,14 @@ export default function AllCitiesCamerasPage() {
 
   const visibleCameras = useMemo(() => {
     // All locations → selected wall only. Specific location → that site's cameras + stats.
-    if (locationFilter !== "all") return scopedCameras
-    return scopedCameras.filter((camera) =>
-      selectedCameraKeys.includes(`${camera.server_id ?? 0}:${camera.id}:${camera.code}`)
-    )
+    const list =
+      locationFilter !== "all"
+        ? scopedCameras
+        : scopedCameras.filter((camera) =>
+            selectedCameraKeys.includes(`${camera.server_id ?? 0}:${camera.id}:${camera.code}`)
+          )
+    // Live cameras fill the tiles (and first pages) before offline ones.
+    return [...list.filter(isCameraOnline), ...list.filter((camera) => !isCameraOnline(camera))]
   }, [locationFilter, scopedCameras, selectedCameraKeys])
 
   const pageSize = gridPageSize(layout)
