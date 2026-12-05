@@ -6,6 +6,8 @@ import {
   GripVertical,
   LayoutGrid,
   Loader2,
+  Pin,
+  PinOff,
   RefreshCw,
   Search,
   Server,
@@ -33,6 +35,7 @@ import {
   assignCameraToMlServer,
   autoDistributeCameras,
   fetchDistributionBoard,
+  setCameraGpuPinned,
   unassignAllCamerasFromServer,
   type AutoDistributeResult,
   type DistributionBoard,
@@ -57,11 +60,14 @@ function CameraChip({
   camera,
   dragging,
   onDragStart,
+  onTogglePin,
 }: {
   camera: DistributionCamera
   dragging: boolean
   onDragStart: (id: number) => void
+  onTogglePin?: (camera: DistributionCamera) => void
 }) {
+  const offloaded = !camera.ml_server_id && Boolean(camera.gpu_offloaded_from_id)
   return (
     <div
       draggable
@@ -72,7 +78,9 @@ function CameraChip({
       }}
       className={cn(
         "flex cursor-grab items-center gap-1.5 rounded-md border border-border/80 bg-background px-2 py-1.5 shadow-sm active:cursor-grabbing",
-        dragging && "opacity-40 ring-2 ring-sky-300"
+        dragging && "opacity-40 ring-2 ring-sky-300",
+        camera.gpu_pinned && "border-amber-300 bg-amber-50/60",
+        offloaded && "border-red-200 bg-red-50/60"
       )}
       title={[camera.name, camera.code, camera.nvr_name].filter(Boolean).join(" · ")}
     >
@@ -82,7 +90,39 @@ function CameraChip({
         {camera.nvr_name ? (
           <p className="truncate text-[10px] leading-tight text-muted-foreground">{camera.nvr_name}</p>
         ) : null}
+        {offloaded ? (
+          <p
+            className="truncate text-[10px] font-medium leading-tight text-red-700"
+            title={camera.gpu_offload_reason || undefined}
+          >
+            Removed from {camera.gpu_offloaded_from_name || "GPU"} · detections stopped
+          </p>
+        ) : null}
       </div>
+      {onTogglePin ? (
+        <button
+          type="button"
+          draggable={false}
+          onClick={(e) => {
+            e.stopPropagation()
+            onTogglePin(camera)
+          }}
+          className={cn(
+            "shrink-0 rounded p-1 hover:bg-muted",
+            camera.gpu_pinned ? "text-amber-600" : "text-muted-foreground/60"
+          )}
+          title={
+            camera.gpu_pinned
+              ? "Pinned: always keeps its GPU. Click to unpin."
+              : offloaded
+                ? "Pin to put this camera back on its GPU"
+                : "Pin as important: never removed when the GPU is overloaded"
+          }
+          aria-label={camera.gpu_pinned ? "Unpin camera" : "Pin camera"}
+        >
+          {camera.gpu_pinned ? <Pin className="h-3.5 w-3.5 fill-current" /> : <PinOff className="h-3.5 w-3.5" />}
+        </button>
+      ) : null}
     </div>
   )
 }
@@ -97,6 +137,7 @@ function DropPanel({
   dragCameraId,
   onDragStart,
   onDropCamera,
+  onTogglePin,
   accent,
   headerAction,
   searchSlot,
@@ -111,6 +152,7 @@ function DropPanel({
   dragCameraId: number | null
   onDragStart: (id: number) => void
   onDropCamera: (cameraIdFromTransfer: number | null) => void
+  onTogglePin?: (camera: DistributionCamera) => void
   accent?: boolean
   headerAction?: ReactNode
   searchSlot?: ReactNode
@@ -188,6 +230,7 @@ function DropPanel({
               camera={cam}
               dragging={dragCameraId === cam.id}
               onDragStart={onDragStart}
+              onTogglePin={onTogglePin}
             />
           ))
         )}
@@ -286,6 +329,33 @@ export default function OpsCameraDistributionPage() {
     } finally {
       setBusy(false)
       setDragCameraId(null)
+    }
+  }
+
+  const onTogglePin = async (camera: DistributionCamera) => {
+    setBusy(true)
+    setError(null)
+    setStatusMsg(null)
+    try {
+      const result = await setCameraGpuPinned(camera.id, !camera.gpu_pinned)
+      const label = result.camera.name || result.camera.code || "camera"
+      if (!camera.gpu_pinned) {
+        setStatusMsg(
+          result.restored
+            ? `Pinned ${label} and put it back on ${result.camera.ml_server_name}${
+                result.evicted_camera_id ? " (a less important camera was moved off to make room)" : ""
+              }`
+            : `Pinned ${label}: it will never be removed from its GPU`
+        )
+        if (result.restore_error) setError(`Pinned, but could not put it back: ${result.restore_error}`)
+      } else {
+        setStatusMsg(`Unpinned ${label}`)
+      }
+      await load()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Pin failed")
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -520,6 +590,12 @@ export default function OpsCameraDistributionPage() {
                 </div>
               ))}
             </div>
+            {preview.unplaced_count ? (
+              <p className="mt-2 text-xs text-amber-700">
+                {preview.unplaced_count} camera(s) fit on no server and were left where they are. Add GPU
+                capacity or raise a server&apos;s camera limit.
+              </p>
+            ) : null}
           </div>
         ) : null}
 
@@ -546,6 +622,7 @@ export default function OpsCameraDistributionPage() {
                   dragCameraId={dragCameraId}
                   onDragStart={setDragCameraId}
                   onDropCamera={(id) => onDropTo("unassigned", id)}
+                  onTogglePin={onTogglePin}
                   accent
                 />
               </div>
@@ -580,6 +657,7 @@ export default function OpsCameraDistributionPage() {
                       dragCameraId={dragCameraId}
                       onDragStart={setDragCameraId}
                       onDropCamera={(id) => onDropTo(server.id, id)}
+                      onTogglePin={onTogglePin}
                       headerAction={
                         <Button
                           type="button"

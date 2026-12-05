@@ -75,6 +75,8 @@ export const PAGE_LOADERS = {
   LiveCameraGrid: () => import("@/pages/operations/LiveCameraGrid").then((m) => ({ default: m.default })),
   OpsCentral: () => import("@/pages/operations/OpsCentral").then((m) => ({ default: m.default })),
   OpsMlServers: () => import("@/pages/operations/OpsMlServers").then((m) => ({ default: m.default })),
+  OpsMlServerDetail: () =>
+    import("@/pages/operations/OpsMlServerDetail").then((m) => ({ default: m.default })),
   OpsCameraDistribution: () =>
     import("@/pages/operations/OpsCameraDistribution").then((m) => ({ default: m.default })),
   AllCitiesCameras: () =>

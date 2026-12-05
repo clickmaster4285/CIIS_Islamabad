@@ -65,6 +65,13 @@ export type DistributionCamera = {
   ml_server_name: string
   status: string
   is_active: boolean
+  /** Important camera: never removed from its GPU by the load guard. */
+  gpu_pinned?: boolean
+  /** Set when the GPU load guard removed this camera from an overloaded ML server. */
+  gpu_offloaded_from_id?: number | null
+  gpu_offloaded_from_name?: string
+  gpu_offloaded_at?: string | null
+  gpu_offload_reason?: string
 }
 
 export type DistributionServerColumn = {
@@ -113,6 +120,8 @@ export type AutoDistributeResult = {
   applied: boolean
   moved: number
   warnings?: string[]
+  /** Cameras that fit on no server (they are left where they are, never piled onto a full GPU). */
+  unplaced_count?: number
 }
 
 export type OpsCamera = {
@@ -780,6 +789,7 @@ export async function autoDistributeCameras(payload: {
     applied: Boolean(data.applied),
     moved: data.moved ?? 0,
     warnings: Array.isArray(data.warnings) ? data.warnings : [],
+    unplaced_count: data.unplaced_count ?? 0,
   }
 }
 
@@ -806,3 +816,245 @@ export async function unassignAllCamerasFromServer(ml_server_id: number): Promis
   }
 }
 
+
+// ——— GPU load guard: pinned cameras + overload alerts (Admin, IT Admin, IT Super Admin) ———
+
+export const GPU_GUARD_ROLES = ["ADMIN", "IT_SUPERADMIN", "IT_ADMIN"] as const
+
+export function canManageGpuGuard(role?: string | null): boolean {
+  const r = (role || "").trim().toUpperCase()
+  return (GPU_GUARD_ROLES as readonly string[]).includes(r)
+}
+
+export async function setCameraGpuPinned(
+  camera_id: number,
+  pinned: boolean
+): Promise<{ camera: DistributionCamera; restored: boolean; restore_error: string; evicted_camera_id: number | null }> {
+  const res = await fetch(`${API}/ops/distribution/pin/`, {
+    method: "POST",
+    headers: getAuthHeaders(),
+    body: JSON.stringify({ camera_id, pinned }),
+  })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(formatApiError(data, "Failed to pin camera"))
+  return data
+}
+
+export type GpuLoadAlert = {
+  id: number
+  server_id: number | null
+  server_name: string
+  kind: "offloaded" | "pinned_over_capacity" | "evicted_for_pinned"
+  reason: string
+  camera_ids: number[]
+  camera_labels: string[]
+  metrics: Record<string, number>
+  max_cameras_before: number | null
+  max_cameras_after: number | null
+  created_at: string | null
+  acknowledged: boolean
+  acknowledged_by: string
+  acknowledged_at: string | null
+}
+
+export async function fetchGpuLoadAlerts(): Promise<{ open_count: number; results: GpuLoadAlert[] }> {
+  const res = await fetch(`${API}/ops/gpu-alerts/?scope=recent&limit=50`, {
+    headers: getAuthHeaders(),
+    cache: "no-store",
+  })
+  if (!res.ok) throw new Error(`Failed to load GPU alerts (${res.status})`)
+  return res.json()
+}
+
+export async function acknowledgeGpuLoadAlert(id: number): Promise<GpuLoadAlert> {
+  const res = await fetch(`${API}/ops/gpu-alerts/${id}/acknowledge/`, {
+    method: "POST",
+    headers: getAuthHeaders(),
+  })
+  if (!res.ok) throw new Error(`Failed to acknowledge GPU alert (${res.status})`)
+  return res.json()
+}
+
+// ——— Live GPU / CPU / RAM load per ML server (ML Servers page) ———
+
+export type LoadLevel = "ok" | "warning" | "critical" | "unknown"
+
+export type ServerLoad = {
+  server_id: number
+  name: string
+  max_cameras: number
+  assigned_count: number
+  pinned_count: number
+  offloaded_count: number
+  reachable: boolean
+  status: "ok" | "busy" | "overloaded" | "unreachable"
+  overload_reasons?: string[]
+  gpu?: {
+    available: boolean
+    util_pct: number | null
+    mem_used_mb: number | null
+    mem_total_mb: number | null
+    mem_pct: number | null
+    decoder_util_pct: number | null
+    torch_allocated_mb: number | null
+    source: string
+  }
+  cpu?: {
+    cpu_pct: number | null
+    cpu_count: number | null
+    process_cpu_pct: number | null
+    process_cpu_machine_pct: number | null
+    process_rss_mb: number | null
+    process_threads: number | null
+  }
+  ram?: { used_mb: number | null; total_mb: number | null; pct: number | null }
+  cameras?: {
+    total: number | null
+    connected: number | null
+    receiving: number | null
+    starved: number | null
+    total_infer_fps: number | null
+    gpu_model_busy_pct: number | null
+  }
+  levels?: { gpu_util: LoadLevel; gpu_mem: LoadLevel; cpu: LoadLevel; ram: LoadLevel }
+}
+
+export type ServerLoadSnapshot = {
+  at: string
+  limits: { gpu_util_pct: number; gpu_mem_pct: number; ram_pct: number; cpu_pct: number; warn_pct: number }
+  servers: ServerLoad[]
+}
+
+export async function fetchServerLoads(): Promise<ServerLoadSnapshot> {
+  const res = await fetch(`${API}/ops/servers/load/`, { headers: getAuthHeaders(), cache: "no-store" })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(formatApiError(data, "Failed to load server load"))
+  return data
+}
+
+// ——— ML server detail page: overview + camera ↔ GPU history ———
+
+export type CameraGpuEventAction =
+  | "offloaded"
+  | "evicted"
+  | "restored"
+  | "assigned"
+  | "moved"
+  | "unassigned"
+  | "pinned"
+  | "unpinned"
+
+export type CameraGpuEvent = {
+  id: number
+  camera_id: number | null
+  camera_label: string
+  camera_code: string
+  server_id: number | null
+  server_name: string
+  gpu_label: string
+  gpu_device: number | null
+  other_server_id: number | null
+  other_server_name: string
+  action: CameraGpuEventAction
+  action_label: string
+  trigger: string
+  trigger_label: string
+  reason: string
+  metrics: {
+    gpu_util_pct?: number
+    gpu_mem_used_mb?: number
+    gpu_mem_total_mb?: number
+    host_ram_pct?: number
+    cameras_connected?: number
+    cameras_starved?: number
+  }
+  cameras_on_server: number | null
+  actor_name: string
+  created_at: string | null
+}
+
+export type ServerDetailCamera = {
+  id: number
+  code: string
+  name: string
+  channel: number
+  nvr_name: string
+  site_code: string
+  site_name: string
+  zone: string
+  status: string
+  purposes: string[]
+  ml_server_id: number | null
+  ml_server_name: string
+  gpu_pinned: boolean
+  gpu_pinned_by: string
+  gpu_pinned_at: string | null
+  gpu_offloaded_from_id: number | null
+  gpu_offloaded_at: string | null
+  gpu_offload_reason: string
+  on_server_since: string | null
+}
+
+export type ServerOverview = {
+  server: {
+    id: number
+    name: string
+    ml_base_url: string
+    is_active: boolean
+    gpu_label: string
+    gpu_device: number | null
+    max_cameras: number
+    site_name: string
+    site_code: string
+    last_health: string
+    last_seen_at: string | null
+    last_error: string
+    notes: string
+  }
+  limits: ServerLoadSnapshot["limits"]
+  load: ServerLoad
+  stats: {
+    removed_24h: number
+    removed_7d: number
+    restored_7d: number
+    events_total: number
+    last_removal: CameraGpuEvent | null
+  }
+  cameras: ServerDetailCamera[]
+  offloaded: ServerDetailCamera[]
+  alerts: Array<{
+    id: number
+    kind: string
+    reason: string
+    camera_labels: string[]
+    created_at: string | null
+    acknowledged: boolean
+  }>
+}
+
+export async function fetchServerOverview(id: number): Promise<ServerOverview> {
+  const res = await fetch(`${API}/ops/servers/${id}/overview/`, { headers: getAuthHeaders(), cache: "no-store" })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(formatApiError(data, "Failed to load ML server"))
+  return data
+}
+
+export async function fetchCameraGpuEvents(params: {
+  server_id?: number
+  camera_id?: number
+  action?: string
+  trigger?: string
+  days?: number
+  q?: string
+  page?: number
+  page_size?: number
+}): Promise<{ count: number; page: number; page_size: number; results: CameraGpuEvent[] }> {
+  const qs = new URLSearchParams()
+  for (const [k, v] of Object.entries(params)) {
+    if (v !== undefined && v !== null && v !== "") qs.set(k, String(v))
+  }
+  const res = await fetch(`${API}/ops/gpu-events/?${qs.toString()}`, { headers: getAuthHeaders(), cache: "no-store" })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(formatApiError(data, "Failed to load GPU history"))
+  return data
+}

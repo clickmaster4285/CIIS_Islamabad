@@ -87,6 +87,7 @@ export const ROUTES = {
   OPS_CENTRAL: "/ops-central",
   /** IT Super Admin — ML server capacity registry */
   OPS_ML_SERVERS: "/ops-central/ml-servers",
+  OPS_ML_SERVER_DETAIL: "/ops-central/ml-servers/:id",
   /** IT Super Admin — drag-drop / auto camera distribution */
   OPS_CAMERA_DISTRIBUTION: "/ops-central/distribution",
   /** All connected Central Ops servers — live city camera wall */
@@ -271,6 +272,10 @@ export function getInfrastructureNvrDetailPath(id: number): string {
 
 export function getInfrastructureCameraDetailPath(id: number): string {
   return `/infrastructure/cameras/${id}`
+}
+
+export function getOpsMlServerDetailPath(id: number): string {
+  return ROUTES.OPS_ML_SERVER_DETAIL.replace(":id", String(id))
 }
 
 export function getInfrastructureServerDetailPath(id: number): string {

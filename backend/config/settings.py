@@ -654,6 +654,20 @@ CAMERA_PREVIEW_MAX_WIDTH = int(os.getenv("CAMERA_PREVIEW_MAX_WIDTH", "0"))
 # Never fall back to NVR substream for attendance/CCTV OpenCV readers
 RTSP_MAIN_STREAM_ONLY = os.getenv("RTSP_MAIN_STREAM_ONLY", "True").lower() in ("true", "1", "yes")
 
+# GPU load guard (ops_central/gpu_guard.py): removes un-pinned cameras from an overloaded ML
+# server before it crashes and alerts admins. Runs in `manage.py run_background_workers`.
+GPU_GUARD_ENABLED = os.getenv("GPU_GUARD_ENABLED", "True").lower() in ("true", "1", "yes")
+GPU_GUARD_CHECK_SEC = float(os.getenv("GPU_GUARD_CHECK_SEC", "20"))
+GPU_GUARD_STRIKES = int(os.getenv("GPU_GUARD_STRIKES", "3"))  # overloaded checks in a row before acting
+GPU_GUARD_COOLDOWN_SEC = float(os.getenv("GPU_GUARD_COOLDOWN_SEC", "120"))  # wait after removing cameras
+GPU_GUARD_MEM_PCT = float(os.getenv("GPU_GUARD_MEM_PCT", "92"))  # GPU memory used %
+GPU_GUARD_HOST_RAM_PCT = float(os.getenv("GPU_GUARD_HOST_RAM_PCT", "92"))  # ML server RAM used %
+GPU_GUARD_UTIL_PCT = float(os.getenv("GPU_GUARD_UTIL_PCT", "97"))  # GPU busy % (only with starving cameras)
+GPU_GUARD_STARVED_RATIO = float(os.getenv("GPU_GUARD_STARVED_RATIO", "0.2"))
+GPU_GUARD_SHED_FRACTION = float(os.getenv("GPU_GUARD_SHED_FRACTION", "0.10"))  # cameras removed per step
+GPU_GUARD_MAX_SHED_FRACTION = float(os.getenv("GPU_GUARD_MAX_SHED_FRACTION", "0.5"))  # max per incident
+GPU_GUARD_HEALTHY_RESET_SEC = float(os.getenv("GPU_GUARD_HEALTHY_RESET_SEC", "300"))
+
 # CIIS PWA mobile device / session enforcement
 CIIS_HEARTBEAT_INTERVAL = int(os.getenv("CIIS_HEARTBEAT_INTERVAL", "60"))
 CIIS_DEVICE_STALE_AFTER = int(os.getenv("CIIS_DEVICE_STALE_AFTER", "180"))

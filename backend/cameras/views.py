@@ -299,7 +299,7 @@ class NvrViewSet(viewsets.ModelViewSet):
 
 
 class CameraViewSet(viewsets.ModelViewSet):
-    queryset = Camera.objects.select_related("nvr", "nvr__site", "ml_server").all()
+    queryset = Camera.objects.select_related("nvr", "nvr__site", "ml_server", "gpu_offloaded_from").all()
     serializer_class = CameraSerializer
     permission_classes = [ReadOnlyUnlessCameraAdmin]
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]

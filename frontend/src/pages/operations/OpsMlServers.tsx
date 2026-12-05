@@ -1,9 +1,13 @@
 "use client"
 
-import { useCallback, useEffect, useRef, useState } from "react"
-import { Navigate, useNavigate } from "react-router-dom"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { Link, Navigate, useNavigate } from "react-router-dom"
 import {
+  Activity,
   Cable,
+  ChevronRight,
+  Cpu,
+  Flame,
   LayoutGrid,
   Loader2,
   Plus,
@@ -14,7 +18,6 @@ import {
   WifiOff,
 } from "lucide-react"
 import { ModulePageLayout } from "@/components/dashboard/module-page-layout"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -28,18 +31,21 @@ import {
 } from "@/components/ui/select"
 import { getStoredUser } from "@/lib/auth"
 import { fetchSites, type SiteRecord } from "@/lib/cameras-api"
+import { ServerLoadPanel, type LoadSample } from "@/components/operations/ServerLoadPanel"
 import {
   createRemoteServer,
   deleteRemoteServer,
+  fetchServerLoads,
   listRemoteServers,
   probeMlGpus,
   testRemoteServer,
   updateRemoteServer,
   type MlGpuInfo,
   type RemoteServerRecord,
+  type ServerLoadSnapshot,
 } from "@/lib/ops-central-api"
 import { normalizeRole } from "@/lib/role-access"
-import { ROUTES } from "@/routes/config"
+import { ROUTES, getOpsMlServerDetailPath } from "@/routes/config"
 import { cn } from "@/lib/utils"
 
 function healthTone(health: string): "ok" | "bad" | "unknown" {
@@ -48,6 +54,10 @@ function healthTone(health: string): "ok" | "bad" | "unknown" {
   if (h === "error" || h === "down" || h === "unreachable" || h === "offline") return "bad"
   return "unknown"
 }
+
+/** 5 s polling × 60 samples = the last 5 minutes on the trend charts. */
+const LOAD_POLL_MS = 5000
+const LOAD_HISTORY = 60
 
 function formatGpuOption(gpu: MlGpuInfo): string {
   const mem = gpu.total_memory_mb ? ` · ${gpu.total_memory_mb} MB` : ""
@@ -231,6 +241,68 @@ export default function OpsMlServersPage() {
     if (isOpsAdmin) void load()
   }, [isOpsAdmin, load])
 
+  // ——— Live GPU / CPU load (polled while the tab is visible) ———
+  const [loadSnap, setLoadSnap] = useState<ServerLoadSnapshot | null>(null)
+  const [loadHistory, setLoadHistory] = useState<Record<number, LoadSample[]>>({})
+  const [loadError, setLoadError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!isOpsAdmin) return
+    let cancelled = false
+    let busy = false
+    const tick = async () => {
+      if (busy || document.visibilityState === "hidden") return
+      busy = true
+      try {
+        const snap = await fetchServerLoads()
+        if (cancelled) return
+        setLoadSnap(snap)
+        setLoadError(null)
+        const t = Date.now()
+        setLoadHistory((prev) => {
+          const next: Record<number, LoadSample[]> = {}
+          for (const row of snap.servers) {
+            const sample: LoadSample = {
+              t,
+              gpu: row.reachable ? row.gpu?.util_pct ?? null : null,
+              cpu: row.reachable ? row.cpu?.cpu_pct ?? null : null,
+            }
+            next[row.server_id] = [...(prev[row.server_id] || []), sample].slice(-LOAD_HISTORY)
+          }
+          return next
+        })
+      } catch (e) {
+        if (!cancelled) setLoadError(e instanceof Error ? e.message : "Could not read server load")
+      } finally {
+        busy = false
+      }
+    }
+    void tick()
+    const id = window.setInterval(() => void tick(), LOAD_POLL_MS)
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void tick()
+    }
+    document.addEventListener("visibilitychange", onVisible)
+    return () => {
+      cancelled = true
+      window.clearInterval(id)
+      document.removeEventListener("visibilitychange", onVisible)
+    }
+  }, [isOpsAdmin])
+
+  const fleet = useMemo(() => {
+    const rows = loadSnap?.servers || []
+    return {
+      active: servers.filter((s) => s.is_active).length,
+      answering: rows.filter((r) => r.reachable).length,
+      assigned: rows.reduce((n, r) => n + (r.assigned_count || 0), 0),
+      capacity: rows.reduce((n, r) => n + (r.max_cameras || 0), 0),
+      offloaded: rows.reduce((n, r) => n + (r.offloaded_count || 0), 0),
+      overloaded: rows.filter((r) => r.status === "overloaded").length,
+      busy: rows.filter((r) => r.status === "busy").length,
+    }
+  }, [loadSnap, servers])
+
   // Soft auto-fill when URL changes — never spins Detect button; stale replies ignored.
   useEffect(() => {
     if (!showAdd) return
@@ -375,7 +447,7 @@ export default function OpsMlServersPage() {
   return (
     <ModulePageLayout
       title="ML Servers"
-      description="Register GPU nodes, detect CUDA devices dynamically, and set capacity. Assign cameras on Camera Distribution."
+      description="Live GPU and CPU load of every ML node, cameras removed for load, and node setup. Open a server for its full camera history."
       breadcrumbs={[
         { label: "Central Ops", href: ROUTES.OPS_CENTRAL },
         { label: "ML Servers" },
@@ -570,6 +642,54 @@ export default function OpsMlServersPage() {
           </Card>
         ) : null}
 
+        {loadError ? (
+          <p className="text-xs text-amber-700">Live load: {loadError}</p>
+        ) : null}
+
+        {servers.length > 0 ? (
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            {[
+              {
+                label: "ML servers answering",
+                value: `${fleet.answering} / ${fleet.active}`,
+                sub: fleet.active - fleet.answering ? `${fleet.active - fleet.answering} not answering` : "All answering",
+                tone: fleet.active - fleet.answering ? "bad" : undefined,
+              },
+              {
+                label: "Cameras on GPUs",
+                value: fleet.capacity ? `${fleet.assigned} / ${fleet.capacity}` : String(fleet.assigned),
+                sub: fleet.capacity ? `${Math.max(0, fleet.capacity - fleet.assigned)} free slots` : "No limits set",
+              },
+              {
+                label: "Removed from GPUs",
+                value: String(fleet.offloaded),
+                sub: fleet.offloaded ? "Detections stopped: see server details" : "All cameras running",
+                tone: fleet.offloaded ? "bad" : undefined,
+              },
+              {
+                label: "Servers overloaded",
+                value: String(fleet.overloaded),
+                sub: fleet.busy ? `${fleet.busy} more running high` : "None running high",
+                tone: fleet.overloaded ? "bad" : fleet.busy ? "warn" : undefined,
+              },
+            ].map((t) => (
+              <div key={t.label} className="rounded-xl border bg-card px-4 py-3 shadow-sm">
+                <p className="text-xs text-muted-foreground">{t.label}</p>
+                <p
+                  className={cn(
+                    "mt-1 text-2xl font-semibold tabular-nums leading-none",
+                    t.tone === "bad" && "text-red-700",
+                    t.tone === "warn" && "text-amber-700"
+                  )}
+                >
+                  {t.value}
+                </p>
+                <p className="mt-1 text-[11px] text-muted-foreground">{t.sub}</p>
+              </div>
+            ))}
+          </div>
+        ) : null}
+
         {loading && servers.length === 0 ? (
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
             <Loader2 className="h-4 w-4 animate-spin" /> Loading ML servers…
@@ -581,78 +701,152 @@ export default function OpsMlServersPage() {
             </CardContent>
           </Card>
         ) : (
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
             {servers.map((server) => {
               const tone = healthTone(server.last_health)
-              const assigned = server.assigned_count ?? 0
-              const max = server.max_cameras ?? 0
+              const live = loadSnap?.servers.find((r) => r.server_id === server.id)
+              const assigned = live?.assigned_count ?? server.assigned_count ?? 0
+              const max = live?.max_cameras ?? server.max_cameras ?? 0
+              const usedPct = max ? Math.min(100, Math.round((assigned / max) * 100)) : 0
+              const offloaded = live?.offloaded_count ?? 0
+              const status: "ok" | "busy" | "overloaded" | "down" | "inactive" | "unknown" = !server.is_active
+                ? "inactive"
+                : live
+                  ? live.status === "unreachable"
+                    ? "down"
+                    : live.status
+                  : tone === "bad"
+                    ? "down"
+                    : "unknown"
+              const badge = {
+                ok: { cls: "border-emerald-300 bg-emerald-50 text-emerald-700", Icon: Wifi, label: "Healthy" },
+                busy: { cls: "border-amber-300 bg-amber-50 text-amber-800", Icon: Activity, label: "Load high" },
+                overloaded: { cls: "border-red-300 bg-red-50 text-red-700", Icon: Flame, label: "Overloaded" },
+                down: { cls: "border-red-300 bg-red-50 text-red-700", Icon: WifiOff, label: "Not answering" },
+                inactive: { cls: "border-slate-300 bg-slate-50 text-slate-600", Icon: WifiOff, label: "Disabled" },
+                unknown: { cls: "border-slate-300 bg-slate-50 text-slate-600", Icon: Loader2, label: "Checking…" },
+              }[status]
+              const detailPath = getOpsMlServerDetailPath(server.id)
               return (
-                <Card key={server.id} className="overflow-hidden">
-                  <CardHeader className="pb-2">
+                <Card
+                  key={server.id}
+                  className={cn(
+                    "flex flex-col overflow-hidden transition-shadow hover:shadow-md",
+                    status === "overloaded" && "border-red-300",
+                    status === "down" && "border-red-200"
+                  )}
+                >
+                  <CardHeader className="space-y-2 pb-3">
                     <div className="flex items-start justify-between gap-2">
-                      <CardTitle className="text-base">{server.name}</CardTitle>
-                      <Badge
-                        variant="outline"
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border bg-muted/50">
+                          <Server className="h-4 w-4 text-muted-foreground" aria-hidden />
+                        </span>
+                        <div className="min-w-0">
+                          <CardTitle className="truncate text-base">
+                            <Link to={detailPath} className="hover:underline">
+                              {server.name}
+                            </Link>
+                          </CardTitle>
+                          <p className="truncate font-mono text-[11px] text-muted-foreground">
+                            {server.resolved_ml_base_url || server.ml_base_url || "—"}
+                          </p>
+                        </div>
+                      </div>
+                      <span
                         className={cn(
-                          tone === "ok" && "border-emerald-300 text-emerald-700",
-                          tone === "bad" && "border-red-300 text-red-700",
-                          tone === "unknown" && "border-slate-300 text-slate-600"
+                          "inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium",
+                          badge.cls
                         )}
                       >
-                        {tone === "ok" ? (
-                          <Wifi className="mr-1 h-3 w-3" />
-                        ) : (
-                          <WifiOff className="mr-1 h-3 w-3" />
-                        )}
-                        {tone === "ok" ? "Healthy" : tone === "bad" ? "Unhealthy" : "Unknown"}
-                      </Badge>
+                        <badge.Icon className={cn("h-3 w-3", status === "unknown" && "animate-spin")} aria-hidden />
+                        {badge.label}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5 text-xs">
+                      <Cpu className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                      <span className="truncate font-medium" title={server.gpu || undefined}>
+                        {server.gpu || (server.gpu_device != null ? `GPU ${server.gpu_device}` : "GPU not detected")}
+                      </span>
+                      <span className="ml-auto shrink-0 text-muted-foreground">
+                        {server.site_name || server.site_code || "No site"}
+                      </span>
                     </div>
                   </CardHeader>
-                  <CardContent className="space-y-3 text-sm">
-                    <p className="text-muted-foreground">
-                      {server.resolved_ml_base_url || server.ml_base_url || "—"}
-                    </p>
-                    <div className="grid grid-cols-2 gap-2 text-sm">
-                      <div className="col-span-2">
-                        <p className="text-xs text-muted-foreground">GPU</p>
-                        <p className="font-medium">
-                          {server.gpu ||
-                            (server.gpu_device != null ? `GPU ${server.gpu_device}` : "—")}
-                        </p>
-                        {(serverGpus[server.id] || []).length > 0 ? (
-                          <ul className="mt-1 space-y-0.5 text-[11px] text-muted-foreground">
-                            {(serverGpus[server.id] || []).map((g) => (
-                              <li key={g.index}>
-                                {formatGpuOption(g)}
-                                {server.gpu_device === g.index ? " ← assigned" : ""}
-                              </li>
-                            ))}
-                          </ul>
-                        ) : null}
-                      </div>
-                      <div>
-                        <p className="text-xs text-muted-foreground">Cameras</p>
-                        <p className="font-medium">
+                  <CardContent className="flex flex-1 flex-col gap-3 text-sm">
+                    {/* capacity */}
+                    <div>
+                      <div className="mb-1 flex items-baseline justify-between text-xs">
+                        <span className="text-muted-foreground">Cameras on GPU</span>
+                        <span className="font-semibold tabular-nums">
                           {assigned}
-                          {max ? ` / ${max}` : ""}
-                        </p>
+                          {max ? <span className="font-normal text-muted-foreground"> / {max} limit</span> : " · no limit"}
+                        </span>
                       </div>
-                      <div>
-                        <p className="text-xs text-muted-foreground">Site</p>
-                        <p className="font-medium">
-                          {server.site_name || server.site_code || "Unlinked"}
-                        </p>
-                      </div>
+                      {max ? (
+                        <div
+                          className={cn("h-2 overflow-hidden rounded-full", usedPct >= 100 ? "bg-amber-100" : "bg-sky-100")}
+                          role="meter"
+                          aria-label="Cameras on GPU"
+                          aria-valuenow={assigned}
+                          aria-valuemax={max}
+                        >
+                          <div
+                            className={cn("h-full rounded-full", usedPct >= 100 ? "bg-amber-500" : "bg-sky-600")}
+                            style={{ width: `${usedPct}%` }}
+                          />
+                        </div>
+                      ) : null}
                     </div>
-                    <div className="flex flex-wrap gap-2 pt-1">
+
+                    {offloaded ? (
+                      <Link
+                        to={detailPath}
+                        className="flex items-center justify-between gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800 hover:bg-red-100"
+                      >
+                        <span>
+                          <span className="font-semibold">{offloaded} camera{offloaded === 1 ? "" : "s"}</span> removed from
+                          this GPU: detections stopped
+                        </span>
+                        <ChevronRight className="h-4 w-4 shrink-0" aria-hidden />
+                      </Link>
+                    ) : null}
+
+                    {server.is_active ? (
+                      <ServerLoadPanel
+                        load={live}
+                        limits={loadSnap?.limits}
+                        history={loadHistory[server.id] || []}
+                      />
+                    ) : null}
+
+                    {(serverGpus[server.id] || []).length > 1 ? (
+                      <details className="text-[11px] text-muted-foreground">
+                        <summary className="cursor-pointer select-none">
+                          {(serverGpus[server.id] || []).length} GPUs on this host
+                        </summary>
+                        <ul className="mt-1 space-y-0.5">
+                          {(serverGpus[server.id] || []).map((g) => (
+                            <li key={g.index}>
+                              {formatGpuOption(g)}
+                              {server.gpu_device === g.index ? " ← this server" : ""}
+                            </li>
+                          ))}
+                        </ul>
+                      </details>
+                    ) : null}
+
+                    <div className="mt-auto flex flex-wrap items-center gap-2 border-t pt-3">
+                      <Button size="sm" onClick={() => navigate(detailPath)}>
+                        Details
+                        <ChevronRight className="ml-1 h-4 w-4" />
+                      </Button>
                       <Button
                         size="sm"
                         variant="outline"
-                        onClick={() =>
-                          navigate(`${ROUTES.OPS_CAMERA_DISTRIBUTION}?server=${server.id}`)
-                        }
+                        onClick={() => navigate(`${ROUTES.OPS_CAMERA_DISTRIBUTION}?server=${server.id}`)}
                       >
-                        View Cameras
+                        Cameras
                       </Button>
                       <Button size="sm" variant="outline" onClick={() => onEdit(server)}>
                         Manage
@@ -663,17 +857,15 @@ export default function OpsMlServersPage() {
                         onClick={() => void onTest(server.id)}
                         disabled={testingId === server.id}
                       >
-                        {testingId === server.id ? (
-                          <Loader2 className="h-4 w-4 animate-spin" />
-                        ) : (
-                          "Test"
-                        )}
+                        {testingId === server.id ? <Loader2 className="h-4 w-4 animate-spin" /> : "Test"}
                       </Button>
                       <Button
                         size="sm"
                         variant="ghost"
-                        className="text-red-600 hover:text-red-700"
+                        className="ml-auto text-red-600 hover:text-red-700"
                         onClick={() => void onDelete(server)}
+                        aria-label={`Remove ${server.name}`}
+                        title="Remove this ML server"
                       >
                         <Trash2 className="h-4 w-4" />
                       </Button>

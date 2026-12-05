@@ -1,5 +1,6 @@
 from django.conf import settings
 from django.db import models
+from django.utils import timezone
 
 from config.field_crypto import EncryptedCharField
 
@@ -110,6 +111,107 @@ class RemoteServer(models.Model):
     @property
     def assigned_camera_count(self) -> int:
         return self.assigned_cameras.filter(is_active=True).count()
+
+class GpuLoadAlertKind(models.TextChoices):
+    OFFLOADED = "offloaded", "Cameras removed from GPU (overload)"
+    PINNED_OVER_CAPACITY = "pinned_over_capacity", "Pinned cameras exceed GPU capacity"
+    EVICTED_FOR_PINNED = "evicted_for_pinned", "Camera removed to make room for a pinned camera"
+
+
+class GpuLoadAlert(models.Model):
+    """One notification for admins each time the GPU load guard acts on an ML server."""
+
+    server = models.ForeignKey(
+        RemoteServer, null=True, blank=True, on_delete=models.SET_NULL, related_name="gpu_load_alerts"
+    )
+    server_name = models.CharField(max_length=150, blank=True, default="")
+    kind = models.CharField(max_length=32, choices=GpuLoadAlertKind.choices, default=GpuLoadAlertKind.OFFLOADED)
+    reason = models.CharField(max_length=300, blank=True, default="")
+    camera_ids = models.JSONField(blank=True, default=list)
+    camera_labels = models.JSONField(blank=True, default=list)
+    metrics = models.JSONField(blank=True, default=dict, help_text="GPU/RAM numbers seen when the guard acted.")
+    max_cameras_before = models.PositiveIntegerField(null=True, blank=True)
+    max_cameras_after = models.PositiveIntegerField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    acknowledged_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    acknowledged_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = "ops_central_gpu_load_alert"
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.server_name or self.server_id}: {self.kind} ({len(self.camera_ids or [])} cams)"
+
+
+class CameraGpuEventAction(models.TextChoices):
+    OFFLOADED = "offloaded", "Removed from GPU"
+    EVICTED = "evicted", "Removed for a pinned camera"
+    RESTORED = "restored", "Put back on GPU"
+    ASSIGNED = "assigned", "Assigned to server"
+    MOVED = "moved", "Moved to another server"
+    UNASSIGNED = "unassigned", "Unassigned"
+    PINNED = "pinned", "Pinned"
+    UNPINNED = "unpinned", "Unpinned"
+
+
+class CameraGpuEventTrigger(models.TextChoices):
+    GUARD_LIMIT = "guard_limit", "GPU guard: over camera limit"
+    GUARD_OVERLOAD = "guard_overload", "GPU guard: overload measured"
+    GUARD_CRASH = "guard_crash", "GPU guard: server stopped answering while overloaded"
+    PINNED_CAMERA = "pinned_camera", "Room made for a pinned camera"
+    ADMIN = "admin", "Admin action"
+    AUTO_DISTRIBUTE = "auto_distribute", "Auto-distribute"
+    BACKFILL = "backfill", "Recorded before history existed"
+
+
+class CameraGpuEvent(models.Model):
+    """Permanent history of every change to which ML server / GPU runs a camera.
+
+    Names, GPU label and numbers are copied at the time of the event so the history stays
+    readable after a camera or server is renamed or deleted.
+    """
+
+    camera = models.ForeignKey(
+        "cameras.Camera", null=True, blank=True, on_delete=models.SET_NULL, related_name="gpu_events"
+    )
+    camera_label = models.CharField(max_length=200, blank=True, default="")
+    camera_code = models.CharField(max_length=32, blank=True, default="")
+    server = models.ForeignKey(
+        RemoteServer, null=True, blank=True, on_delete=models.SET_NULL, related_name="camera_gpu_events"
+    )
+    server_name = models.CharField(max_length=150, blank=True, default="")
+    gpu_label = models.CharField(max_length=128, blank=True, default="")
+    gpu_device = models.PositiveSmallIntegerField(null=True, blank=True)
+    # For moves: the other server involved (where it came from / went to).
+    other_server = models.ForeignKey(
+        RemoteServer, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    other_server_name = models.CharField(max_length=150, blank=True, default="")
+    action = models.CharField(max_length=16, choices=CameraGpuEventAction.choices, db_index=True)
+    trigger = models.CharField(max_length=24, choices=CameraGpuEventTrigger.choices, default=CameraGpuEventTrigger.ADMIN)
+    reason = models.CharField(max_length=300, blank=True, default="")
+    metrics = models.JSONField(blank=True, default=dict, help_text="GPU / RAM numbers seen at the time.")
+    cameras_on_server = models.PositiveIntegerField(null=True, blank=True, help_text="Server camera count after the event.")
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    actor_name = models.CharField(max_length=150, blank=True, default="")
+    created_at = models.DateTimeField(default=timezone.now, db_index=True)
+
+    class Meta:
+        db_table = "ops_central_camera_gpu_event"
+        ordering = ["-created_at", "-id"]
+        indexes = [
+            models.Index(fields=["server", "-created_at"]),
+            models.Index(fields=["camera", "-created_at"]),
+        ]
+
+    def __str__(self):
+        return f"{self.created_at:%Y-%m-%d %H:%M} {self.camera_label} {self.action} @ {self.server_name}"
+
 
 class AllCitiesCameraPreference(models.Model):
     """Per-user saved camera selection for All Cities Cameras / wall view."""

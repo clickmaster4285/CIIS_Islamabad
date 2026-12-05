@@ -128,6 +128,7 @@ class CameraSerializer(serializers.ModelSerializer):
     channel_label = serializers.SerializerMethodField()
     display_label = serializers.SerializerMethodField()
     ml_server_name = serializers.SerializerMethodField()
+    gpu_offloaded_from_name = serializers.SerializerMethodField()
 
     class Meta:
         model = Camera
@@ -160,6 +161,11 @@ class CameraSerializer(serializers.ModelSerializer):
             "raw_stream_url",
             "ml_server",
             "ml_server_name",
+            "gpu_pinned",
+            "gpu_offloaded_from",
+            "gpu_offloaded_from_name",
+            "gpu_offloaded_at",
+            "gpu_offload_reason",
             "created_at",
             "updated_at",
         ]
@@ -177,6 +183,12 @@ class CameraSerializer(serializers.ModelSerializer):
             "purpose_labels",
             "ml_server",
             "ml_server_name",
+            # GPU load guard state: changed only via POST /api/ops/distribution/pin/ and the guard.
+            "gpu_pinned",
+            "gpu_offloaded_from",
+            "gpu_offloaded_from_name",
+            "gpu_offloaded_at",
+            "gpu_offload_reason",
         ]
 
     def get_channel_label(self, obj: Camera) -> str:
@@ -190,6 +202,11 @@ class CameraSerializer(serializers.ModelSerializer):
 
     def get_purpose_labels(self, obj: Camera) -> list[str]:
         return obj.purpose_labels()
+
+    def get_gpu_offloaded_from_name(self, obj: Camera) -> str:
+        if obj.gpu_offloaded_from_id and obj.gpu_offloaded_from:
+            return obj.gpu_offloaded_from.name
+        return ""
 
     def get_ml_server_name(self, obj: Camera) -> str:
         if obj.ml_server_id and obj.ml_server:

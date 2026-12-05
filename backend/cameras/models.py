@@ -162,6 +162,25 @@ class Camera(models.Model):
         related_name="assigned_cameras",
         help_text="ML node that should run this camera (set by IT Super Admin).",
     )
+    # ——— GPU load guard (ops_central.gpu_guard) ———
+    gpu_pinned = models.BooleanField(
+        default=False,
+        help_text="Important camera: never removed from its GPU when the ML server is overloaded.",
+    )
+    gpu_pinned_by = models.ForeignKey(
+        "users.User", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    gpu_pinned_at = models.DateTimeField(null=True, blank=True)
+    gpu_offloaded_from = models.ForeignKey(
+        "ops_central.RemoteServer",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="offloaded_cameras",
+        help_text="ML server this camera was removed from by the GPU load guard (detections stopped).",
+    )
+    gpu_offloaded_at = models.DateTimeField(null=True, blank=True)
+    gpu_offload_reason = models.CharField(max_length=200, blank=True, default="")
     health_roi = models.JSONField(
         null=True,
         blank=True,

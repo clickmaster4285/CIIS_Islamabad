@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useState, startTransition } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
-import { Search, Bell, HelpCircle, User, LogOut, Menu, Wifi, WifiOff, Smartphone, Users, ShieldAlert, FileCheck2, Camera, MapPin, Clock3 } from "lucide-react"
+import { Search, Bell, HelpCircle, User, LogOut, Menu, Wifi, WifiOff, Smartphone, Users, ShieldAlert, FileCheck2, Camera, MapPin, Clock3, Cpu } from "lucide-react"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import {
   DropdownMenu,
@@ -25,7 +25,14 @@ import {
   getCamerasWallLabel,
   setAllCitiesCamerasPreference,
 } from "@/lib/all-cities-cameras"
-import { listRemoteServers, type RemoteServerRecord } from "@/lib/ops-central-api"
+import {
+  acknowledgeGpuLoadAlert,
+  canManageGpuGuard,
+  fetchGpuLoadAlerts,
+  listRemoteServers,
+  type GpuLoadAlert,
+  type RemoteServerRecord,
+} from "@/lib/ops-central-api"
 import {
   ROUTES,
   getSeizureMgmtAssessmentDetailPath,
@@ -92,6 +99,37 @@ type HeaderNotification =
       location: string
       isOpen: boolean
     }
+  | {
+      kind: "gpu_load"
+      id: string
+      title: string
+      message: string
+      isRead: boolean
+      createdAt: string
+      alertId: number
+      serverName: string
+      cameraLabels: string[]
+    }
+
+function gpuLoadToHeaderNotification(a: GpuLoadAlert): HeaderNotification {
+  const title =
+    a.kind === "pinned_over_capacity"
+      ? "GPU overloaded: pinned cameras only"
+      : a.kind === "evicted_for_pinned"
+        ? "Camera moved off GPU for a pinned camera"
+        : "Cameras removed from GPU"
+  return {
+    kind: "gpu_load",
+    id: `gpu-load-${a.id}`,
+    title,
+    message: a.reason,
+    isRead: a.acknowledged,
+    createdAt: a.created_at || new Date(0).toISOString(),
+    alertId: a.id,
+    serverName: a.server_name,
+    cameraLabels: a.camera_labels || [],
+  }
+}
 
 function cameraOfflineToHeaderNotification(a: CameraOfflineAlert): HeaderNotification {
   const when = a.is_open ? a.went_offline_at : a.back_online_at || a.went_offline_at
@@ -339,6 +377,7 @@ export const Header = memo(function Header({ onMenuClick }: HeaderProps) {
   }, [location.pathname])
 
   const receivesCameraAlerts = canReceiveCameraOfflineAlerts(user?.role)
+  const receivesGpuAlerts = canManageGpuGuard(user?.role)
 
   const loadNotifications = useCallback(() => {
     if (!isAuthenticated()) return
@@ -357,7 +396,10 @@ export const Header = memo(function Header({ onMenuClick }: HeaderProps) {
       receivesCameraAlerts
         ? fetchCameraOfflineAlerts("recent").catch(() => ({ open_count: 0, results: [] as CameraOfflineAlert[] }))
         : Promise.resolve({ open_count: 0, results: [] as CameraOfflineAlert[] }),
-    ]).then(([seizureData, alertPage, cameraAlerts]) => {
+      receivesGpuAlerts
+        ? fetchGpuLoadAlerts().catch(() => ({ open_count: 0, results: [] as GpuLoadAlert[] }))
+        : Promise.resolve({ open_count: 0, results: [] as GpuLoadAlert[] }),
+    ]).then(([seizureData, alertPage, cameraAlerts, gpuAlerts]) => {
       const approvalItems: HeaderNotification[] = (seizureData.results || []).map((n) => ({
         kind: "approval" as const,
         id: `approval-${n.id}`,
@@ -374,9 +416,11 @@ export const Header = memo(function Header({ onMenuClick }: HeaderProps) {
 
       const cameraItems: HeaderNotification[] = (cameraAlerts.results || []).map(cameraOfflineToHeaderNotification)
 
-      const merged = [...cameraItems, ...approvalItems, ...aiItems].sort((a, b) => {
+      const gpuItems: HeaderNotification[] = (gpuAlerts.results || []).map(gpuLoadToHeaderNotification)
+
+      const merged = [...gpuItems, ...cameraItems, ...approvalItems, ...aiItems].sort((a, b) => {
         const rank = (n: HeaderNotification) => {
-          if (!n.isRead && n.kind === "camera_offline") return -1
+          if (!n.isRead && (n.kind === "camera_offline" || n.kind === "gpu_load")) return -1
           if (!n.isRead && n.kind === "approval") return 0
           if (!n.isRead) return 1
           return 2
@@ -388,7 +432,7 @@ export const Header = memo(function Header({ onMenuClick }: HeaderProps) {
       setNotifications(merged)
       setUnreadCount(merged.filter((n) => !n.isRead).length)
     })
-  }, [receivesCameraAlerts])
+  }, [receivesCameraAlerts, receivesGpuAlerts])
 
   useEffect(() => {
     loadNotifications()
@@ -429,6 +473,18 @@ export const Header = memo(function Header({ onMenuClick }: HeaderProps) {
   }
 
   const openNotification = async (n: HeaderNotification) => {
+    if (n.kind === "gpu_load") {
+      try {
+        if (!n.isRead) await acknowledgeGpuLoadAlert(n.alertId)
+      } catch {
+        /* ignore */
+      }
+      setNotifOpen(false)
+      loadNotifications()
+      // Pinning / re-assigning happens on the distribution board (IT Super Admin page).
+      if (normalizeRole(user?.role) === "IT_SUPERADMIN") navigate(ROUTES.OPS_CAMERA_DISTRIBUTION)
+      return
+    }
     if (n.kind === "camera_offline") {
       try {
         if (n.isOpen && !n.isRead) await acknowledgeCameraOfflineAlert(n.alertId)
@@ -485,7 +541,9 @@ export const Header = memo(function Header({ onMenuClick }: HeaderProps) {
       notifications.map((n) =>
         n.kind === "camera_offline" && n.isOpen && !n.isRead
           ? acknowledgeCameraOfflineAlert(n.alertId).catch(() => null)
-          : null,
+          : n.kind === "gpu_load" && !n.isRead
+            ? acknowledgeGpuLoadAlert(n.alertId).catch(() => null)
+            : null,
       ),
     )
     writeSeenAiAlertIds(seenAi)
@@ -662,6 +720,52 @@ export const Header = memo(function Header({ onMenuClick }: HeaderProps) {
               ) : (
                 <div className="divide-y divide-gray-100">
                   {notifications.map((n) => {
+                    if (n.kind === "gpu_load") {
+                      return (
+                        <DropdownMenuItem
+                          key={n.id}
+                          className={cn(
+                            "cursor-pointer items-start gap-3 rounded-none border-l-4 border-l-orange-500 px-4 py-3.5 focus:bg-gray-50",
+                            !n.isRead ? "bg-[#fffaf5]" : "bg-white",
+                          )}
+                          onClick={() => void openNotification(n)}
+                        >
+                          <span
+                            className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-orange-200 bg-orange-50"
+                            aria-hidden
+                          >
+                            <Cpu className="h-[18px] w-[18px] text-orange-600" />
+                          </span>
+                          <span className="min-w-0 flex-1 space-y-1.5">
+                            <span className="flex flex-wrap items-center gap-1.5">
+                              <span className="inline-flex rounded-md bg-orange-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-orange-700">
+                                GPU load
+                              </span>
+                              {!n.isRead && (
+                                <span className="inline-flex rounded-md bg-red-600 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white">
+                                  New
+                                </span>
+                              )}
+                            </span>
+                            <span className="block text-[13px] font-semibold leading-snug text-[#101727]">
+                              {n.title}
+                              {n.serverName ? `: ${n.serverName}` : ""}
+                            </span>
+                            <span className="block text-xs leading-snug text-[#4b5563]">{n.message}</span>
+                            {n.cameraLabels.length ? (
+                              <span className="block text-[11px] leading-snug text-[#697282]">
+                                {n.cameraLabels.slice(0, 4).join(", ")}
+                                {n.cameraLabels.length > 4 ? ` +${n.cameraLabels.length - 4} more` : ""}
+                              </span>
+                            ) : null}
+                            <span className="flex min-w-0 items-center gap-1.5 pt-0.5 text-[11px] text-[#697282]">
+                              <Clock3 className="h-3 w-3 shrink-0 opacity-70" aria-hidden />
+                              <span className="truncate">{new Date(n.createdAt).toLocaleString()}</span>
+                            </span>
+                          </span>
+                        </DropdownMenuItem>
+                      )
+                    }
                     if (n.kind === "camera_offline") {
                       return (
                         <DropdownMenuItem

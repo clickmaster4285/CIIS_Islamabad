@@ -5,8 +5,13 @@ from .distribution_views import (
     AssignCameraAPIView,
     AutoDistributeAPIView,
     DistributionBoardAPIView,
+    GpuLoadAlertAcknowledgeAPIView,
+    GpuLoadAlertListAPIView,
+    PinCameraAPIView,
+    ServerLoadAPIView,
     UnassignAllCamerasAPIView,
 )
+from .server_detail_views import CameraGpuEventListAPIView, ServerOverviewAPIView
 from .views import (
     AllCitiesCameraSelectionAPIView,
     AllCitiesStreamsAPIView,
@@ -85,6 +90,36 @@ urlpatterns = [
         "ops/distribution/unassign-all/",
         UnassignAllCamerasAPIView.as_view(),
         name="ops-distribution-unassign-all",
+    ),
+    path(
+        "ops/distribution/pin/",
+        PinCameraAPIView.as_view(),
+        name="ops-distribution-pin",
+    ),
+    path(
+        "ops/servers/<int:pk>/overview/",
+        ServerOverviewAPIView.as_view(),
+        name="ops-server-overview",
+    ),
+    path(
+        "ops/gpu-events/",
+        CameraGpuEventListAPIView.as_view(),
+        name="ops-gpu-events",
+    ),
+    path(
+        "ops/servers/load/",
+        ServerLoadAPIView.as_view(),
+        name="ops-servers-load",
+    ),
+    path(
+        "ops/gpu-alerts/",
+        GpuLoadAlertListAPIView.as_view(),
+        name="ops-gpu-alerts",
+    ),
+    path(
+        "ops/gpu-alerts/<int:pk>/acknowledge/",
+        GpuLoadAlertAcknowledgeAPIView.as_view(),
+        name="ops-gpu-alert-ack",
     ),
     path(
         "ops/servers/<int:pk>/mjpeg/",

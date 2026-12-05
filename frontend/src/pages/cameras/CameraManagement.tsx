@@ -12,6 +12,8 @@ import {
   HardDrive,
   Layers,
   Pencil,
+  Pin,
+  PinOff,
   Plus,
   RefreshCw,
   Trash2,
@@ -67,6 +69,8 @@ import {
   type SiteRecord,
   type SiteWritePayload,
 } from "@/lib/cameras-api"
+import { getStoredUser } from "@/lib/auth"
+import { canManageGpuGuard, setCameraGpuPinned } from "@/lib/ops-central-api"
 import { fetchZones, type SiteZoneRecord } from "@/lib/warehouse-zones-api"
 import { zoneLabel } from "@/lib/warehouse-zones"
 
@@ -130,6 +134,8 @@ export function CameraManagementContent({
   const [bulkChannelCount, setBulkChannelCount] = useState("16")
   const [showPreview, setShowPreview] = useState(false)
   const [locationZones, setLocationZones] = useState<SiteZoneRecord[]>([])
+  const canPin = canManageGpuGuard(getStoredUser()?.role)
+  const [pinningCameraId, setPinningCameraId] = useState<number | null>(null)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -217,6 +223,63 @@ export function CameraManagementContent({
   }, [cameraFormSiteCode])
 
   const notifyUpdated = () => window.dispatchEvent(new Event("camera-integration-updated"))
+
+  /** Pin = important camera: always keeps its GPU. Pinning a removed camera puts it back. */
+  const toggleGpuPin = async (cam: CameraRecord) => {
+    setPinningCameraId(cam.id)
+    setError(null)
+    setNotice(null)
+    try {
+      const result = await setCameraGpuPinned(cam.id, !cam.gpu_pinned)
+      const row = result.camera
+      const evictedId = result.evicted_camera_id
+      setCameras((prev) =>
+        prev.map((c) => {
+          if (c.id === cam.id) {
+            return {
+              ...c,
+              gpu_pinned: row.gpu_pinned,
+              ml_server: row.ml_server_id,
+              ml_server_id: row.ml_server_id,
+              ml_server_name: row.ml_server_name,
+              gpu_offloaded_from: row.gpu_offloaded_from_id ?? null,
+              gpu_offloaded_from_name: row.gpu_offloaded_from_name || "",
+              gpu_offloaded_at: row.gpu_offloaded_at ?? null,
+              gpu_offload_reason: row.gpu_offload_reason || "",
+            }
+          }
+          if (evictedId && c.id === evictedId) {
+            return {
+              ...c,
+              ml_server: null,
+              ml_server_id: null,
+              gpu_offloaded_from: row.ml_server_id,
+              gpu_offloaded_from_name: row.ml_server_name,
+              gpu_offload_reason: `Removed from ${row.ml_server_name} to make room for pinned camera ${row.name}`,
+            }
+          }
+          return c
+        }),
+      )
+      if (!cam.gpu_pinned) {
+        setNotice(
+          result.restored
+            ? `Pinned ${cam.name} and put it back on ${row.ml_server_name}${
+                evictedId ? " (a less important camera was moved off to make room)" : ""
+              }.`
+            : `Pinned ${cam.name}: it will never be removed from its GPU when the server is overloaded.`,
+        )
+        if (result.restore_error) setError(`Pinned, but could not put it back on its GPU: ${result.restore_error}`)
+      } else {
+        setNotice(`Unpinned ${cam.name}.`)
+      }
+      notifyUpdated()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to pin camera")
+    } finally {
+      setPinningCameraId(null)
+    }
+  }
 
   const onSaveSite = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -798,6 +861,41 @@ export function CameraManagementContent({
                       <p className="font-medium">
                         {cameras.find((c) => c.id === editingCameraId)?.ml_server_name || "Unassigned"}
                       </p>
+                      {(() => {
+                        const cam = cameras.find((c) => c.id === editingCameraId)
+                        if (!cam) return null
+                        return (
+                          <div className="mt-2 flex items-center justify-between gap-2 border-t pt-2">
+                            <div className="min-w-0">
+                              <p className="text-xs font-medium">
+                                {cam.gpu_pinned ? "Pinned (important camera)" : "Not pinned"}
+                              </p>
+                              <p className="text-[11px] text-muted-foreground">
+                                {cam.gpu_pinned
+                                  ? "Always keeps its GPU, even when the server is overloaded."
+                                  : "May be removed from the GPU if the server gets overloaded."}
+                              </p>
+                              {!cam.ml_server_name && cam.gpu_offloaded_from_name ? (
+                                <p className="text-[11px] font-medium text-red-700" title={cam.gpu_offload_reason || undefined}>
+                                  Removed from {cam.gpu_offloaded_from_name} · detections stopped
+                                </p>
+                              ) : null}
+                            </div>
+                            {canPin ? (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant={cam.gpu_pinned ? "secondary" : "outline"}
+                                disabled={pinningCameraId === cam.id}
+                                onClick={() => void toggleGpuPin(cam)}
+                              >
+                                {cam.gpu_pinned ? <PinOff className="mr-1 h-4 w-4" /> : <Pin className="mr-1 h-4 w-4" />}
+                                {cam.gpu_pinned ? "Unpin" : "Pin"}
+                              </Button>
+                            ) : null}
+                          </div>
+                        )
+                      })()}
                     </div>
                   ) : (
                     <p className="text-xs text-muted-foreground">
@@ -947,8 +1045,18 @@ export function CameraManagementContent({
                             <TableCell className="max-w-[16rem] truncate text-xs text-muted-foreground" title={cameraSourceLabel(cam)}>{cameraSourceLabel(cam)}</TableCell>
                             <TableCell className="font-mono">{cam.channel}</TableCell>
                             <TableCell>{zoneLabel(cam.zone)}</TableCell>
-                            <TableCell className="text-xs text-muted-foreground">
-                              {cam.ml_server_name || "Unassigned"}
+                            <TableCell className="min-w-[10rem] max-w-[16rem] whitespace-normal text-xs text-muted-foreground">
+                              <div className="flex items-center gap-1">
+                                {cam.gpu_pinned ? (
+                                  <Pin className="h-3 w-3 shrink-0 fill-current text-amber-600" aria-label="Pinned" />
+                                ) : null}
+                                <span>{cam.ml_server_name || "Unassigned"}</span>
+                              </div>
+                              {!cam.ml_server_name && cam.gpu_offloaded_from_name ? (
+                                <p className="font-medium text-red-700" title={cam.gpu_offload_reason || undefined}>
+                                  Removed from {cam.gpu_offloaded_from_name} · detections stopped
+                                </p>
+                              ) : null}
                             </TableCell>
                             <TableCell>
                               <Badge variant={cam.status === "Online" ? "default" : "outline"}>{cam.status}</Badge>
@@ -960,6 +1068,28 @@ export function CameraManagementContent({
                                   Live
                                 </Link>
                               </Button>
+                              {canPin ? (
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  disabled={pinningCameraId === cam.id}
+                                  onClick={() => void toggleGpuPin(cam)}
+                                  title={
+                                    cam.gpu_pinned
+                                      ? "Pinned: always keeps its GPU. Click to unpin."
+                                      : cam.gpu_offloaded_from_name && !cam.ml_server_name
+                                        ? "Pin to put this camera back on its GPU"
+                                        : "Pin as important: never removed when the GPU is overloaded"
+                                  }
+                                  aria-label={cam.gpu_pinned ? "Unpin camera" : "Pin camera"}
+                                >
+                                  {cam.gpu_pinned ? (
+                                    <Pin className="h-4 w-4 fill-current text-amber-600" />
+                                  ) : (
+                                    <PinOff className="h-4 w-4 text-muted-foreground" />
+                                  )}
+                                </Button>
+                              ) : null}
                               <Button variant="ghost" size="icon" onClick={() => {
                                 setEditingCameraId(cam.id)
                                 // Drop retired AI models (general objects, ANPR, fire, ...) from old records.

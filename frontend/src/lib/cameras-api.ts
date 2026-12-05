@@ -104,6 +104,13 @@ export type CameraRecord = {
   ml_server?: number | null;
   ml_server_id?: number | null;
   ml_server_name?: string;
+  /** Important camera: never removed from its GPU by the load guard. */
+  gpu_pinned?: boolean;
+  /** Set when the GPU load guard removed this camera from an overloaded ML server. */
+  gpu_offloaded_from?: number | null;
+  gpu_offloaded_from_name?: string;
+  gpu_offloaded_at?: string | null;
+  gpu_offload_reason?: string;
   /** @deprecated Use ml_live_stream_url — Django proxy removed */
   stream_path?: string;
   /** @deprecated Use ml_live_stream_url */

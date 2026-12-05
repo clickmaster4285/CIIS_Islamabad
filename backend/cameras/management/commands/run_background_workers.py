@@ -56,6 +56,10 @@ class Command(BaseCommand):
 
         start_camera_offline_monitor()
 
+        from ops_central.gpu_guard import start_gpu_guard, stop_gpu_guard
+
+        start_gpu_guard()
+
         if getattr(settings, "PERSON_JOURNEY_WORKER_ENABLED", False):
             from person_journey.journey_worker import start_journey_worker_thread
 
@@ -74,6 +78,7 @@ class Command(BaseCommand):
             stop_mobile_monitor_thread()
             stop_motion_clip_worker()
             stop_camera_offline_monitor()
+            stop_gpu_guard()
             stop.set()
 
         signal.signal(signal.SIGINT, _shutdown)
@@ -82,7 +87,7 @@ class Command(BaseCommand):
         self.stdout.write(
             self.style.SUCCESS(
                 "Background workers running (detection + journey + attendance + CIIS mobile monitor + motion clips "
-                "+ camera offline alerts). "
+                "+ camera offline alerts + GPU load guard). "
                 "Ctrl+C to stop."
             )
         )

@@ -18,7 +18,7 @@ def _active_cameras_qs(site_id: int | None = None, location_code: str = ""):
         is_active=True,
         nvr__is_active=True,
         nvr__site__is_active=True,
-    ).select_related("nvr", "nvr__site", "ml_server")
+    ).select_related("nvr", "nvr__site", "ml_server", "gpu_offloaded_from")
     if site_id:
         qs = qs.filter(nvr__site_id=site_id)
     code = (location_code or "").strip()
@@ -61,6 +61,13 @@ def camera_row(camera) -> dict:
         "ml_server_name": server.name if server else "",
         "status": camera.status,
         "is_active": camera.is_active,
+        "gpu_pinned": bool(getattr(camera, "gpu_pinned", False)),
+        "gpu_offloaded_from_id": getattr(camera, "gpu_offloaded_from_id", None),
+        "gpu_offloaded_from_name": (
+            camera.gpu_offloaded_from.name if getattr(camera, "gpu_offloaded_from_id", None) else ""
+        ),
+        "gpu_offloaded_at": camera.gpu_offloaded_at.isoformat() if getattr(camera, "gpu_offloaded_at", None) else None,
+        "gpu_offload_reason": getattr(camera, "gpu_offload_reason", "") or "",
     }
 
 
@@ -140,11 +147,28 @@ def assign_camera_to_server(
     ml_server_id: int | None,
     *,
     enforce_capacity: bool = True,
+    offload_reason: str = "",
+    actor=None,
+    trigger: str = "admin",
+    metrics: dict | None = None,
 ) -> dict:
+    """Assign / move / unassign a camera and route its live stream.
+
+    ``offload_reason`` (GPU load guard only, with ``ml_server_id=None``) records that the camera
+    was removed from its GPU for load. Any other assignment clears that record.
+
+    Every change is written to the CameraGpuEvent history (``actor`` = the admin, None = guard).
+
+    A pinned camera moved onto a full server bumps that server's least important un-pinned
+    camera (see ``gpu_guard.shed_order``); if every camera there is pinned it is refused.
+    """
+    from django.utils import timezone
+
     from cameras.models import Camera
     from ml.camera_sync import route_camera_to_ml_server
     from ops_central.models import RemoteServer
 
+    evicted = None
     with transaction.atomic():
         # Do not select_related() nullable ml_server with select_for_update —
         # that creates an outer join and raises NotSupportedError on Postgres/SQLite.
@@ -156,6 +180,8 @@ def assign_camera_to_server(
         old_server = None
         if camera.ml_server_id:
             old_server = RemoteServer.objects.filter(pk=camera.ml_server_id).first()
+        was_offloaded_from_id = camera.gpu_offloaded_from_id
+        was_offload_reason = camera.gpu_offload_reason
 
         new_server = None
         if ml_server_id is not None:
@@ -163,26 +189,175 @@ def assign_camera_to_server(
                 pk=ml_server_id, is_active=True
             )
             if enforce_capacity and new_server.max_cameras:
-                current = (
+                others = list(
                     new_server.assigned_cameras.filter(is_active=True)
                     .exclude(pk=camera.pk)
-                    .count()
+                    .select_for_update()
                 )
-                if current >= int(new_server.max_cameras):
-                    raise ValueError(
-                        f"{new_server.name} is at capacity ({new_server.max_cameras} cameras)."
+                if len(others) >= int(new_server.max_cameras):
+                    if not camera.gpu_pinned:
+                        raise ValueError(
+                            f"{new_server.name} is at capacity ({new_server.max_cameras} cameras). "
+                            "Pin this camera to make room for it, or upgrade the server."
+                        )
+                    from .gpu_guard import shed_order
+
+                    candidates = shed_order(others)
+                    if not candidates:
+                        raise ValueError(
+                            f"{new_server.name} is full and every camera on it is pinned. "
+                            "Upgrade the server or raise its camera limit."
+                        )
+                    evicted = candidates[0]
+                    evicted.ml_server = None
+                    evicted.gpu_offloaded_from = new_server
+                    evicted.gpu_offloaded_at = timezone.now()
+                    evicted.gpu_offload_reason = (
+                        f"Removed from {new_server.name} to make room for pinned camera "
+                        f"{camera.name or camera.code}"
+                    )[:200]
+                    evicted.save(
+                        update_fields=[
+                            "ml_server",
+                            "gpu_offloaded_from",
+                            "gpu_offloaded_at",
+                            "gpu_offload_reason",
+                            "updated_at",
+                        ]
                     )
         camera.ml_server = new_server
-        camera.save(update_fields=["ml_server", "updated_at"])
+        if new_server is None and offload_reason and old_server is not None:
+            camera.gpu_offloaded_from = old_server
+            camera.gpu_offloaded_at = timezone.now()
+            camera.gpu_offload_reason = offload_reason[:200]
+        else:
+            camera.gpu_offloaded_from = None
+            camera.gpu_offloaded_at = None
+            camera.gpu_offload_reason = ""
+        camera.save(
+            update_fields=[
+                "ml_server",
+                "gpu_offloaded_from",
+                "gpu_offloaded_at",
+                "gpu_offload_reason",
+                "updated_at",
+            ]
+        )
 
-    camera = Camera.objects.select_related("nvr", "nvr__site", "ml_server").get(pk=camera_id)
+    camera = Camera.objects.select_related("nvr", "nvr__site", "ml_server", "gpu_offloaded_from").get(pk=camera_id)
     route_result = route_camera_to_ml_server(camera, old_server=old_server)
+    _record_assignment_event(
+        camera,
+        old_server=old_server,
+        new_server=new_server,
+        offload_reason=offload_reason,
+        was_offloaded_from_id=was_offloaded_from_id,
+        was_offload_reason=was_offload_reason,
+        actor=actor,
+        trigger=trigger,
+        metrics=metrics,
+    )
+    if evicted is not None:
+        evicted = Camera.objects.select_related("nvr", "nvr__site").get(pk=evicted.pk)
+        try:
+            route_camera_to_ml_server(evicted, old_server=new_server)
+        except Exception:  # noqa: BLE001 - the DB already says unassigned; camera sync will clean up
+            logger.exception("[distribution] could not unregister evicted camera %s", evicted.pk)
+        from .gpu_events import record_event
+        from .models import CameraGpuEventAction
+
+        record_event(
+            evicted,
+            CameraGpuEventAction.EVICTED,
+            new_server,
+            trigger="pinned_camera",
+            reason=evicted.gpu_offload_reason,
+            actor=actor,
+        )
+        try:
+            from ops_central.models import GpuLoadAlertKind
+
+            from .gpu_guard import create_alert
+
+            create_alert(
+                new_server,
+                GpuLoadAlertKind.EVICTED_FOR_PINNED,
+                f"{evicted.name or evicted.code} was removed from {new_server.name} to make room for pinned "
+                f"camera {camera.name or camera.code}. Its detections are stopped until you pin it or "
+                "upgrade the server.",
+                cameras=[evicted],
+            )
+        except Exception:  # noqa: BLE001
+            logger.exception("[distribution] could not create eviction alert")
     return {
         "camera": camera_row(camera),
         "previous_ml_server_id": old_server.id if old_server else None,
         "ml_server_id": camera.ml_server_id,
         "routing": route_result,
+        "evicted_camera_id": evicted.pk if evicted is not None else None,
     }
+
+
+def _record_assignment_event(
+    camera,
+    *,
+    old_server,
+    new_server,
+    offload_reason: str,
+    was_offloaded_from_id,
+    was_offload_reason: str,
+    actor,
+    trigger: str,
+    metrics,
+) -> None:
+    from .gpu_events import record_event
+    from .models import CameraGpuEventAction as A
+
+    old_id = old_server.pk if old_server else None
+    new_id = new_server.pk if new_server else None
+    if old_id == new_id:
+        return  # nothing changed
+    if new_server is None:
+        if offload_reason:
+            record_event(
+                camera, A.OFFLOADED, old_server, trigger=trigger, reason=offload_reason, metrics=metrics, actor=actor
+            )
+        else:
+            record_event(camera, A.UNASSIGNED, old_server, trigger=trigger, actor=actor)
+        return
+    if old_server is not None:
+        record_event(
+            camera,
+            A.MOVED,
+            new_server,
+            trigger=trigger,
+            reason=f"Moved from {old_server.name}",
+            actor=actor,
+            other_server=old_server,
+        )
+        return
+    if not was_offloaded_from_id:
+        record_event(camera, A.ASSIGNED, new_server, trigger=trigger, actor=actor)
+        return
+    # Was removed from a GPU earlier and now runs again.
+    if was_offloaded_from_id == new_id:
+        reason = "Back on its GPU"
+        if was_offload_reason:
+            reason += f" (was removed: {was_offload_reason})"
+        record_event(camera, A.RESTORED, new_server, trigger=trigger, reason=reason, actor=actor)
+        return
+    from .models import RemoteServer
+
+    other = RemoteServer.objects.filter(pk=was_offloaded_from_id).first()
+    record_event(
+        camera,
+        A.RESTORED,
+        new_server,
+        trigger=trigger,
+        reason=f"Placed on {new_server.name} (was removed from {getattr(other, 'name', 'another server')})",
+        actor=actor,
+        other_server=other,
+    )
 
 
 def preview_auto_distribute(*, site_id: int | None = None, location_code: str = "") -> dict:
@@ -219,15 +394,23 @@ def preview_auto_distribute(*, site_id: int | None = None, location_code: str = 
 
     plan: dict[int, list[int]] = {s.id: [] for s in servers}
     to_place: list[int] = []
-    # 1) keep current assignments that fit
-    for cam in cameras:
+    # 1) pinned cameras keep their server first (even past its limit — the GPU guard alerts),
+    #    then the other current assignments that still fit
+    ordered = sorted(cameras, key=lambda c: (not c.gpu_pinned, c.id))
+    for cam in ordered:
         sid = cam.ml_server_id
-        if sid in server_ids and len(plan[sid]) < capacities[sid]:
+        if sid in server_ids and (cam.gpu_pinned or len(plan[sid]) < capacities[sid]):
             plan[sid].append(cam.id)
         else:
             to_place.append(cam.id)
+    # pinned cameras without a server are placed before the rest
+    pinned_ids = {c.id for c in cameras if c.gpu_pinned}
+    to_place.sort(key=lambda cid: (cid not in pinned_ids, cid))
 
-    # 2) place the rest on the least-loaded server with room
+    # 2) place the rest on the least-loaded server with room. Cameras that fit nowhere are NOT
+    #    piled onto a full server (that is what used to crash GPUs) — they stay where they are
+    #    and are reported as unplaced.
+    unplaced: list[int] = []
     for cam_id in to_place:
         candidates = sorted(
             servers,
@@ -244,8 +427,7 @@ def preview_auto_distribute(*, site_id: int | None = None, location_code: str = 
                 placed = True
                 break
         if not placed:
-            s = min(servers, key=lambda x: (len(plan[x.id]), x.id))
-            plan[s.id].append(cam_id)
+            unplaced.append(cam_id)
 
     current = {c.id: c.ml_server_id for c in cameras}
     recommended = []
@@ -273,6 +455,8 @@ def preview_auto_distribute(*, site_id: int | None = None, location_code: str = 
         "strategy": "balanced_capacity",
         "planned_moves": moves,
         "recommended": recommended,
+        "unplaced_camera_ids": unplaced,
+        "unplaced_count": len(unplaced),
     }
 
 
@@ -282,6 +466,7 @@ def apply_auto_distribute(
     location_code: str = "",
     camera_ids: Iterable[int] | None = None,
     dry_run: bool = False,
+    actor=None,
 ) -> dict:
     preview = preview_auto_distribute(site_id=site_id, location_code=location_code)
     if dry_run:
@@ -305,7 +490,9 @@ def apply_auto_distribute(
                 unchanged += 1  # already on this server: no re-route, no ML churn
                 continue
             try:
-                result = assign_camera_to_server(cam_id, server_id, enforce_capacity=False)
+                result = assign_camera_to_server(
+                    cam_id, server_id, enforce_capacity=False, actor=actor, trigger="auto_distribute"
+                )
                 if result.get("previous_ml_server_id") == server_id:
                     unchanged += 1
                     continue
@@ -334,7 +521,7 @@ def apply_auto_distribute(
     }
 
 
-def unassign_all_cameras_from_server(ml_server_id: int) -> dict:
+def unassign_all_cameras_from_server(ml_server_id: int, actor=None) -> dict:
     """Unassign every active camera currently routed to this ML server."""
     from cameras.models import Camera
     from ops_central.models import RemoteServer
@@ -353,7 +540,7 @@ def unassign_all_cameras_from_server(ml_server_id: int) -> dict:
     results = []
     for cam_id in camera_ids:
         try:
-            result = assign_camera_to_server(cam_id, None, enforce_capacity=False)
+            result = assign_camera_to_server(cam_id, None, enforce_capacity=False, actor=actor)
             moved += 1
             results.append({"camera_id": cam_id, "routing": result.get("routing")})
             for w in (result.get("routing") or {}).get("warnings") or []:
