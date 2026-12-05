@@ -30,6 +30,16 @@ DARK_FRAME_MEAN = 80.0
 LIVENESS_SOURCES = ("webcam", "cctv")
 
 
+def _raw_embedding_norm(face) -> float | None:
+    raw = getattr(face, "embedding", None)
+    if raw is None:
+        return None
+    try:
+        return round(float(np.linalg.norm(np.asarray(raw, dtype=np.float32))), 3)
+    except Exception:
+        return None
+
+
 def _face_dict(image: np.ndarray, face, *, liveness: str) -> dict[str, Any]:
     yaw, pitch = face_yaw_pitch(face)
     emb = face_embedding(face)
@@ -40,6 +50,9 @@ def _face_dict(image: np.ndarray, face, *, liveness: str) -> dict[str, Any]:
         else [],
         "det_score": round(float(face.det_score), 4),
         "embedding": [] if emb is None else [float(v) for v in emb],
+        # Length of the RAW ArcFace vector (the "embedding" above is unit-length, always 1.0).
+        # A covered / partly hidden face gives a clearly shorter raw vector.
+        "embedding_norm": _raw_embedding_norm(face),
         "pose": {"yaw": round(yaw, 1), "pitch": round(pitch, 1), "bucket": yaw_bucket(yaw)},
         "quality": face_quality(image, face),
     }

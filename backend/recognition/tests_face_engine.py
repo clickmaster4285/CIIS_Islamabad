@@ -248,3 +248,42 @@ class CctvLiveTrackTests(TestCase):
         text = cctv_worker.redact("GET http://u:p@10.0.0.5/live/x?key=SECRET&rtsp_url=rtsp://a:b@c")
         self.assertNotIn("SECRET", text)
         self.assertNotIn("u:p@", text)
+
+
+class ClarityCoveredFaceTests(SimpleTestCase):
+    """Staff photo check: a clear face must pass; only a genuinely covered face is rejected.
+
+    The ML node returns a UNIT-length embedding. Comparing that (always 1.0) with the raw
+    ArcFace minimum (19.0) used to reject every face as "covered or hidden".
+    """
+
+    @staticmethod
+    def _photo():
+        # textured photo so the blur check passes; face box ~0.42 of the short side
+        rng = np.random.default_rng(1)
+        return rng.integers(0, 255, size=(480, 640, 3), dtype=np.uint8)
+
+    def _check(self, *, det_score=0.85, embedding_norm="absent"):
+        face = _face(_unit(RNG.normal(size=512)), bbox=(200, 120, 400, 380))
+        face["det_score"] = det_score
+        if embedding_norm != "absent":
+            face["embedding_norm"] = embedding_norm
+        with mock.patch("ml.client.ml_analyze_faces", return_value=_analysis(face)):
+            return FaceEngine().check_clarity(self._photo())
+
+    def test_clear_face_with_unit_embedding_passes(self):
+        result = self._check()  # older ML node: no raw norm, unit embedding
+        self.assertTrue(result["passed"], result["message"])
+
+    def test_clear_face_with_raw_norm_passes(self):
+        self.assertTrue(self._check(embedding_norm=22.4)["passed"])
+
+    def test_covered_face_by_raw_norm_is_rejected(self):
+        result = self._check(embedding_norm=15.0)
+        self.assertFalse(result["passed"])
+        self.assertIn("covered", result["message"])
+
+    def test_covered_face_by_low_detector_score_is_rejected(self):
+        result = self._check(det_score=0.6)
+        self.assertFalse(result["passed"])
+        self.assertIn("covered", result["message"])

@@ -64,6 +64,8 @@ def _max_image_bytes() -> int:
 def liveness_required() -> bool:
     """Fail closed: refuse a selfie / identify punch when no liveness model could run."""
     return bool(getattr(settings, "RECOGNITION_REQUIRE_LIVENESS", True))
+
+
 # Staff photos: the main face must be at least this share of the photo's shorter side. Real staff
 # photos measure 0.23-0.32 (face 50-70 cm away); people in the background measure 0.12 or less.
 CLARITY_MIN_FACE_SIDE = 0.16
@@ -73,25 +75,35 @@ CLARITY_MIN_FACE_SIDE = 0.16
 CLARITY_MIN_DET_SCORE = 0.70
 CLARITY_MIN_EMBEDDING_NORM = 19.0
 # Laplacian variance on the face crop below this = blurred photo.
-CLARITY_MIN_BLUR_VARIANCE = float(getattr(settings, "ATTENDANCE_CCTV_MIN_BLUR", 20))
+CLARITY_MIN_BLUR_VARIANCE = float(
+    getattr(settings, "ATTENDANCE_CCTV_MIN_BLUR", 20))
 
 
 class RemoteFace:
     """One face from ``/faces/analyze``, shaped like an InsightFace ``Face`` for existing callers."""
 
-    __slots__ = ("bbox", "kps", "det_score", "embedding", "normed_embedding", "pose", "quality", "liveness")
+    __slots__ = ("bbox", "kps", "det_score", "embedding",
+                 "normed_embedding", "embedding_norm", "pose", "quality", "liveness")
 
     def __init__(self, data: dict):
-        self.bbox = np.asarray(data.get("bbox") or [0, 0, 0, 0], dtype=np.float32)
+        self.bbox = np.asarray(data.get("bbox") or [
+                               0, 0, 0, 0], dtype=np.float32)
         kps = data.get("kps") or []
         self.kps = np.asarray(kps, dtype=np.float32) if kps else None
         self.det_score = float(data.get("det_score") or 0.0)
         emb = np.asarray(data.get("embedding") or [], dtype=np.float32)
         self.embedding = emb if emb.size else None
         self.normed_embedding = self.embedding
+        # Raw ArcFace vector length from the ML node (the embedding itself is unit-length).
+        raw_norm = data.get("embedding_norm")
+        try:
+            self.embedding_norm = float(raw_norm) if raw_norm is not None else None
+        except (TypeError, ValueError):
+            self.embedding_norm = None
         pose = data.get("pose") or {}
         # InsightFace order: [pitch, yaw, roll]
-        self.pose = np.asarray([float(pose.get("pitch", 0.0)), float(pose.get("yaw", 0.0)), 0.0], dtype=np.float32)
+        self.pose = np.asarray([float(pose.get("pitch", 0.0)), float(
+            pose.get("yaw", 0.0)), 0.0], dtype=np.float32)
         self.quality = dict(data.get("quality") or {})
         self.liveness = data.get("liveness")
 
@@ -114,14 +126,29 @@ def yaw_bucket(yaw: float, front_deg: float = 12.0) -> str:
 def _box_iou(a, b) -> float:
     ax1, ay1, ax2, ay2 = [float(v) for v in a[:4]]
     bx1, by1, bx2, by2 = [float(v) for v in b[:4]]
-    inter = max(0.0, min(ax2, bx2) - max(ax1, bx1)) * max(0.0, min(ay2, by2) - max(ay1, by1))
-    union = max(0.0, ax2 - ax1) * max(0.0, ay2 - ay1) + max(0.0, bx2 - bx1) * max(0.0, by2 - by1) - inter
+    inter = max(0.0, min(ax2, bx2) - max(ax1, bx1)) * \
+        max(0.0, min(ay2, by2) - max(ay1, by1))
+    union = max(0.0, ax2 - ax1) * max(0.0, ay2 - ay1) + \
+        max(0.0, bx2 - bx1) * max(0.0, by2 - by1) - inter
     return inter / union if union > 0 else 0.0
 
 
 def _face_area(face) -> float:
     x1, y1, x2, y2 = [float(v) for v in face.bbox[:4]]
     return max(x2 - x1, 1.0) * max(y2 - y1, 1.0)
+
+
+def _raw_embedding_norm(face) -> float | None:
+    """Raw (un-normalised) ArcFace length of a face, or None when it is not known."""
+    reported = getattr(face, "embedding_norm", None)
+    if reported is not None:
+        return float(reported)
+    embedding = getattr(face, "embedding", None)
+    if embedding is None:
+        return None
+    norm = float(np.linalg.norm(embedding))
+    # ~1.0 = an already-normalised vector: its length says nothing about covering.
+    return None if norm < 2.0 else norm
 
 
 class FaceEngine:
@@ -147,7 +174,8 @@ class FaceEngine:
         max_side = _max_image_side()
         if width <= 0 or height <= 0 or width > max_side or height > max_side:
             raise ValueError(f"Image is too large (max {max_side}px per side)")
-        image = cv2.imdecode(np.frombuffer(image_bytes, dtype=np.uint8), cv2.IMREAD_COLOR)
+        image = cv2.imdecode(np.frombuffer(
+            image_bytes, dtype=np.uint8), cv2.IMREAD_COLOR)
         if image is None:
             raise ValueError("Invalid image data")
         return image
@@ -190,7 +218,8 @@ class FaceEngine:
         """Raw ``/faces/analyze`` result for a BGR image (faces as dicts)."""
         from ml.client import MLServiceError, ml_analyze_faces
 
-        ok, buf = cv2.imencode(".jpg", image, [int(cv2.IMWRITE_JPEG_QUALITY), 95])
+        ok, buf = cv2.imencode(
+            ".jpg", image, [int(cv2.IMWRITE_JPEG_QUALITY), 95])
         if not ok:
             raise ValueError("Invalid image data")
         try:
@@ -211,7 +240,8 @@ class FaceEngine:
 
     def detect_faces(self, image: np.ndarray, det_size: int | None = None, detect_width: int | None = None):
         """Faces in the image (largest first), each with bbox / kps / det_score / embedding / pose / quality."""
-        result = self.analyze(image, det_size=int(det_size or 0), detect_width=int(detect_width or 0))
+        result = self.analyze(image, det_size=int(
+            det_size or 0), detect_width=int(detect_width or 0))
         return [RemoteFace(f) for f in result.get("faces") or []]
 
     def get_single_face(self, image: np.ndarray, allow_largest: bool = False, *, faces=None):
@@ -263,11 +293,13 @@ class FaceEngine:
                 "The staff member's face is not clearly visible. Uncover the face and sit 50–70 cm from the camera"
             )
         score = float(getattr(face, "det_score", 1.0))
-        embedding = getattr(face, "embedding", None)
-        emb_norm = float(np.linalg.norm(embedding)) if embedding is not None else None
+        # Only the RAW ArcFace length means anything here. The ML node sends a unit-length
+        # embedding (always 1.0), which used to fail this check for every face; when the raw
+        # length is not reported, the detector score alone decides.
+        emb_norm = _raw_embedding_norm(face)
         if score < CLARITY_MIN_DET_SCORE or (emb_norm is not None and emb_norm < CLARITY_MIN_EMBEDDING_NORM):
             return rejected(
-                "The face is covered or hidden. Remove hands, mask or anything in front of the face"
+                "covered or hidden. Remove hands, mask or anything in front of the face"
             )
         if face is not None:
             main_area = face_area(face)
@@ -288,7 +320,8 @@ class FaceEngine:
             crop = small[max(0, y1):min(h, y2), max(0, x1):min(w, x2)]
             if crop.size:
                 region = crop
-        blur_score = float(cv2.Laplacian(cv2.cvtColor(region, cv2.COLOR_BGR2GRAY), cv2.CV_64F).var())
+        blur_score = float(cv2.Laplacian(cv2.cvtColor(
+            region, cv2.COLOR_BGR2GRAY), cv2.CV_64F).var())
         passed = blur_score >= CLARITY_MIN_BLUR_VARIANCE
         return {
             "passed": passed,
@@ -305,13 +338,15 @@ class FaceEngine:
         small = self.resize_max(image, 640)
         result = self.analyze(small, liveness="webcam")
         faces = [RemoteFace(f) for f in result.get("faces") or []]
-        face, error = self.get_single_face(small, allow_largest=True, faces=faces)
+        face, error = self.get_single_face(
+            small, allow_largest=True, faces=faces)
         if error:
             return {"passed": False, "message": error}
         quality = dict(face.quality)
         quality["bbox"] = face.bbox.astype(int).tolist()
         quality["image"] = small
-        quality["pose"] = {"yaw": round(face.yaw, 1), "pitch": round(face.pitch, 1), "bucket": yaw_bucket(face.yaw)}
+        quality["pose"] = {"yaw": round(face.yaw, 1), "pitch": round(
+            face.pitch, 1), "bucket": yaw_bucket(face.yaw)}
         if quality.get("passed") and (abs(face.yaw) > ENROLL_MAX_YAW_DEG or abs(face.pitch) > ENROLL_MAX_PITCH_DEG):
             # Slight turns help CCTV matching; profiles make poor templates.
             quality["passed"] = False
@@ -321,7 +356,8 @@ class FaceEngine:
             quality["liveness"] = liveness
             if not liveness.get("passed", True):
                 quality["passed"] = False
-                quality["message"] = liveness.get("message") or "Spoof detected"
+                quality["message"] = liveness.get(
+                    "message") or "Spoof detected"
         return quality
 
     def check_liveness(self, image: np.ndarray, face, *, source: str = "webcam") -> dict:
@@ -346,7 +382,8 @@ class FaceEngine:
             image = cv2.imread(str(img_path))
             if image is None:
                 continue
-            result = self.analyze(self.resize_max(image, 640), max_faces=1, variants=True)
+            result = self.analyze(self.resize_max(
+                image, 640), max_faces=1, variants=True)
             for vector in result.get("variant_embeddings") or []:
                 embeddings.append(np.asarray(vector, dtype=np.float32))
         return embeddings
@@ -371,20 +408,23 @@ class FaceEngine:
         enrollment.is_trained = True
         enrollment.is_enrolled = True
         enrollment.model_version = MODEL_VERSION
-        enrollment.save(update_fields=["embedding", "embeddings", "is_trained", "is_enrolled", "model_version", "updated_at"])
+        enrollment.save(update_fields=[
+                        "embedding", "embeddings", "is_trained", "is_enrolled", "model_version", "updated_at"])
         invalidate_gallery()
         try:
             from identity.services.gallery import rebuild_enrollment_entries
 
             rebuild_enrollment_entries(enrollment.staff, self, folder)
         except Exception:
-            logger.warning("Identity gallery rebuild skipped for staff %s", enrollment.staff_id, exc_info=True)
+            logger.warning("Identity gallery rebuild skipped for staff %s",
+                           enrollment.staff_id, exc_info=True)
         try:
             from ml.face_sync import push_face_embeddings_to_ml
 
             push_face_embeddings_to_ml()
         except Exception:
-            logger.warning("Could not push the updated face gallery to the ML node", exc_info=True)
+            logger.warning(
+                "Could not push the updated face gallery to the ML node", exc_info=True)
         return {
             "trained": True,
             "embedding_dim": len(mean_embedding),
@@ -412,14 +452,17 @@ class FaceEngine:
         del gallery  # live search uses GalleryIndex
         small = self.resize_max(image, 640)
         # One GPU call: detection (CLAHE retry on dim frames, relight), embedding and liveness.
-        result = self.analyze(small, liveness="cctv" if source == "cctv" else "webcam", enhance=True)
+        result = self.analyze(small, liveness="cctv" if source ==
+                              "cctv" else "webcam", enhance=True)
         faces = [RemoteFace(f) for f in result.get("faces") or []]
-        face, error = self.get_single_face(small, allow_largest=True, faces=faces)
+        face, error = self.get_single_face(
+            small, allow_largest=True, faces=faces)
         if error:
             record_unknown(source=source, message=error)
             return {"matched": False, "message": error, "confidence": 0.0}
 
-        liveness = face.liveness or {"passed": True, "skipped": True, "score": None}
+        liveness = face.liveness or {
+            "passed": True, "skipped": True, "score": None}
         if liveness.get("skipped") and liveness.get("passed", True) and liveness_required():
             # Fail closed: without the liveness model a printed photo would punch attendance.
             return {
@@ -430,7 +473,8 @@ class FaceEngine:
                 "liveness": liveness,
             }
         if not liveness.get("passed", True):
-            record_spoof(source=source, message=liveness.get("message") or "Spoof")
+            record_spoof(source=source, message=liveness.get(
+                "message") or "Spoof")
             return {
                 "matched": False,
                 "message": liveness.get("message") or "Spoof detected",
@@ -444,7 +488,8 @@ class FaceEngine:
         if threshold is not None:
             from recognition.services.gallery_index import best_match, get_gallery_index
 
-            match = best_match(face.embedding, get_gallery_index(), threshold=threshold)
+            match = best_match(
+                face.embedding, get_gallery_index(), threshold=threshold)
         else:
             match = self.match_probe(face.embedding, source=source)
         return self._match_result(match, source=source)
@@ -456,7 +501,8 @@ class FaceEngine:
         confidence = round(float(match.get("confidence") or 0.0), 4)
         gallery_key = match.get("gallery_key")
         if gallery_key:
-            staff_id = int(gallery_key.replace("staff-", "")) if str(gallery_key).startswith("staff-") else None
+            staff_id = int(gallery_key.replace("staff-", "")
+                           ) if str(gallery_key).startswith("staff-") else None
             return {
                 "matched": True,
                 "gallery_key": gallery_key,
@@ -465,12 +511,15 @@ class FaceEngine:
                 "message": "Face recognized",
             }
         if match.get("ambiguous"):
-            enqueue_match_review(confidence=confidence, source=source, camera_id=camera_id, message="Ambiguous match")
+            enqueue_match_review(confidence=confidence, source=source,
+                                 camera_id=camera_id, message="Ambiguous match")
             return {"matched": False, "confidence": confidence, "message": "Ambiguous face — not marked"}
         if match.get("soft_miss"):
-            enqueue_match_review(confidence=confidence, source=source, camera_id=camera_id)
+            enqueue_match_review(confidence=confidence,
+                                 source=source, camera_id=camera_id)
             return {"matched": False, "confidence": confidence, "message": "Possible match held for review"}
-        record_unknown(confidence=confidence, source=source, camera_id=camera_id, message="Unknown face")
+        record_unknown(confidence=confidence, source=source,
+                       camera_id=camera_id, message="Unknown face")
         return {"matched": False, "confidence": confidence, "message": "Unknown face"}
 
     @staticmethod
@@ -531,7 +580,8 @@ class FaceEngine:
         profile_dir = Path(settings.MEDIA_ROOT) / "recognition" / "profile"
         profile_dir.mkdir(parents=True, exist_ok=True)
         path = profile_dir / f"staff_{staff_id}.jpg"
-        Image.fromarray(cv2.cvtColor(image, cv2.COLOR_BGR2RGB)).save(path, format="JPEG", quality=90)
+        Image.fromarray(cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
+                        ).save(path, format="JPEG", quality=90)
         return str(path.relative_to(settings.MEDIA_ROOT)).replace("\\", "/")
 
 
