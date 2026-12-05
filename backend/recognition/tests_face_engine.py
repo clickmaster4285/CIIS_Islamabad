@@ -250,40 +250,46 @@ class CctvLiveTrackTests(TestCase):
         self.assertNotIn("u:p@", text)
 
 
-class ClarityCoveredFaceTests(SimpleTestCase):
-    """Staff photo check: a clear face must pass; only a genuinely covered face is rejected.
-
-    The ML node returns a UNIT-length embedding. Comparing that (always 1.0) with the raw
-    ArcFace minimum (19.0) used to reject every face as "covered or hidden".
-    """
+class StaffPhotoClarityTests(SimpleTestCase):
+    """Staff photo check: only "no face found" and "blurred" reject a photo; everything else passes."""
 
     @staticmethod
-    def _photo():
-        # textured photo so the blur check passes; face box ~0.42 of the short side
-        rng = np.random.default_rng(1)
-        return rng.integers(0, 255, size=(480, 640, 3), dtype=np.uint8)
+    def _sharp():
+        # textured photo so the face crop is sharp
+        return np.random.default_rng(1).integers(0, 255, size=(480, 640, 3), dtype=np.uint8)
 
-    def _check(self, *, det_score=0.85, embedding_norm="absent"):
-        face = _face(_unit(RNG.normal(size=512)), bbox=(200, 120, 400, 380))
+    def _check(self, *faces, image=None):
+        with mock.patch("ml.client.ml_analyze_faces", return_value=_analysis(*faces)):
+            return FaceEngine().check_clarity(self._sharp() if image is None else image)
+
+    @staticmethod
+    def _f(bbox=(200, 120, 400, 380), det_score=0.85, **extra):
+        face = _face(_unit(RNG.normal(size=512)), bbox=bbox)
         face["det_score"] = det_score
-        if embedding_norm != "absent":
-            face["embedding_norm"] = embedding_norm
-        with mock.patch("ml.client.ml_analyze_faces", return_value=_analysis(face)):
-            return FaceEngine().check_clarity(self._photo())
+        face.update(extra)
+        return face
 
-    def test_clear_face_with_unit_embedding_passes(self):
-        result = self._check()  # older ML node: no raw norm, unit embedding
+    def test_clear_face_passes(self):
+        result = self._check(self._f())
         self.assertTrue(result["passed"], result["message"])
 
-    def test_clear_face_with_raw_norm_passes(self):
-        self.assertTrue(self._check(embedding_norm=22.4)["passed"])
+    def test_no_longer_rejected_as_covered_small_or_crowded(self):
+        for face_set in (
+            [self._f(det_score=0.55)],                       # low detector confidence
+            [self._f(embedding_norm=12.0)],                  # short raw embedding
+            [self._f(bbox=(300, 200, 340, 250))],            # small face
+            [self._f(), self._f(bbox=(20, 20, 200, 260))],   # second person
+        ):
+            result = self._check(*face_set)
+            self.assertTrue(result["passed"], result["message"])
 
-    def test_covered_face_by_raw_norm_is_rejected(self):
-        result = self._check(embedding_norm=15.0)
+    def test_no_face_is_rejected(self):
+        result = self._check()
         self.assertFalse(result["passed"])
-        self.assertIn("covered", result["message"])
+        self.assertIn("No face found", result["message"])
 
-    def test_covered_face_by_low_detector_score_is_rejected(self):
-        result = self._check(det_score=0.6)
+    def test_blurred_face_is_rejected(self):
+        flat = np.full((480, 640, 3), 120, dtype=np.uint8)  # no detail at all = blurred
+        result = self._check(self._f(), image=flat)
         self.assertFalse(result["passed"])
-        self.assertIn("covered", result["message"])
+        self.assertIn("blurred", result["message"])

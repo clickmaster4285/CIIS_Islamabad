@@ -66,14 +66,6 @@ def liveness_required() -> bool:
     return bool(getattr(settings, "RECOGNITION_REQUIRE_LIVENESS", True))
 
 
-# Staff photos: the main face must be at least this share of the photo's shorter side. Real staff
-# photos measure 0.23-0.32 (face 50-70 cm away); people in the background measure 0.12 or less.
-CLARITY_MIN_FACE_SIDE = 0.16
-# A face partly covered (hand, mask, phone) is still detected, but with lower detector confidence
-# and a weaker ArcFace embedding (smaller norm). Real staff photos measure score 0.79-0.91 and
-# norm 21.3-24.1; a hand over the eyes/nose or most of the face drops to 0.56-0.73 or 13-18.
-CLARITY_MIN_DET_SCORE = 0.70
-CLARITY_MIN_EMBEDDING_NORM = 19.0
 # Laplacian variance on the face crop below this = blurred photo.
 CLARITY_MIN_BLUR_VARIANCE = float(
     getattr(settings, "ATTENDANCE_CCTV_MIN_BLUR", 20))
@@ -136,19 +128,6 @@ def _box_iou(a, b) -> float:
 def _face_area(face) -> float:
     x1, y1, x2, y2 = [float(v) for v in face.bbox[:4]]
     return max(x2 - x1, 1.0) * max(y2 - y1, 1.0)
-
-
-def _raw_embedding_norm(face) -> float | None:
-    """Raw (un-normalised) ArcFace length of a face, or None when it is not known."""
-    reported = getattr(face, "embedding_norm", None)
-    if reported is not None:
-        return float(reported)
-    embedding = getattr(face, "embedding", None)
-    if embedding is None:
-        return None
-    norm = float(np.linalg.norm(embedding))
-    # ~1.0 = an already-normalised vector: its length says nothing about covering.
-    return None if norm < 2.0 else norm
 
 
 class FaceEngine:
@@ -261,17 +240,13 @@ class FaceEngine:
         return face.embedding
 
     def check_clarity(self, image: np.ndarray) -> dict:
-        """Staff photos (Add / Edit Staff) and building the attendance face: the ONLY check is
-        "is the photo blurred". Sharpness is measured on the face when one is found, otherwise
-        on the whole photo, plus two face rules:
-        - the staff member's face must be found, uncovered and close enough: the biggest face must
-          be at least CLARITY_MIN_FACE_SIDE of the photo's shorter side. A covered face is not
-          detected, so only small background faces are left and the photo is rejected;
-        - the face must not be covered: low detector confidence or a weak embedding (hand, mask,
-          phone in front of the face) rejects it;
-        - only one person: a second face at least a third the size of the main one rejects it
-          (tiny faces far in the background are ignored).
-        No pose, light or liveness rules."""
+        """Staff photos (Add / Edit Staff) and building the attendance face.
+
+        Only two reasons reject a photo:
+        - no face can be found at all;
+        - the face is blurred (sharpness measured on the face crop).
+        Everything else is accepted: no covered-face, face-size, extra-person, pose, light or
+        liveness rules. With several faces, the largest one is the staff member."""
         small = self.resize_max(image, 640)
         faces = self.detect_faces(small)
 
@@ -281,38 +256,9 @@ class FaceEngine:
 
         face = max(faces, key=face_area) if faces else None
 
-        def rejected(message: str) -> dict:
-            return {"passed": False, "message": message, "image": small, "blur_score": 0.0,
-                    "face_found": face is not None, "faces": len(faces)}
-
         if face is None:
-            return rejected("No face found. Face the camera and do not cover your face")
-        h, w = small.shape[:2]
-        if float(face.bbox[2] - face.bbox[0]) < CLARITY_MIN_FACE_SIDE * min(h, w):
-            return rejected(
-                "The staff member's face is not clearly visible. Uncover the face and sit 50–70 cm from the camera"
-            )
-        score = float(getattr(face, "det_score", 1.0))
-        # Only the RAW ArcFace length means anything here. The ML node sends a unit-length
-        # embedding (always 1.0), which used to fail this check for every face; when the raw
-        # length is not reported, the detector score alone decides.
-        emb_norm = _raw_embedding_norm(face)
-        if score < CLARITY_MIN_DET_SCORE or (emb_norm is not None and emb_norm < CLARITY_MIN_EMBEDDING_NORM):
-            return rejected(
-                "covered or hidden. Remove hands, mask or anything in front of the face"
-            )
-        if face is not None:
-            main_area = face_area(face)
-            people = sum(1 for f in faces if face_area(f) >= main_area / 3.0)
-            if people > 1:
-                return {
-                    "passed": False,
-                    "message": "More than one person in the photo. Only the staff member should be in the frame",
-                    "image": small,
-                    "blur_score": 0.0,
-                    "face_found": True,
-                    "faces": people,
-                }
+            return {"passed": False, "message": "No face found. Face the camera and take the photo again",
+                    "image": small, "blur_score": 0.0, "face_found": False, "faces": 0}
         region = small
         if face is not None:
             h, w = small.shape[:2]
