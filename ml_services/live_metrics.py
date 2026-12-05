@@ -297,6 +297,67 @@ class _SystemSampler:
             return None
 
     @staticmethod
+    def _own_pids() -> set[int]:
+        """This ML process and everything it started (its ffmpeg RTSP decoders)."""
+        pids = {os.getpid()}
+        try:
+            import psutil  # type: ignore
+
+            pids.update(c.pid for c in psutil.Process().children(recursive=True))
+        except Exception:
+            pass
+        return pids
+
+    def _gpu_process_split(self) -> dict[str, Any]:
+        """GPU memory used by this ML service vs by anything else on the same GPU.
+
+        The GPU load guard must not remove cameras when the memory is held by other
+        programs (e.g. a web backend decoding preview streams on the same card).
+        """
+        own = self._own_pids()
+        rows: list[tuple[int, int]] = []  # (pid, used_mb)
+        if self._nvml is not None and self._nvml_handle is not None:
+            try:
+                procs = list(self._nvml.nvmlDeviceGetComputeRunningProcesses(self._nvml_handle))
+                try:
+                    procs += list(self._nvml.nvmlDeviceGetGraphicsRunningProcesses(self._nvml_handle))
+                except Exception:
+                    pass
+                for p in procs:
+                    used = getattr(p, "usedGpuMemory", None)
+                    if used is not None:
+                        rows.append((int(p.pid), int(used) // (1024 * 1024)))
+            except Exception:
+                rows = []
+        if not rows:
+            exe = shutil.which("nvidia-smi")
+            if exe:
+                try:
+                    uuid = subprocess.run(
+                        [exe, "-i", gpu_physical_id(), "--query-gpu=uuid", "--format=csv,noheader"],
+                        capture_output=True, text=True, timeout=3,
+                    ).stdout.strip()
+                    raw = subprocess.run(
+                        [exe, "--query-compute-apps=gpu_uuid,pid,used_memory", "--format=csv,noheader,nounits"],
+                        capture_output=True, text=True, timeout=3,
+                    ).stdout
+                    for line in raw.splitlines():
+                        parts = [x.strip() for x in line.split(",")]
+                        if len(parts) >= 3 and parts[0] == uuid and parts[2].isdigit():
+                            rows.append((int(parts[1]), int(parts[2])))
+                except Exception:
+                    rows = []
+        if not rows:
+            return {}
+        ml = sum(mb for pid, mb in rows if pid in own)
+        other = sum(mb for pid, mb in rows if pid not in own)
+        return {
+            "ml_mem_mb": ml,
+            "other_mem_mb": other,
+            "other_process_count": sum(1 for pid, _mb in rows if pid not in own),
+        }
+
+    @staticmethod
     def _torch_mem() -> dict[str, Any]:
         try:
             import sys
@@ -339,6 +400,8 @@ class _SystemSampler:
                 return self._cached
             gpu = self._gpu_nvml() or self._gpu_smi() or {}
             gpu.update(self._torch_mem())
+            if gpu:
+                gpu.update(self._gpu_process_split())
             self._cached = {"host": self._host(), "gpu": gpu, "cpu_threads": self._threads.sample(), "sampled_at": now}
             self._at = now
             return self._cached

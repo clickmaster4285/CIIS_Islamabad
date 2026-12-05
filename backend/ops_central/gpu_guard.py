@@ -146,6 +146,9 @@ def compact_metrics(data: dict[str, Any] | None) -> dict[str, Any]:
         "gpu_util_pct": _num(gpu.get("util_pct")),
         "gpu_mem_used_mb": _num(gpu.get("mem_used_mb")),
         "gpu_mem_total_mb": _num(gpu.get("mem_total_mb")),
+        "gpu_ml_mem_mb": _num(gpu.get("ml_mem_mb")),
+        "gpu_other_mem_mb": _num(gpu.get("other_mem_mb")),
+        "gpu_other_process_count": gpu.get("other_process_count"),
         "host_ram_pct": _num(host.get("ram_pct")),
         "cameras_connected": summary.get("cameras_connected"),
         "cameras_starved": summary.get("cameras_starved"),
@@ -168,7 +171,9 @@ def overload_reasons(data: dict[str, Any] | None) -> list[str]:
     mem_limit = float(_s("GPU_GUARD_MEM_PCT", 92))
     if used is not None and total:
         pct = 100.0 * used / total
-        if pct >= mem_limit:
+        # Removing cameras only frees the ML service's own memory: when other programs hold
+        # more of the GPU than the ML service does, it is not a camera overload.
+        if pct >= mem_limit and not foreign_memory_message(data):
             reasons.append(f"GPU memory {pct:.0f}% ({used / 1024:.1f} of {total / 1024:.1f} GB)")
 
     ram = m.get("host_ram_pct")
@@ -188,6 +193,24 @@ def overload_reasons(data: dict[str, Any] | None) -> list[str]:
         reasons.append(f"GPU {util:.0f}% busy and {starved} of {connected} cameras not getting detections")
 
     return reasons
+
+
+def foreign_memory_message(data: dict[str, Any] | None) -> str:
+    """Non-empty when the GPU is over its memory limit mainly because of OTHER programs."""
+    m = compact_metrics(data)
+    used, total = m.get("gpu_mem_used_mb"), m.get("gpu_mem_total_mb")
+    ml, other = m.get("gpu_ml_mem_mb"), m.get("gpu_other_mem_mb")
+    if used is None or not total or ml is None or other is None:
+        return ""  # older ML build: no per-process split, keep the old behaviour
+    pct = 100.0 * used / total
+    if pct < float(_s("GPU_GUARD_MEM_PCT", 92)) or other <= ml:
+        return ""
+    n = m.get("gpu_other_process_count")
+    return (
+        f"GPU memory {pct:.0f}% full, but {other / 1024:.1f} GB is used by "
+        f"{n if n is not None else 'other'} other program(s) on this GPU and only {ml / 1024:.1f} GB by the ML "
+        "service. Removing cameras would not help, so none were removed."
+    )
 
 
 # ————————————————————————————————————————————————————————————— shedding
@@ -284,6 +307,14 @@ def _alert_pinned_over_capacity(server, pinned_count: int, metrics=None) -> None
         "Nothing was removed. Upgrade the server, raise its limit, or move cameras to another ML server.",
         metrics=metrics,
     )
+
+
+def _alert_foreign_memory(server, message: str, metrics=None) -> None:
+    from ops_central.models import GpuLoadAlertKind
+
+    if _recent_unacked_alert(server, GpuLoadAlertKind.FOREIGN_MEMORY):
+        return
+    create_alert(server, GpuLoadAlertKind.FOREIGN_MEMORY, message, metrics=metrics)
 
 
 def enforce_hard_limit(server) -> list:
@@ -413,6 +444,10 @@ def check_server(server, fetch: Callable[[str], dict | None] = fetch_metrics) ->
 
     st.unreachable = 0
     result["reachable"] = True
+    foreign = foreign_memory_message(data)
+    if foreign:
+        result["foreign_memory"] = foreign
+        _alert_foreign_memory(server, foreign, compact_metrics(data))
     reasons = overload_reasons(data)
     result["reasons"] = reasons
     if not reasons:

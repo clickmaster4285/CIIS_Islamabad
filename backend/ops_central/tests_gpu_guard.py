@@ -273,3 +273,47 @@ class CameraGpuEventTests(TestCase):
         self.assertEqual(hist["count"], 1)
         self.assertEqual(hist["results"][0]["trigger_label"], "GPU guard: overload measured")
         self.assertEqual(client.get("/api/ops/gpu-events/?server_id=x").status_code, 400)
+
+
+@override_settings(GPU_GUARD_STRIKES=1, GPU_GUARD_COOLDOWN_SEC=0)
+class ForeignGpuMemoryTests(TestCase):
+    """Memory held by other programs on the GPU must not make the guard remove cameras."""
+
+    def setUp(self):
+        site = Site.objects.create(code="FM-T", name="Foreign mem test")
+        nvr = Nvr.objects.create(site=site, name="NVR F", ip_address="10.0.0.6", password="x")
+        self.server = RemoteServer.objects.create(name="GPU0", ml_base_url="http://ml-node:8100", max_cameras=25)
+        for i in range(1, 5):
+            Camera.objects.create(nvr=nvr, name=f"F{i}", code=f"f{i}", channel=i, ml_server=self.server)
+        gpu_guard._states.clear()
+        for target in ("ml.camera_sync.route_camera_to_ml_server", "ops_central.gpu_guard._notify"):
+            p = mock.patch(target, return_value={"registered": True, "warnings": []})
+            p.start()
+            self.addCleanup(p.stop)
+
+    @staticmethod
+    def _m(ml, other):
+        data = _metrics(mem_used=ml + other, mem_total=16_000)
+        data["system"]["gpu"].update({"ml_mem_mb": ml, "other_mem_mb": other, "other_process_count": 20})
+        return data
+
+    def test_other_programs_filling_gpu_alerts_but_removes_nothing(self):
+        data = self._m(ml=4_900, other=9_900)  # the .250 GPU 0 case: 93% full, mostly ffmpeg
+        for _ in range(5):
+            gpu_guard.check_server(self.server, fetch=lambda _u: data)
+        self.assertEqual(Camera.objects.filter(ml_server=self.server).count(), 4)
+        self.assertEqual(gpu_guard.overload_reasons(data), [])
+        alerts = GpuLoadAlert.objects.filter(kind=GpuLoadAlertKind.FOREIGN_MEMORY)
+        self.assertEqual(alerts.count(), 1)  # deduplicated
+        self.assertIn("other program", alerts.get().reason)
+        self.server.refresh_from_db()
+        self.assertEqual(self.server.max_cameras, 25)
+
+    def test_ml_service_filling_gpu_still_sheds(self):
+        data = self._m(ml=12_000, other=2_800)
+        gpu_guard.check_server(self.server, fetch=lambda _u: data)
+        self.assertEqual(Camera.objects.filter(ml_server=self.server).count(), 3)
+
+    def test_old_ml_build_without_split_keeps_old_behaviour(self):
+        gpu_guard.check_server(self.server, fetch=lambda _u: _metrics(mem_used=15_000, mem_total=16_000))
+        self.assertEqual(Camera.objects.filter(ml_server=self.server).count(), 3)

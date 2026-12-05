@@ -889,6 +889,8 @@ export type ServerLoad = {
   reachable: boolean
   status: "ok" | "busy" | "overloaded" | "unreachable"
   overload_reasons?: string[]
+  /** Set when the GPU is over its memory limit mainly because of other programs (no cameras removed). */
+  foreign_memory?: string
   gpu?: {
     available: boolean
     util_pct: number | null
@@ -897,6 +899,10 @@ export type ServerLoad = {
     mem_pct: number | null
     decoder_util_pct: number | null
     torch_allocated_mb: number | null
+    /** GPU memory held by the ML service (and its own decoders) vs by other programs. */
+    ml_mem_mb?: number | null
+    other_mem_mb?: number | null
+    other_process_count?: number | null
     source: string
   }
   cpu?: {

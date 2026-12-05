@@ -47,7 +47,7 @@ def limits() -> dict[str, float]:
 
 
 def server_load_row(server, data: dict[str, Any] | None, lim: dict[str, float]) -> dict[str, Any]:
-    from .gpu_guard import overload_reasons
+    from .gpu_guard import foreign_memory_message, overload_reasons
 
     row: dict[str, Any] = {
         "server_id": server.pk,
@@ -81,6 +81,10 @@ def server_load_row(server, data: dict[str, Any] | None, lim: dict[str, float]) 
         "mem_pct": mem_pct,
         "decoder_util_pct": _num(gpu.get("decoder_util_pct")),
         "torch_allocated_mb": _num(gpu.get("torch_allocated_mb")),
+        # Split of used memory: the ML service (+ its decoders) vs other programs on the GPU.
+        "ml_mem_mb": _num(gpu.get("ml_mem_mb")),
+        "other_mem_mb": _num(gpu.get("other_mem_mb")),
+        "other_process_count": gpu.get("other_process_count"),
         "source": gpu.get("source") or "",
     }
     row["cpu"] = {
@@ -111,6 +115,7 @@ def server_load_row(server, data: dict[str, Any] | None, lim: dict[str, float]) 
     }
     reasons = overload_reasons(data)
     row["overload_reasons"] = reasons
+    row["foreign_memory"] = foreign_memory_message(data)
     if reasons:
         row["status"] = "overloaded"
     elif any(v in ("warning", "critical") for v in row["levels"].values()):

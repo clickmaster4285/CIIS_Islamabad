@@ -200,7 +200,11 @@ export function ServerLoadPanel({
               value={load.gpu?.mem_pct}
               level={lv?.gpu_mem ?? "unknown"}
               limit={limits?.gpu_mem_pct}
-              detail={`${fmtGb(load.gpu?.mem_used_mb)} of ${fmtGb(load.gpu?.mem_total_mb)}`}
+              detail={
+                load.gpu?.ml_mem_mb != null && load.gpu?.other_mem_mb != null
+                  ? `${fmtGb(load.gpu?.mem_used_mb)} of ${fmtGb(load.gpu?.mem_total_mb)} · ML ${fmtGb(load.gpu.ml_mem_mb)} · other programs ${fmtGb(load.gpu.other_mem_mb)}`
+                  : `${fmtGb(load.gpu?.mem_used_mb)} of ${fmtGb(load.gpu?.mem_total_mb)}`
+              }
             />
             <Meter
               name="CPU"
@@ -240,6 +244,9 @@ export function ServerLoadPanel({
         </>
       )}
 
+      {load.foreign_memory ? (
+        <p className="rounded-md bg-amber-50 px-2 py-1.5 text-[11px] leading-snug text-amber-800">{load.foreign_memory}</p>
+      ) : null}
       {load.overload_reasons && load.overload_reasons.length > 0 ? (
         <p className="rounded-md bg-red-50 px-2 py-1.5 text-[11px] leading-snug text-red-700">
           {load.overload_reasons.join(" · ")}. The GPU load guard removes un-pinned cameras if this lasts about a minute.

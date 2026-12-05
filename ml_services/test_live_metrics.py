@@ -142,5 +142,33 @@ class LiveMetricsTests(unittest.TestCase):
         self.assertEqual(self.m.snapshot(sla_sec=1.0)["cameras"], [])
 
 
+
+class GpuProcessSplitTests(unittest.TestCase):
+    def test_separates_ml_from_other_programs(self):
+        """GPU memory held by this ML process (+ its ffmpeg children) vs other programs."""
+        import os
+        from types import SimpleNamespace
+        from unittest import mock
+
+        from live_metrics import _SystemSampler
+
+        sampler = _SystemSampler()
+        mib = 1024 * 1024
+        me = os.getpid()
+        fake_nvml = SimpleNamespace(
+            nvmlDeviceGetComputeRunningProcesses=lambda h: [
+                SimpleNamespace(pid=me, usedGpuMemory=4_934 * mib),       # ML process
+                SimpleNamespace(pid=999_001, usedGpuMemory=510 * mib),    # its own ffmpeg decoder
+                SimpleNamespace(pid=999_002, usedGpuMemory=514 * mib),    # web backend ffmpeg
+                SimpleNamespace(pid=999_003, usedGpuMemory=514 * mib),    # web backend ffmpeg
+            ],
+            nvmlDeviceGetGraphicsRunningProcesses=lambda h: [],
+        )
+        sampler._nvml, sampler._nvml_handle = fake_nvml, object()
+        with mock.patch.object(_SystemSampler, "_own_pids", return_value={me, 999_001}):
+            split = sampler._gpu_process_split()
+        self.assertEqual(split, {"ml_mem_mb": 4_934 + 510, "other_mem_mb": 1_028, "other_process_count": 2})
+
+
 if __name__ == "__main__":
     unittest.main()

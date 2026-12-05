@@ -116,6 +116,7 @@ class GpuLoadAlertKind(models.TextChoices):
     OFFLOADED = "offloaded", "Cameras removed from GPU (overload)"
     PINNED_OVER_CAPACITY = "pinned_over_capacity", "Pinned cameras exceed GPU capacity"
     EVICTED_FOR_PINNED = "evicted_for_pinned", "Camera removed to make room for a pinned camera"
+    FOREIGN_MEMORY = "foreign_memory", "GPU memory used by other programs"
 
 
 class GpuLoadAlert(models.Model):

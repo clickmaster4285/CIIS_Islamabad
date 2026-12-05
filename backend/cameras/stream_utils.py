@@ -121,11 +121,71 @@ def use_nvenc() -> bool:
     return _gpu_nvenc_support
 
 
-def hwaccel_input_flags() -> list[str]:
-    """CUDA decode flags to place before -i. Empty (CPU decode) when NVDEC is unavailable."""
+def hwaccel_input_flags(device: str | None = None) -> list[str]:
+    """CUDA decode flags to place before -i. Empty (CPU decode) when NVDEC is unavailable.
+
+    ``device`` picks the GPU (nvidia-smi index); default is ML_DEVICE.
+    """
     if not use_nvdec():
         return []
-    return ["-hwaccel", "cuda", "-hwaccel_device", _cuda_device_index(), "-hwaccel_output_format", "cuda"]
+    dev = device if device is not None else _cuda_device_index()
+    return ["-hwaccel", "cuda", "-hwaccel_device", str(dev), "-hwaccel_output_format", "cuda"]
+
+
+# ——— Which GPU decodes the hub's own viewing streams (wall / high-quality view) ———
+# They used to always land on GPU 0 and could fill it, starving that GPU's ML service.
+# VIEW_STREAM_DECODE: "auto" (default) = local GPU with the most free memory, CPU when every
+# GPU is above VIEW_STREAM_GPU_MAX_MEM_PCT; "cpu" = never use the GPU; "0", "1", … = fixed GPU.
+
+_gpu_pick_lock = threading.Lock()
+_gpu_pick_cache: tuple[float, list[tuple[int, int, int]]] = (0.0, [])
+
+
+def _local_gpus() -> list[tuple[int, int, int]]:
+    """[(index, used_mb, total_mb)] from nvidia-smi, cached for 10 s."""
+    global _gpu_pick_cache
+    with _gpu_pick_lock:
+        at, rows = _gpu_pick_cache
+        if rows and time.monotonic() - at < 10:
+            return rows
+        exe = shutil.which("nvidia-smi")
+        out: list[tuple[int, int, int]] = []
+        if exe:
+            try:
+                raw = subprocess.run(
+                    [exe, "--query-gpu=index,memory.used,memory.total", "--format=csv,noheader,nounits"],
+                    capture_output=True, text=True, timeout=4,
+                ).stdout
+                for line in raw.splitlines():
+                    parts = [x.strip() for x in line.split(",")]
+                    if len(parts) == 3 and all(x.isdigit() for x in parts):
+                        out.append((int(parts[0]), int(parts[1]), int(parts[2])))
+            except Exception:
+                out = []
+        _gpu_pick_cache = (time.monotonic(), out)
+        return out
+
+
+def view_decode_device() -> str | None:
+    """GPU index for a new viewing stream, or None to decode it on the CPU."""
+    mode = (os.getenv("VIEW_STREAM_DECODE", "auto") or "auto").strip().lower()
+    if mode == "cpu" or not use_nvdec():
+        return None
+    if mode.isdigit():
+        return mode
+    gpus = _local_gpus()
+    if not gpus:
+        return _cuda_device_index()  # no nvidia-smi: previous behaviour
+    max_pct = float(os.getenv("VIEW_STREAM_GPU_MAX_MEM_PCT", "85") or 85)
+    usable = [(total - used, idx) for idx, used, total in gpus if total and 100.0 * used / total < max_pct]
+    if not usable:
+        return None  # every GPU is nearly full: CPU decode instead of pushing one over
+    return str(max(usable)[1])
+
+
+def _decode_env() -> dict[str, str]:
+    # Make CUDA device numbers match nvidia-smi's (the picker above uses nvidia-smi indices).
+    return {**os.environ, "CUDA_DEVICE_ORDER": "PCI_BUS_ID"}
 
 
 def gpu_aware_vf(cpu_filter: str | None) -> str | None:
@@ -343,19 +403,21 @@ def generate_view_mjpeg_frames(
         vf_cpu = f"fps={fps}"
     else:
         vf_cpu = f"fps={fps},scale='min(iw,{max_w})':-2:flags=lanczos"
+    device = view_decode_device()
+    view_flags = hwaccel_input_flags(device) if device is not None else []
     cmd = [
         exe,
         "-nostdin",
         "-hide_banner",
         "-loglevel",
         "error",
-        *hwaccel_input_flags(),
+        *view_flags,
         *rtsp_input_extra(),
         "-i",
         rtsp_url,
         "-an",
         "-vf",
-        gpu_aware_vf(vf_cpu),
+        gpu_aware_vf(vf_cpu) if view_flags else vf_cpu,
         "-f",
         "mjpeg",
         "-q:v",
@@ -368,6 +430,7 @@ def generate_view_mjpeg_frames(
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             bufsize=0,
+            env=_decode_env(),
         )
     except FileNotFoundError:
         return
