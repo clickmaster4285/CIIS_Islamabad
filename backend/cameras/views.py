@@ -171,6 +171,16 @@ class SiteViewSet(viewsets.ModelViewSet):
     queryset = Site.objects.all()
     serializer_class = SiteSerializer
     permission_classes = [ReadOnlyUnlessCameraAdmin]
+
+    def destroy(self, request, *args, **kwargs):
+        from .deletion import DeleteConflict, conflict_response, delete_locking_cameras
+
+        instance = self.get_object()
+        try:
+            delete_locking_cameras(instance, Camera.objects.filter(nvr__site=instance))
+        except DeleteConflict:
+            return conflict_response("site")
+        return Response(status=status.HTTP_204_NO_CONTENT)
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
     filterset_fields = ["is_active"]
     search_fields = ["code", "name"]
@@ -205,6 +215,16 @@ class NvrViewSet(viewsets.ModelViewSet):
     queryset = Nvr.objects.select_related("site").all()
     serializer_class = NvrSerializer
     permission_classes = [ReadOnlyUnlessCameraAdmin]
+
+    def destroy(self, request, *args, **kwargs):
+        from .deletion import DeleteConflict, conflict_response, delete_locking_cameras
+
+        instance = self.get_object()
+        try:
+            delete_locking_cameras(instance, Camera.objects.filter(nvr=instance))
+        except DeleteConflict:
+            return conflict_response("NVR")
+        return Response(status=status.HTTP_204_NO_CONTENT)
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
     filterset_fields = ["site", "brand", "is_active"]
     search_fields = ["name", "ip_address", "site__code", "site__name"]
@@ -302,6 +322,16 @@ class CameraViewSet(viewsets.ModelViewSet):
     queryset = Camera.objects.select_related("nvr", "nvr__site", "ml_server", "gpu_offloaded_from").all()
     serializer_class = CameraSerializer
     permission_classes = [ReadOnlyUnlessCameraAdmin]
+
+    def destroy(self, request, *args, **kwargs):
+        from .deletion import DeleteConflict, conflict_response, delete_locking_cameras
+
+        instance = self.get_object()
+        try:
+            delete_locking_cameras(instance, Camera.objects.filter(pk=instance.pk))
+        except DeleteConflict:
+            return conflict_response("camera")
+        return Response(status=status.HTTP_204_NO_CONTENT)
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
     filterset_fields = ["nvr", "nvr__site", "location", "purpose", "status", "is_active", "ml_server"]
     search_fields = ["name", "code", "zone", "nvr__name", "nvr__site__code"]
