@@ -298,7 +298,7 @@ class JourneyEvent(models.Model):
     class Meta:
         ordering = ["-created_at"]
         default_manager_name = "objects"
-        base_manager_name = "objects"
+        base_manager_name = "all_objects"
         indexes = [
             models.Index(fields=["journey_person", "-created_at"]),
             models.Index(fields=["event_type", "-created_at"]),
