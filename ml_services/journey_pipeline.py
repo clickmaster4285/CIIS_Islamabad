@@ -159,6 +159,9 @@ class JourneyCameraPipeline:
                 iou=self._iou,
                 imgsz=self._imgsz,
                 device=self._device,
+                # Must match the live detector's precision: the COCO model is shared, and
+                # Ultralytics rebuilds its predictor (deepcopy + reload) whenever quantize differs.
+                half=self._device != "cpu",
                 classes=[PERSON_CLASS_ID] if _journey_phone_model() else [PERSON_CLASS_ID, PHONE_CLASS_ID],
                 verbose=False,
             )
