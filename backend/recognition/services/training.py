@@ -1,11 +1,14 @@
 """Train ArcFace galleries from saved enrollment photos (ported from AIAttendance)."""
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
 from django.conf import settings
 
 from recognition.services.face_engine import MODEL_VERSION, get_face_engine
+
+logger = logging.getLogger(__name__)
 
 
 class TrainingError(ValueError):
