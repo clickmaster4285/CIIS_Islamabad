@@ -628,9 +628,15 @@ const StreamTile = memo(function StreamTile({
     viewRaw ||
     (camera.raw_stream_url || "").trim() ||
     (camera.ml_live_stream_url || "").trim()
-  const tokenizedMjpeg = raw ? withOpsStreamToken(raw) : null
-  const tokenizedJpeg = raw ? withOpsStreamToken(opsMjpegUrlToJpeg(raw)) : null
-  // 4K MJPEG whenever WebRTC is off/failed (grid + fullscreen).
+  // Small tiles use the NVR sub-stream (640x360, decoded on the hub CPU, shared by all viewers);
+  // full screen and the big 1x1 / 2x2 wall layouts use the main stream.
+  const quality =
+    isFullscreen || (wallMode && (wallLayout === "1x1" || wallLayout === "2x2")) ? "main" : "sub"
+  const withQuality = (url: string) =>
+    viewRaw && url.includes("/view/") ? `${url}${url.includes("?") ? "&" : "?"}quality=${quality}` : url
+  const tokenizedMjpeg = raw ? withOpsStreamToken(withQuality(raw)) : null
+  const tokenizedJpeg = raw ? withOpsStreamToken(withQuality(opsMjpegUrlToJpeg(raw))) : null
+  // MJPEG whenever MSE/WebRTC is off/failed (grid + fullscreen).
   const useMjpeg = !useMse && !useWebrtc && Boolean(tokenizedMjpeg) && (liveEnabled || isFullscreen)
   const mjpegSrc =
     useMjpeg && tokenizedMjpeg

@@ -673,6 +673,9 @@ GPU_FAILOVER_AFTER_SEC = float(os.getenv("GPU_FAILOVER_AFTER_SEC", "90"))  # sil
 GPU_BALANCE_MAX_MOVES = int(os.getenv("GPU_BALANCE_MAX_MOVES", "2"))  # cameras moved per round
 GPU_BALANCE_COOLDOWN_SEC = float(os.getenv("GPU_BALANCE_COOLDOWN_SEC", "60"))  # wait between balancing rounds
 GPU_BALANCE_DEFAULT_CAPACITY = int(os.getenv("GPU_BALANCE_DEFAULT_CAPACITY", "25"))  # weight when no camera limit
+# Wall tiles (?quality=sub): NVR sub-stream, CPU decode unless this is true
+VIEW_SUB_STREAM_GPU = os.getenv("VIEW_SUB_STREAM_GPU", "False").lower() in ("true", "1", "yes")
+VIEW_SUB_FALLBACK_WIDTH = int(os.getenv("VIEW_SUB_FALLBACK_WIDTH", "960"))  # NVRs without a known sub-stream
 
 # CIIS PWA mobile device / session enforcement
 CIIS_HEARTBEAT_INTERVAL = int(os.getenv("CIIS_HEARTBEAT_INTERVAL", "60"))

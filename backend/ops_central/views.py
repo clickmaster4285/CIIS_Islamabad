@@ -1607,8 +1607,12 @@ class RemoteMseTicketView(APIView):
 
 class RemoteViewStreamView(APIView):
     """
-    High-quality viewing path: NVR main RTSP → ffmpeg MJPEG (not ML 720p).
-    GET ?stream_key=cam-N&kind=mjpeg|jpeg&max_width=1920 (0 = native 4K)
+    Viewing path: NVR RTSP → ffmpeg MJPEG (not the ML buffer).
+    GET ?stream_key=cam-N&kind=mjpeg|jpeg&max_width=1920 (0 = native)&quality=main|sub
+
+    quality=sub (wall tiles): the NVR's small sub-stream, decoded on the CPU, so tiles use no
+    GPU memory. quality=main (default; full screen): the main stream, GPU decode when one has
+    room. Every viewer of the same camera + quality shares one decoder.
     """
 
     authentication_classes = []
@@ -1645,6 +1649,8 @@ class RemoteViewStreamView(APIView):
             capture_view_jpeg_frame,
             ffmpeg_available,
             generate_view_mjpeg_frames,
+            sub_stream_url,
+            view_share_key,
         )
 
         if not ffmpeg_available():
@@ -1664,11 +1670,24 @@ class RemoteViewStreamView(APIView):
         # 0 used to mean native (4K) — that costs a full-size ffmpeg encode per viewer.
         cap = int(getattr(settings, "VIEW_STREAM_MAX_WIDTH_CAP", VIEW_STREAM_WIDTH_CAP))
         max_width = cap if max_width <= 0 else min(max_width, cap)
-        fps = int(getattr(settings, "VIEW_STREAM_FPS", 15))
-        q = int(getattr(settings, "VIEW_STREAM_JPEG_QUALITY", 3))
+        fps = max(5, min(int(getattr(settings, "VIEW_STREAM_FPS", 15)), 30))
+        q = max(2, min(int(getattr(settings, "VIEW_STREAM_JPEG_QUALITY", 3)), 12))
+
+        quality = (request.query_params.get("quality") or "main").strip().lower()
+        gpu = True
+        if quality == "sub":
+            sub = sub_stream_url(rtsp_url)
+            if sub:
+                rtsp_url = sub
+                gpu = bool(getattr(settings, "VIEW_SUB_STREAM_GPU", False))
+                max_width = 0  # already small; never upscale
+            else:
+                # NVR format without a known sub-stream: smaller main-stream preview instead
+                max_width = min(max_width, int(getattr(settings, "VIEW_SUB_FALLBACK_WIDTH", 960)))
+        share_key = view_share_key(rtsp_url, max_width=max_width, fps=fps, jpeg_quality=q)
 
         if kind in ("jpeg", "snapshot", "frame"):
-            body = capture_view_jpeg_frame(rtsp_url, max_width=max_width)
+            body = capture_view_jpeg_frame(rtsp_url, max_width=max_width, share_key=share_key, gpu=gpu)
             if not body:
                 return Response(
                     {"detail": "Could not capture frame from NVR."},
@@ -1686,6 +1705,7 @@ class RemoteViewStreamView(APIView):
                 max_width=max_width,
                 fps=fps,
                 jpeg_quality=q,
+                device=True if gpu else None,
             ),
             user,
             content_type="multipart/x-mixed-replace; boundary=frame",

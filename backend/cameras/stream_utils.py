@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import logging
 import os
+import re
 import shutil
 import subprocess
 import threading
 import time
-from typing import Iterator
+from typing import Callable, Iterator
+
+logger = logging.getLogger(__name__)
 
 
 def resolve_ffmpeg_path() -> str | None:
@@ -300,88 +304,231 @@ def _preview_vf() -> str:
 MJPEG_STALL_SEC = max(5.0, float(os.getenv("MJPEG_STALL_SEC", "20") or 20))
 
 
-def _iter_mjpeg_parts(proc: subprocess.Popen) -> Iterator[bytes]:
-    """Yield multipart JPEG parts from ffmpeg stdout; kill ffmpeg on stall or close."""
-    last_data = [time.monotonic()]
-    done = threading.Event()
+def _mjpeg_part(jpg: bytes) -> bytes:
+    return b"--frame\r\nContent-Type: image/jpeg\r\n\r\n" + jpg + b"\r\n"
 
-    def _watchdog() -> None:
-        while not done.wait(2.0):
-            if time.monotonic() - last_data[0] > MJPEG_STALL_SEC:
-                try:
-                    proc.kill()  # the blocked read below then returns EOF
-                except Exception:
-                    pass
-                return
 
-    threading.Thread(target=_watchdog, daemon=True, name="mjpeg-stall-watchdog").start()
+# ——— One decoder per camera, shared by every viewer ———
+# Each browser tile used to start its own ffmpeg on the camera's 4K main stream, so one camera
+# watched in five tabs cost five GPU decoders (~450 MB of GPU memory each). Now the first viewer
+# of a (source URL, output settings) pair starts one ffmpeg; later viewers get the same frames.
+# It stops VIEW_SHARE_LINGER_SEC after the last viewer leaves (a page reload reuses it) or when
+# the camera sends nothing for MJPEG_STALL_SEC (the viewers' responses then end, releasing their
+# ops_central.stream_limits slots).
 
-    buffer = b""
-    try:
-        while True:
-            chunk = proc.stdout.read(4096)
-            if not chunk:
-                break
-            last_data[0] = time.monotonic()
-            buffer += chunk
-            start = buffer.find(b"\xff\xd8")
-            end = buffer.find(b"\xff\xd9")
-            if start == -1 or end == -1 or end < start:
-                continue
-            jpg = buffer[start : end + 2]
-            buffer = buffer[end + 2 :]
-            yield (
-                b"--frame\r\n"
-                b"Content-Type: image/jpeg\r\n\r\n" + jpg + b"\r\n"
-            )
-    finally:
-        done.set()
-        proc.kill()
+def _linger_sec() -> float:
+    return max(0.0, float(os.getenv("VIEW_SHARE_LINGER_SEC", "10") or 10))
+
+
+class _SharedMjpeg:
+    def __init__(self, key: str, cmd: list[str], env: dict[str, str] | None):
+        self.key = key
+        self.cond = threading.Condition()
+        self.frame: bytes | None = None
+        self.seq = 0
+        self.alive = True
+        self.viewers = 0
+        self.idle_since: float | None = time.monotonic()
+        self.last_data = time.monotonic()
         try:
-            proc.wait(timeout=2)
-        except subprocess.TimeoutExpired:
-            proc.kill()
+            self.proc: subprocess.Popen | None = subprocess.Popen(
+                cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0, env=env
+            )
+        except FileNotFoundError:
+            self.proc = None
+            self.alive = False
+            return
+        threading.Thread(target=self._read, daemon=True, name="mjpeg-share-read").start()
+        threading.Thread(target=self._watch, daemon=True, name="mjpeg-share-watch").start()
+
+    def _read(self) -> None:
+        buffer = b""
+        proc = self.proc
+        try:
+            while proc and proc.stdout:
+                chunk = proc.stdout.read(65536)
+                if not chunk:
+                    break
+                self.last_data = time.monotonic()
+                buffer += chunk
+                while True:
+                    start = buffer.find(b"\xff\xd8")
+                    end = buffer.find(b"\xff\xd9", start + 2 if start >= 0 else 0)
+                    if start == -1 or end == -1:
+                        if start > 0:
+                            buffer = buffer[start:]  # drop bytes before the next frame start
+                        break
+                    jpg = buffer[start : end + 2]
+                    buffer = buffer[end + 2 :]
+                    with self.cond:
+                        self.frame = jpg
+                        self.seq += 1
+                        self.cond.notify_all()
+        finally:
+            self.stop()
+
+    def _watch(self) -> None:
+        while self.alive:
+            time.sleep(1.0)
+            now = time.monotonic()
+            idle = self.idle_since
+            if now - self.last_data > MJPEG_STALL_SEC or (idle is not None and now - idle > _linger_sec()):
+                self.stop()
+
+    def stop(self) -> None:
+        with _shared_lock:
+            if _shared.get(self.key) is self:
+                del _shared[self.key]
+        with self.cond:
+            if not self.alive and self.proc is None:
+                return
+            self.alive = False
+            self.cond.notify_all()
+        proc, self.proc = self.proc, None
+        if proc is not None:
+            try:
+                proc.kill()
+                proc.wait(timeout=2)
+            except Exception:  # noqa: BLE001 - already gone
+                pass
+
+    def latest(self, max_age: float = 3.0) -> bytes | None:
+        with self.cond:
+            if self.alive and self.frame and time.monotonic() - self.last_data <= max_age:
+                return self.frame
+        return None
 
 
-def generate_mjpeg_frames(rtsp_url: str) -> Iterator[bytes]:
-    """Yield multipart MJPEG chunks from an NVR main RTSP source via ffmpeg.
+_shared: dict[str, _SharedMjpeg] = {}
+_shared_lock = threading.Lock()
 
-    ffmpeg is killed in ``finally`` — closing the generator (client disconnect →
-    StreamingHttpResponse.close()) raises GeneratorExit at the yield and ends the process.
+
+def shared_stream_count() -> int:
+    with _shared_lock:
+        return len(_shared)
+
+
+def _shared_frames(key: str, build_cmd: Callable[[], tuple[list[str], dict[str, str] | None]]) -> Iterator[bytes]:
+    """Multipart MJPEG for one viewer, fed by the shared decoder for ``key``."""
+    with _shared_lock:
+        share = _shared.get(key)
+        if share is None or not share.alive:
+            cmd, env = build_cmd()
+            share = _SharedMjpeg(key, cmd, env)
+            if not share.alive:
+                return
+            _shared[key] = share
+        share.viewers += 1
+        share.idle_since = None
+    try:
+        seen = 0
+        while True:
+            with share.cond:
+                share.cond.wait_for(lambda: share.seq != seen or not share.alive, timeout=MJPEG_STALL_SEC)
+                if share.seq == seen:
+                    return  # decoder stopped, or nothing arrived within the stall limit
+                frame, seen = share.frame, share.seq
+            if frame:
+                yield _mjpeg_part(frame)
+    finally:
+        with _shared_lock:
+            share.viewers -= 1
+            if share.viewers <= 0:
+                share.viewers = 0
+                share.idle_since = time.monotonic()
+
+
+def shared_latest_frame(key: str) -> bytes | None:
+    """Newest JPEG of a running shared decoder (snapshot without starting ffmpeg)."""
+    with _shared_lock:
+        share = _shared.get(key)
+    return share.latest() if share is not None else None
+
+
+# ——— NVR sub-stream (small, cheap) for wall tiles ———
+
+_HIK_MAIN = re.compile(r"(/Streaming/Channels/\d*?)01(?=$|[/?])", re.IGNORECASE)
+_DAHUA_MAIN = re.compile(r"([?&]subtype=)0(?=$|&)", re.IGNORECASE)
+
+
+def sub_stream_url(rtsp_url: str) -> str:
+    """The NVR's sub-stream (e.g. 640x360) for a main-stream URL; "" when the format is unknown.
+
+    Hikvision: /Streaming/Channels/101 -> /Streaming/Channels/102. Dahua: subtype=0 -> subtype=1.
     """
-    exe = ffmpeg_path()
-    cmd = [
-        exe,
+    url = (rtsp_url or "").strip()
+    if not url:
+        return ""
+    for pattern, repl in ((_HIK_MAIN, r"\g<1>02"), (_DAHUA_MAIN, r"\g<1>1")):
+        new, n = pattern.subn(repl, url, count=1)
+        if n:
+            return new
+    return ""
+
+
+def _view_cmd(
+    rtsp_url: str, *, max_width: int, fps: int, jpeg_quality: int, device: str | None
+) -> list[str]:
+    max_w = max(0, int(max_width))
+    vf_cpu = f"fps={fps}" if max_w <= 0 else f"fps={fps},scale='min(iw,{max_w})':-2:flags=lanczos"
+    flags = hwaccel_input_flags(device) if device is not None else []
+    return [
+        ffmpeg_path(),
         "-nostdin",
         "-hide_banner",
         "-loglevel",
         "error",
-        *hwaccel_input_flags(),
+        *flags,
         *rtsp_input_extra(),
         "-i",
         rtsp_url,
         "-an",
         "-vf",
-        gpu_aware_vf(_preview_vf()),
+        gpu_aware_vf(vf_cpu) if flags else vf_cpu,
         "-f",
         "mjpeg",
         "-q:v",
-        "3" if _preview_max_width() <= 0 else "8",
+        str(jpeg_quality),
         "-",
     ]
+
+
+def view_share_key(rtsp_url: str, *, max_width: int, fps: int, jpeg_quality: int) -> str:
+    return f"view|{rtsp_url}|{max(0, int(max_width))}|{fps}|{jpeg_quality}"
+
+
+def generate_mjpeg_frames(rtsp_url: str) -> Iterator[bytes]:
+    """Yield multipart MJPEG chunks from an NVR RTSP source (camera preview), shared per URL."""
+    vf = _preview_vf()
+    q = "3" if _preview_max_width() <= 0 else "8"
+
+    def build() -> tuple[list[str], dict[str, str] | None]:
+        cmd = [
+            ffmpeg_path(),
+            "-nostdin",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            *hwaccel_input_flags(),
+            *rtsp_input_extra(),
+            "-i",
+            rtsp_url,
+            "-an",
+            "-vf",
+            gpu_aware_vf(vf),
+            "-f",
+            "mjpeg",
+            "-q:v",
+            q,
+            "-",
+        ]
+        return cmd, None
+
     try:
-        proc = subprocess.Popen(
-            cmd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            bufsize=0,
-        )
+        ffmpeg_path()
     except FileNotFoundError:
         return
-    if not proc.stdout:
-        proc.kill()
-        return
-    yield from _iter_mjpeg_parts(proc)
+    yield from _shared_frames(f"preview|{rtsp_url}|{vf}|{q}", build)
 
 
 def generate_view_mjpeg_frames(
@@ -390,54 +537,27 @@ def generate_view_mjpeg_frames(
     max_width: int = 1920,
     fps: int = 15,
     jpeg_quality: int = 3,
+    device: str | None | bool = True,
 ) -> Iterator[bytes]:
     """
-    High-quality viewing MJPEG from NVR main RTSP (bypasses ML 720p buffer).
-    max_width=0 keeps native resolution (e.g. 4K).
+    Viewing MJPEG from an NVR RTSP stream (bypasses the ML buffer), one decoder per camera
+    shared by every viewer. max_width=0 keeps native resolution.
+
+    ``device``: True = pick a GPU (view_decode_device), None/False = CPU decode, "0"/"1" = GPU.
     """
-    exe = ffmpeg_path()
     fps = max(5, min(int(fps), 30))
     q = max(2, min(int(jpeg_quality), 12))
-    max_w = max(0, int(max_width))
-    if max_w <= 0:
-        vf_cpu = f"fps={fps}"
-    else:
-        vf_cpu = f"fps={fps},scale='min(iw,{max_w})':-2:flags=lanczos"
-    device = view_decode_device()
-    view_flags = hwaccel_input_flags(device) if device is not None else []
-    cmd = [
-        exe,
-        "-nostdin",
-        "-hide_banner",
-        "-loglevel",
-        "error",
-        *view_flags,
-        *rtsp_input_extra(),
-        "-i",
-        rtsp_url,
-        "-an",
-        "-vf",
-        gpu_aware_vf(vf_cpu) if view_flags else vf_cpu,
-        "-f",
-        "mjpeg",
-        "-q:v",
-        str(q),
-        "-",
-    ]
+
+    def build() -> tuple[list[str], dict[str, str] | None]:
+        dev = view_decode_device() if device is True else (device or None)
+        return _view_cmd(rtsp_url, max_width=max_width, fps=fps, jpeg_quality=q, device=dev), _decode_env()
+
     try:
-        proc = subprocess.Popen(
-            cmd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            bufsize=0,
-            env=_decode_env(),
-        )
+        ffmpeg_path()
     except FileNotFoundError:
         return
-    if not proc.stdout:
-        proc.kill()
-        return
-    yield from _iter_mjpeg_parts(proc)
+    key = view_share_key(rtsp_url, max_width=max_width, fps=fps, jpeg_quality=q)
+    yield from _shared_frames(key, build)
 
 
 def capture_view_jpeg_frame(
@@ -445,21 +565,32 @@ def capture_view_jpeg_frame(
     *,
     max_width: int = 1920,
     timeout: float = 12.0,
+    share_key: str = "",
+    gpu: bool = True,
 ) -> bytes | None:
-    """Single high-quality JPEG from NVR main RTSP (viewing path)."""
+    """Single JPEG from an NVR RTSP stream (viewing path).
+
+    When a shared decoder for ``share_key`` is already running, its newest frame is returned
+    and no ffmpeg is started. ``gpu=False`` decodes on the CPU (sub-streams).
+    """
     url = (rtsp_url or "").strip()
     if not url:
         return None
+    if share_key:
+        frame = shared_latest_frame(share_key)
+        if frame:
+            return frame
     exe = ffmpeg_path()
     max_w = max(0, int(max_width))
     vf_cpu = None if max_w <= 0 else f"scale='min(iw,{max_w})':-2:flags=lanczos"
+    flags = hwaccel_input_flags(view_decode_device()) if gpu and view_decode_device() is not None else []
     cmd = [
         exe,
         "-nostdin",
         "-hide_banner",
         "-loglevel",
         "error",
-        *hwaccel_input_flags(),
+        *flags,
         "-rtsp_transport",
         "tcp",
         "-fflags",
@@ -471,12 +602,12 @@ def capture_view_jpeg_frame(
         "-frames:v",
         "1",
     ]
-    vf = gpu_aware_vf(vf_cpu)
+    vf = gpu_aware_vf(vf_cpu) if flags else vf_cpu
     if vf:
         cmd += ["-vf", vf]
     cmd += ["-f", "image2", "-q:v", "2", "pipe:1"]
     try:
-        proc = subprocess.run(cmd, capture_output=True, timeout=timeout)
+        proc = subprocess.run(cmd, capture_output=True, timeout=timeout, env=_decode_env())
     except (FileNotFoundError, subprocess.TimeoutExpired):
         return None
     if proc.returncode != 0 or not proc.stdout:
