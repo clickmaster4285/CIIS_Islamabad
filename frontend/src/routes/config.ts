@@ -1085,7 +1085,6 @@ export function getNavSectionsForRole(
       {
         title: "Central Ops",
         items: [
-          { label: "Central Ops", href: ROUTES.OPS_CENTRAL },
           { label: "City Control Grid", href: ROUTES.CITY_CONTROL_GRID },
           { label: "ML Servers", href: ROUTES.OPS_ML_SERVERS },
           { label: "Camera Distribution", href: ROUTES.OPS_CAMERA_DISTRIBUTION },

@@ -14,6 +14,7 @@ import {
   RefreshCw,
   Server,
   Trash2,
+  Video,
   Wifi,
   WifiOff,
 } from "lucide-react"
@@ -32,15 +33,19 @@ import {
 import { getStoredUser } from "@/lib/auth"
 import { fetchSites, type SiteRecord } from "@/lib/cameras-api"
 import { ServerLoadPanel, type LoadSample } from "@/components/operations/ServerLoadPanel"
+import { OpsStreamTile } from "@/components/operations/OpsStreamTile"
 import {
   createRemoteServer,
   deleteRemoteServer,
+  fetchServerCameras,
   fetchServerLoads,
   listRemoteServers,
   probeMlGpus,
+  removeServerCamera,
   testRemoteServer,
   updateRemoteServer,
   type MlGpuInfo,
+  type OpsCamera,
   type RemoteServerRecord,
   type ServerLoadSnapshot,
 } from "@/lib/ops-central-api"
@@ -66,6 +71,13 @@ function formatGpuOption(gpu: MlGpuInfo): string {
 
 function labelForGpu(gpu: MlGpuInfo): string {
   return formatGpuOption(gpu)
+}
+
+/** Cameras an ML node reports as registered (its /live/status), from the last fetch. */
+type FetchedCameras = { cameras: OpsCamera[]; error?: string; at: number }
+
+function isCameraLive(cam: OpsCamera): boolean {
+  return Boolean(cam.connected || cam.has_frame)
 }
 
 export default function OpsMlServersPage() {
@@ -240,6 +252,97 @@ export default function OpsMlServersPage() {
   useEffect(() => {
     if (isOpsAdmin) void load()
   }, [isOpsAdmin, load])
+
+  // ——— Cameras connected to each ML server (what that node is actually running) ———
+  const [fetched, setFetched] = useState<Record<number, FetchedCameras>>({})
+  const [fetchingIds, setFetchingIds] = useState<number[]>([])
+  const [liveServerId, setLiveServerId] = useState<number | null>(null)
+  const [removingCameraKey, setRemovingCameraKey] = useState<string | null>(null)
+  const autoFetched = useRef(false)
+
+  const fetchCamerasFor = useCallback(async (id: number): Promise<FetchedCameras> => {
+    setFetchingIds((prev) => (prev.includes(id) ? prev : [...prev, id]))
+    let entry: FetchedCameras
+    try {
+      const result = await fetchServerCameras(id)
+      entry = { cameras: result.cameras, at: Date.now() }
+    } catch (e) {
+      entry = { cameras: [], error: e instanceof Error ? e.message : "Not answering", at: Date.now() }
+    }
+    setFetched((prev) => ({ ...prev, [id]: entry }))
+    setFetchingIds((prev) => prev.filter((x) => x !== id))
+    return entry
+  }, [])
+
+  const fetchAllCameras = useCallback(
+    async (list: RemoteServerRecord[], opts?: { quiet?: boolean }) => {
+      const active = list.filter((s) => s.is_active)
+      if (!active.length) return
+      if (!opts?.quiet) {
+        setError(null)
+        setStatusMsg(null)
+      }
+      const results = await Promise.all(active.map((s) => fetchCamerasFor(s.id)))
+      if (opts?.quiet) return
+      const total = results.reduce((n, r) => n + r.cameras.length, 0)
+      const live = results.reduce((n, r) => n + r.cameras.filter(isCameraLive).length, 0)
+      const failed = results.filter((r) => r.error).length
+      setStatusMsg(
+        `Fetched ${total} camera${total === 1 ? "" : "s"} from ${active.length - failed} ML server` +
+          `${active.length - failed === 1 ? "" : "s"} (${live} sending video)` +
+          (failed ? ` · ${failed} server${failed === 1 ? "" : "s"} not answering` : "")
+      )
+    },
+    [fetchCamerasFor]
+  )
+
+  // First visit: show what every server is running without a click.
+  useEffect(() => {
+    if (autoFetched.current || loading || servers.length === 0) return
+    autoFetched.current = true
+    void fetchAllCameras(servers, { quiet: true })
+  }, [loading, servers, fetchAllCameras])
+
+  // Cameras added / removed elsewhere in the app: refresh the lists already shown.
+  useEffect(() => {
+    if (!isOpsAdmin) return
+    const onCameraUpdated = () => {
+      for (const id of Object.keys(fetched)) void fetchCamerasFor(Number(id))
+    }
+    window.addEventListener("camera-integration-updated", onCameraUpdated)
+    return () => window.removeEventListener("camera-integration-updated", onCameraUpdated)
+  }, [isOpsAdmin, fetched, fetchCamerasFor])
+
+  const onRemoveCamera = async (serverId: number, cam: OpsCamera) => {
+    const label = cam.name || cam.code || "this camera"
+    if (!window.confirm(`Remove ${label} from this ML server? Its detections stop on this server.`)) return
+    const key = `${serverId}:${cam.ml_stream_key || cam.code || cam.id}`
+    setRemovingCameraKey(key)
+    setError(null)
+    try {
+      const result = await removeServerCamera(serverId, {
+        stream_key: cam.ml_stream_key || cam.code,
+        camera_id: cam.id,
+        code: cam.code,
+      })
+      const warn = result.warnings.length ? ` (${result.warnings[0]})` : ""
+      setStatusMsg(`Removed ${label}${warn}`)
+      await fetchCamerasFor(serverId)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Remove camera failed")
+    } finally {
+      setRemovingCameraKey(null)
+    }
+  }
+
+  const fetchedTotals = useMemo(() => {
+    const rows = Object.values(fetched)
+    return {
+      servers: rows.length,
+      cameras: rows.reduce((n, r) => n + r.cameras.length, 0),
+      live: rows.reduce((n, r) => n + r.cameras.filter(isCameraLive).length, 0),
+    }
+  }, [fetched])
 
   // ——— Live GPU / CPU load (polled while the tab is visible) ———
   const [loadSnap, setLoadSnap] = useState<ServerLoadSnapshot | null>(null)
@@ -448,10 +551,7 @@ export default function OpsMlServersPage() {
     <ModulePageLayout
       title="ML Servers"
       description="Live GPU and CPU load of every ML node, cameras removed for load, and node setup. Open a server for its full camera history."
-      breadcrumbs={[
-        { label: "Central Ops", href: ROUTES.OPS_CENTRAL },
-        { label: "ML Servers" },
-      ]}
+      breadcrumbs={[{ label: "ML Servers" }]}
       actions={
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="outline" size="sm" onClick={() => navigate(ROUTES.OPS_CAMERA_DISTRIBUTION)}>
@@ -461,6 +561,19 @@ export default function OpsMlServersPage() {
           <Button variant="outline" size="sm" onClick={() => void load()} disabled={loading}>
             <RefreshCw className={cn("mr-1.5 h-4 w-4", loading && "animate-spin")} />
             Refresh
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void fetchAllCameras(servers)}
+            disabled={fetchingIds.length > 0 || servers.length === 0}
+          >
+            {fetchingIds.length > 0 ? (
+              <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+            ) : (
+              <Video className="mr-1.5 h-4 w-4" />
+            )}
+            Fetch all cameras
           </Button>
           <Button
             size="sm"
@@ -799,6 +912,37 @@ export default function OpsMlServersPage() {
                       ) : null}
                     </div>
 
+                    {fetched[server.id] ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          document.getElementById(`ml-cams-${server.id}`)?.scrollIntoView({ behavior: "smooth" })
+                        }
+                        className={cn(
+                          "flex items-center justify-between gap-2 rounded-md border px-3 py-2 text-left text-xs",
+                          fetched[server.id].error
+                            ? "border-red-200 bg-red-50 text-red-800"
+                            : "border-border bg-muted/40 text-foreground hover:bg-muted/70"
+                        )}
+                      >
+                        <span>
+                          {fetched[server.id].error ? (
+                            <>Camera list: {fetched[server.id].error}</>
+                          ) : (
+                            <>
+                              <span className="font-semibold tabular-nums">{fetched[server.id].cameras.length}</span>{" "}
+                              connected camera{fetched[server.id].cameras.length === 1 ? "" : "s"} ·{" "}
+                              <span className="tabular-nums">
+                                {fetched[server.id].cameras.filter(isCameraLive).length}
+                              </span>{" "}
+                              sending video
+                            </>
+                          )}
+                        </span>
+                        <ChevronRight className="h-4 w-4 shrink-0" aria-hidden />
+                      </button>
+                    ) : null}
+
                     {offloaded ? (
                       <Link
                         to={detailPath}
@@ -848,6 +992,20 @@ export default function OpsMlServersPage() {
                       >
                         Cameras
                       </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => void fetchCamerasFor(server.id)}
+                        disabled={!server.is_active || fetchingIds.includes(server.id)}
+                        title="Fetch the cameras connected to this ML server"
+                      >
+                        {fetchingIds.includes(server.id) ? (
+                          <Loader2 className="mr-1 h-4 w-4 animate-spin" />
+                        ) : (
+                          <Video className="mr-1 h-4 w-4" />
+                        )}
+                        Fetch cameras
+                      </Button>
                       <Button size="sm" variant="outline" onClick={() => onEdit(server)}>
                         Manage
                       </Button>
@@ -876,6 +1034,126 @@ export default function OpsMlServersPage() {
             })}
           </div>
         )}
+
+        {fetchedTotals.servers > 0 ? (
+          <Card>
+            <CardHeader className="pb-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <Video className="h-4 w-4" aria-hidden />
+                  Connected cameras
+                  <span className="text-sm font-normal text-muted-foreground">
+                    {fetchedTotals.cameras} on {fetchedTotals.servers} server{fetchedTotals.servers === 1 ? "" : "s"} ·{" "}
+                    {fetchedTotals.live} sending video
+                  </span>
+                </CardTitle>
+                <p className="text-xs text-muted-foreground">
+                  What each ML server is actually running. Open live view for one server at a time.
+                </p>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {servers
+                .filter((s) => fetched[s.id])
+                .map((server) => {
+                  const entry = fetched[server.id]
+                  const isLive = liveServerId === server.id
+                  const busy = fetchingIds.includes(server.id)
+                  return (
+                    <section
+                      key={server.id}
+                      id={`ml-cams-${server.id}`}
+                      className="scroll-mt-20 rounded-lg border"
+                      aria-label={`Cameras on ${server.name}`}
+                    >
+                      <div className="flex flex-wrap items-center gap-2 border-b bg-muted/30 px-3 py-2">
+                        <Server className="h-4 w-4 text-muted-foreground" aria-hidden />
+                        <span className="font-medium">{server.name}</span>
+                        <span className="text-xs text-muted-foreground">
+                          {entry.error
+                            ? "not answering"
+                            : `${entry.cameras.length} camera${entry.cameras.length === 1 ? "" : "s"} · ${
+                                entry.cameras.filter(isCameraLive).length
+                              } sending video · fetched ${new Date(entry.at).toLocaleTimeString()}`}
+                        </span>
+                        <div className="ml-auto flex items-center gap-2">
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => void fetchCamerasFor(server.id)}
+                            disabled={busy}
+                            aria-label={`Fetch cameras for ${server.name} again`}
+                          >
+                            <RefreshCw className={cn("h-4 w-4", busy && "animate-spin")} />
+                          </Button>
+                          {entry.cameras.length > 0 ? (
+                            <Button
+                              size="sm"
+                              variant={isLive ? "default" : "outline"}
+                              onClick={() => setLiveServerId(isLive ? null : server.id)}
+                            >
+                              <Video className="mr-1 h-4 w-4" />
+                              {isLive ? "Hide live view" : "Live view"}
+                            </Button>
+                          ) : null}
+                        </div>
+                      </div>
+                      {entry.error ? (
+                        <p className="px-3 py-3 text-sm text-red-700">{entry.error}</p>
+                      ) : entry.cameras.length === 0 ? (
+                        <p className="px-3 py-3 text-sm text-muted-foreground">No cameras running on this server.</p>
+                      ) : isLive ? (
+                        <div className="grid gap-3 p-3 sm:grid-cols-2 xl:grid-cols-3">
+                          {entry.cameras.map((cam) => {
+                            const key = `${server.id}:${cam.ml_stream_key || cam.code || cam.id}`
+                            return (
+                              <OpsStreamTile
+                                key={key}
+                                camera={cam}
+                                onRemove={() => void onRemoveCamera(server.id, cam)}
+                                removing={removingCameraKey === key}
+                              />
+                            )
+                          })}
+                        </div>
+                      ) : (
+                        <ul className="grid gap-x-4 gap-y-1 p-3 text-sm sm:grid-cols-2 xl:grid-cols-3">
+                          {entry.cameras.map((cam) => {
+                            const live = isCameraLive(cam)
+                            return (
+                              <li
+                                key={`${server.id}:${cam.ml_stream_key || cam.code || cam.id}`}
+                                className="flex min-w-0 items-center gap-2"
+                              >
+                                <span
+                                  className={cn(
+                                    "h-2 w-2 shrink-0 rounded-full",
+                                    live ? "bg-emerald-500" : "bg-amber-500"
+                                  )}
+                                  aria-hidden
+                                />
+                                <span className="truncate">
+                                  {cam.name || cam.code}
+                                  <span className="text-muted-foreground">
+                                    {" "}
+                                    ·{" "}
+                                    {[cam.nvr_name, cam.channel != null ? `Ch ${cam.channel}` : "", cam.code]
+                                      .filter(Boolean)
+                                      .join(" · ")}
+                                  </span>
+                                </span>
+                                <span className="sr-only">{live ? "sending video" : "no video"}</span>
+                              </li>
+                            )
+                          })}
+                        </ul>
+                      )}
+                    </section>
+                  )
+                })}
+            </CardContent>
+          </Card>
+        ) : null}
       </div>
     </ModulePageLayout>
   )

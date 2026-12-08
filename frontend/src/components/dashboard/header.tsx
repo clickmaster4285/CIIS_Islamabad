@@ -334,7 +334,7 @@ export const Header = memo(function Header({ onMenuClick }: HeaderProps) {
       setAllCitiesCamerasPreference(false)
       if (location.pathname === ROUTES.ALL_CITIES_CAMERAS) {
         navigateAfterPaint(
-          role === "IT_SUPERADMIN" ? ROUTES.OPS_CENTRAL : ROUTES.DASHBOARD,
+          role === "IT_SUPERADMIN" ? ROUTES.OPS_ML_SERVERS : ROUTES.DASHBOARD,
           { replace: true },
         )
       }

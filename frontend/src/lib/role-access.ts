@@ -612,7 +612,7 @@ export function getHomeRouteForRole(
 ): string {
   const normalized = normalizeRole(role)
   if (normalized === "ADMIN") return ROUTES.DASHBOARD
-  if (normalized === "IT_SUPERADMIN") return ROUTES.OPS_CENTRAL
+  if (normalized === "IT_SUPERADMIN") return ROUTES.OPS_ML_SERVERS
   if (normalized === "SUPPORT") return ROUTES.SUPPORT_DASHBOARD
   if (normalized === "DEVELOPER") return ROUTES.SUPPORT_DASHBOARD
   if (normalized === "IT_ADMIN") return ROUTES.SUPPORT_DASHBOARD

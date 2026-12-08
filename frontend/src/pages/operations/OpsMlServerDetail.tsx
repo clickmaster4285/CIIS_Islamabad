@@ -342,7 +342,6 @@ export default function OpsMlServerDetailPage() {
       title={s ? s.name : "ML Server"}
       description="GPU node detail: live load, the cameras it runs, and a full history of cameras removed from or added to its GPU."
       breadcrumbs={[
-        { label: "Central Ops", href: ROUTES.OPS_CENTRAL },
         { label: "ML Servers", href: ROUTES.OPS_ML_SERVERS },
         { label: s?.name || "Server" },
       ]}

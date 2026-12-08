@@ -445,7 +445,7 @@ export default function OpsCameraDistributionPage() {
       title="Camera Distribution"
       description="Drag from Unassigned onto an ML server. Both panes scroll independently so targets stay on screen."
       breadcrumbs={[
-        { label: "Central Ops", href: ROUTES.OPS_CENTRAL },
+        { label: "ML Servers", href: ROUTES.OPS_ML_SERVERS },
         { label: "Camera Distribution" },
       ]}
       actions={
