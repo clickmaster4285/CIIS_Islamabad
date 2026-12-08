@@ -275,6 +275,7 @@ class NvrViewSet(viewsets.ModelViewSet):
                 "count": len(created),
                 "updated_channels": result["updated_channels"],
                 "skipped_channels": result["skipped_channels"],
+                "duplicate_channels": result["duplicate_channels"],
             },
             status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
         )
@@ -291,11 +292,32 @@ class NvrViewSet(viewsets.ModelViewSet):
         purposes = serializer.validated_data["purposes"]
         purpose = serializer.validated_data["purpose"]
 
+        from .nvr_discovery import (
+            backfill_device_ips,
+            channel_device_ips,
+            duplicate_message,
+            find_camera_by_device_ip,
+        )
+
+        # Camera IP per channel (best effort): a channel showing a camera that is already
+        # saved — e.g. a backup NVR recording the same cameras — is not added again.
+        device_ips = channel_device_ips(nvr)
+        if device_ips:
+            backfill_device_ips()
+
         created = []
         skipped = []
+        duplicates = []
         for ch in range(1, count + 1):
             if Camera.objects.filter(nvr=nvr, channel=ch).exists():
                 skipped.append(ch)
+                continue
+            ip = device_ips.get(ch, "")
+            other = find_camera_by_device_ip(ip)
+            if other is not None:
+                duplicates.append(
+                    {"channel": ch, "ip": ip, "existing_camera_id": other.pk, "message": duplicate_message(ip, other)}
+                )
                 continue
             cam = Camera.objects.create(
                 nvr=nvr,
@@ -305,6 +327,7 @@ class NvrViewSet(viewsets.ModelViewSet):
                 purpose=purpose,
                 purposes=purposes,
                 location=nvr.site.code,
+                device_ip=ip,
             )
             created.append(CameraSerializer(cam).data)
 
@@ -312,6 +335,7 @@ class NvrViewSet(viewsets.ModelViewSet):
             {
                 "created": created,
                 "skipped_channels": skipped,
+                "duplicate_channels": duplicates,
                 "count": len(created),
             },
             status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,

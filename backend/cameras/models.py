@@ -142,6 +142,14 @@ class Camera(models.Model):
         blank=True,
         help_text="AI purposes enabled on this camera (multiple models allowed).",
     )
+    device_ip = models.CharField(
+        max_length=45,
+        blank=True,
+        default="",
+        db_index=True,
+        help_text="IP of the camera behind this NVR channel (read from the NVR). "
+        "One physical camera may be added only once, even when several NVRs record it.",
+    )
     resolution = models.CharField(max_length=32, blank=True, default="3840x2160")
     frame_rate = models.CharField(max_length=8, blank=True, default="25")
     status = models.CharField(max_length=16, choices=CameraStatus.choices, default=CameraStatus.ONLINE)

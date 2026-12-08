@@ -85,6 +85,58 @@ def discover_nvr_channels(nvr: Nvr) -> list[dict[str, Any]]:
     raise NvrDiscoveryError(msg)
 
 
+def _clean_ip(value: Any) -> str:
+    ip = str(value or "").strip()
+    return "" if ip in ("0.0.0.0", "::") else ip
+
+
+def channel_device_ips(nvr: Nvr) -> dict[int, str]:
+    """{channel: camera IP} as the NVR reports it. Empty when the NVR can't be read."""
+    try:
+        return {ch["channel"]: _clean_ip(ch.get("ip")) for ch in discover_nvr_channels(nvr)}
+    except NvrDiscoveryError as exc:
+        logger.info("NVR %s camera IPs unavailable: %s", nvr.pk, exc)
+        return {}
+
+
+def backfill_device_ips(*, exclude_nvr_id: int | None = None) -> int:
+    """Record the camera IP on saved cameras that don't have it yet (asks each such NVR once)."""
+    nvr_ids = (
+        Camera.objects.filter(device_ip="", nvr__is_active=True)
+        .exclude(nvr_id=exclude_nvr_id)
+        .values_list("nvr_id", flat=True)
+        .distinct()
+    )
+    saved = 0
+    for nvr in Nvr.objects.filter(pk__in=list(nvr_ids)):
+        ips = channel_device_ips(nvr)
+        for cam in Camera.objects.filter(nvr=nvr, device_ip=""):
+            ip = ips.get(cam.channel, "")
+            if ip:
+                Camera.objects.filter(pk=cam.pk).update(device_ip=ip)
+                saved += 1
+    return saved
+
+
+def find_camera_by_device_ip(ip: str, *, exclude_pk: int | None = None) -> Camera | None:
+    """The saved camera already showing this physical camera, if any."""
+    ip = _clean_ip(ip)
+    if not ip:
+        return None
+    qs = Camera.objects.select_related("nvr").filter(device_ip=ip)
+    if exclude_pk:
+        qs = qs.exclude(pk=exclude_pk)
+    return qs.order_by("pk").first()
+
+
+def duplicate_message(ip: str, existing: Camera) -> str:
+    return (
+        f"Camera {ip} is already added as {existing.code or existing.stream_key} "
+        f"({existing.name}, {existing.nvr.name} channel {existing.channel}). "
+        "The same physical camera is not added twice."
+    )
+
+
 def sync_nvr_cameras(
     nvr: Nvr,
     *,
@@ -92,7 +144,11 @@ def sync_nvr_cameras(
     zone: str = "",
     update_names: bool = False,
 ) -> dict[str, Any]:
-    """Create a Camera for every NVR channel not already saved. Returns a summary."""
+    """Create a Camera for every NVR channel not already saved. Returns a summary.
+
+    A channel whose camera IP is already saved (on this or another NVR, e.g. a backup NVR
+    that records the same cameras) is skipped and listed in ``duplicate_channels``.
+    """
     channels = discover_nvr_channels(nvr)
     # Fetched cameras run every AI service unless the caller asks for fewer.
     purposes = Camera.normalize_purposes(
@@ -100,9 +156,20 @@ def sync_nvr_cameras(
     )
     existing = {c.channel: c for c in Camera.objects.filter(nvr=nvr)}
 
+    # Older cameras were saved before IPs were recorded: fill those in first so the
+    # duplicate check below sees every camera already in the system.
+    for ch in channels:
+        cam = existing.get(ch["channel"])
+        ip = _clean_ip(ch.get("ip"))
+        if cam is not None and ip and cam.device_ip != ip:
+            cam.device_ip = ip
+            Camera.objects.filter(pk=cam.pk).update(device_ip=ip)
+    backfill_device_ips(exclude_nvr_id=nvr.pk)
+
     created: list[Camera] = []
     updated: list[int] = []
     skipped: list[int] = []
+    duplicates: list[dict[str, Any]] = []
     for ch in channels:
         cam = existing.get(ch["channel"])
         if cam is not None:
@@ -113,6 +180,18 @@ def sync_nvr_cameras(
             else:
                 skipped.append(ch["channel"])
             continue
+        ip = _clean_ip(ch.get("ip"))
+        other = find_camera_by_device_ip(ip)
+        if other is not None:
+            duplicates.append(
+                {
+                    "channel": ch["channel"],
+                    "ip": ip,
+                    "existing_camera_id": other.pk,
+                    "message": duplicate_message(ip, other),
+                }
+            )
+            continue
         created.append(
             Camera.objects.create(
                 nvr=nvr,
@@ -122,6 +201,7 @@ def sync_nvr_cameras(
                 purpose=purposes[0],
                 purposes=purposes,
                 location=nvr.site.code,
+                device_ip=ip,
                 status=CameraStatus.ONLINE if ch["online"] else CameraStatus.OFFLINE,
             )
         )
@@ -131,6 +211,7 @@ def sync_nvr_cameras(
         "created": created,
         "updated_channels": updated,
         "skipped_channels": skipped,
+        "duplicate_channels": duplicates,
     }
 
 

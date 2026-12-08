@@ -144,6 +144,7 @@ class CameraSerializer(serializers.ModelSerializer):
             "site_name",
             "nvr_name",
             "nvr_ip",
+            "device_ip",
             "location",
             "zone",
             "purpose",
@@ -252,6 +253,9 @@ class CameraWriteSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError(
                     {"channel": f"Channel {channel} already exists on this NVR."}
                 )
+            moved = self.instance is None or self.instance.nvr_id != nvr.pk or self.instance.channel != channel
+            if moved:
+                self._check_same_camera_not_added(nvr, channel, attrs)
 
         purposes = attrs.get("purposes")
         purpose = attrs.get("purpose")
@@ -265,6 +269,25 @@ class CameraWriteSerializer(serializers.ModelSerializer):
             attrs["purposes"] = list(DEFAULT_CAMERA_PURPOSES)
             attrs["purpose"] = attrs["purposes"][0]
         return attrs
+
+
+    def _check_same_camera_not_added(self, nvr, channel, attrs) -> None:
+        """Reject a channel whose camera (by IP, read from the NVR) is already saved."""
+        from .nvr_discovery import (
+            backfill_device_ips,
+            channel_device_ips,
+            duplicate_message,
+            find_camera_by_device_ip,
+        )
+
+        ip = channel_device_ips(nvr).get(int(channel), "")
+        attrs["device_ip"] = ip
+        if not ip:
+            return  # NVR can't be read right now — nothing to compare against
+        backfill_device_ips()
+        other = find_camera_by_device_ip(ip, exclude_pk=self.instance.pk if self.instance else None)
+        if other is not None:
+            raise serializers.ValidationError({"channel": duplicate_message(ip, other)})
 
 
 class BulkCameraCreateSerializer(serializers.Serializer):

@@ -311,10 +311,14 @@ export function CameraManagementContent({
     try {
       const res = await syncNvrCameras(nvrId, { purposes: [...ALL_CAMERA_PURPOSES] })
       const already = res.skipped_channels.length
+      const dups = res.duplicate_channels?.length ?? 0
       setNotice(
         `${nvrName}: found ${res.discovered_count} camera${res.discovered_count === 1 ? "" : "s"} on the NVR — ` +
           `${res.count} added` +
           (already ? `, ${already} already saved` : "") +
+          (dups
+            ? `, ${dups} skipped as duplicate${dups === 1 ? "" : "s"} (same camera already added from another channel or NVR)`
+            : "") +
           "."
       )
       return true
@@ -456,7 +460,7 @@ export function CameraManagementContent({
     setSaving(true)
     setError(null)
     try {
-      await bulkCreateCameras(nvrId, {
+      const res = await bulkCreateCameras(nvrId, {
         channel_count: count,
         name_prefix: "Camera",
         zone: cameraForm.zone,
@@ -467,6 +471,13 @@ export function CameraManagementContent({
             : [...DEFAULT_CAMERA_PURPOSES],
         purpose: cameraForm.purpose,
       })
+      const dups = res.duplicate_channels?.length ?? 0
+      if (dups) {
+        setNotice(
+          `${res.count} added; ${dups} channel${dups === 1 ? "" : "s"} skipped because the same camera is already added ` +
+            `(channel${dups === 1 ? "" : "s"} ${res.duplicate_channels!.map((d) => d.channel).join(", ")}).`
+        )
+      }
       await load()
       notifyUpdated()
     } catch (err) {

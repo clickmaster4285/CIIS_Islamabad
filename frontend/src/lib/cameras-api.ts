@@ -438,6 +438,14 @@ export async function deleteNvr(id: number): Promise<void> {
   if (!res.ok && res.status !== 204) throw new Error(`Failed to delete NVR (${res.status})`);
 }
 
+/** NVR channel not added because its camera (same IP) is already saved, e.g. via a backup NVR. */
+export type DuplicateChannel = {
+  channel: number
+  ip: string
+  existing_camera_id: number
+  message: string
+}
+
 export async function bulkCreateCameras(
   nvrId: number,
   payload: {
@@ -447,7 +455,12 @@ export async function bulkCreateCameras(
     purpose?: CameraPurpose
     purposes?: CameraPurpose[]
   }
-): Promise<{ created: CameraRecord[]; skipped_channels: number[]; count: number }> {
+): Promise<{
+  created: CameraRecord[]
+  skipped_channels: number[]
+  duplicate_channels?: DuplicateChannel[]
+  count: number
+}> {
   const res = await fetch(`${API}/nvrs/${nvrId}/bulk-cameras/`, {
     method: "POST",
     headers: getAuthHeaders(),
@@ -468,6 +481,7 @@ export async function syncNvrCameras(
   count: number
   updated_channels: number[]
   skipped_channels: number[]
+  duplicate_channels?: DuplicateChannel[]
 }> {
   const res = await fetch(`${API}/nvrs/${nvrId}/sync-cameras/`, {
     method: "POST",
