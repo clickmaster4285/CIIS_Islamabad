@@ -667,6 +667,12 @@ GPU_GUARD_STARVED_RATIO = float(os.getenv("GPU_GUARD_STARVED_RATIO", "0.2"))
 GPU_GUARD_SHED_FRACTION = float(os.getenv("GPU_GUARD_SHED_FRACTION", "0.10"))  # cameras removed per step
 GPU_GUARD_MAX_SHED_FRACTION = float(os.getenv("GPU_GUARD_MAX_SHED_FRACTION", "0.5"))  # max per incident
 GPU_GUARD_HEALTHY_RESET_SEC = float(os.getenv("GPU_GUARD_HEALTHY_RESET_SEC", "300"))
+# Load balancing between GPUs (ops_central.gpu_balancer): move cameras instead of stopping them
+GPU_BALANCE_ENABLED = os.getenv("GPU_BALANCE_ENABLED", "True").lower() in ("true", "1", "yes")
+GPU_FAILOVER_AFTER_SEC = float(os.getenv("GPU_FAILOVER_AFTER_SEC", "90"))  # silent this long -> move its cameras
+GPU_BALANCE_MAX_MOVES = int(os.getenv("GPU_BALANCE_MAX_MOVES", "2"))  # cameras moved per round
+GPU_BALANCE_COOLDOWN_SEC = float(os.getenv("GPU_BALANCE_COOLDOWN_SEC", "60"))  # wait between balancing rounds
+GPU_BALANCE_DEFAULT_CAPACITY = int(os.getenv("GPU_BALANCE_DEFAULT_CAPACITY", "25"))  # weight when no camera limit
 
 # CIIS PWA mobile device / session enforcement
 CIIS_HEARTBEAT_INTERVAL = int(os.getenv("CIIS_HEARTBEAT_INTERVAL", "60"))

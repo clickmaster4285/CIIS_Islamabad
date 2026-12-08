@@ -104,6 +104,7 @@ class GpuGuardTests(TestCase):
         self.assertEqual(self._assigned(), 20)
         self.assertEqual(GpuLoadAlert.objects.filter(kind=GpuLoadAlertKind.PINNED_OVER_CAPACITY).count(), 1)
 
+    @override_settings(GPU_BALANCE_ENABLED=False)  # with balancing on, failover moves them instead
     def test_crash_while_overloaded_sheds(self):
         gpu_guard.check_server(self.server, fetch=lambda _u: OVERLOADED)
         for _ in range(3):

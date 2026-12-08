@@ -91,6 +91,9 @@ class ServerState:
     incident_start_count: int = 0  # cameras on the server when this incident began
     incident_shed: int = 0
     incident_limit_alerted: bool = False
+    checked: bool = False  # at least one check ran since the process started
+    unreachable_since: float | None = None  # monotonic; first failed fetch of the current outage
+    foreign_memory: bool = False  # last sample: GPU memory filled by other programs
 
     def reset_incident(self) -> None:
         self.incident_start_count = 0
@@ -333,6 +336,27 @@ def enforce_hard_limit(server) -> list:
     removed = []
     if victims:
         reason = f"{server.name} had {len(cameras)} cameras, its limit is {limit}"
+        # Move to a GPU with room first; remove only what fits nowhere.
+        from . import gpu_balancer
+
+        moved = []
+        rest = []
+        for cam in victims:
+            target = gpu_balancer.find_target(cam, server)
+            if target is not None and gpu_balancer.move_camera(cam, target, trigger="guard_balance"):
+                moved.append(cam)
+            else:
+                rest.append(cam)
+        if moved:
+            create_alert(
+                server,
+                GpuLoadAlertKind.MOVED,
+                f"{len(moved)} camera(s) moved off {server.name} to other GPUs: {len(cameras)} assigned but "
+                f"the limit is {limit}. Detections continue on the new GPU.",
+                cameras=moved,
+            )
+        victims = rest
+    if victims:
         removed = offload_cameras(server, victims, reason, trigger="guard_limit")
         if removed:
             create_alert(
@@ -380,17 +404,33 @@ def shed_for_overload(
 
     step = max(1, math.ceil(len(cameras) * float(_s("GPU_GUARD_SHED_FRACTION", 0.10))))
     victims = candidates[: min(step, budget)]
-    removed = offload_cameras(
-        server, victims, f"{server.name} overloaded: {reason}", trigger=trigger, metrics=metrics
+
+    # First choice: move the camera to a healthy GPU with room, so its detections continue.
+    from . import gpu_balancer
+
+    moved: list = []
+    moved_to: dict[str, int] = {}
+    to_remove = []
+    for cam in victims:
+        target = gpu_balancer.find_target(cam, server)
+        if target is not None and gpu_balancer.move_camera(cam, target, trigger="guard_balance"):
+            moved.append(cam)
+            moved_to[target.name] = moved_to.get(target.name, 0) + 1
+        else:
+            to_remove.append(cam)
+    removed = (
+        offload_cameras(server, to_remove, f"{server.name} overloaded: {reason}", trigger=trigger, metrics=metrics)
+        if to_remove
+        else []
     )
-    if not removed:
+    if not removed and not moved:
         return []
-    st.incident_shed += len(removed)
+    st.incident_shed += len(removed) + len(moved)
     st.last_shed_at = time.monotonic()
     st.strikes = 0
 
     # Learn the safe size: the server must not be filled back up to where it broke.
-    remaining = len(cameras) - len(removed)
+    remaining = len(cameras) - len(removed) - len(moved)
     before = int(server.max_cameras or 0)
     after = before
     if before == 0 or remaining < before:
@@ -398,18 +438,32 @@ def shed_for_overload(
         RemoteServer.objects.filter(pk=server.pk).update(max_cameras=after)
         server.max_cameras = after
 
-    create_alert(
-        server,
-        GpuLoadAlertKind.OFFLOADED,
-        f"{len(removed)} camera(s) removed from {server.name} because it was overloaded ({reason}). "
-        f"Camera limit lowered from {before or 'unlimited'} to {after}. Their detections are stopped "
-        "until you pin them or upgrade the server.",
-        cameras=removed,
-        metrics=metrics,
-        max_before=before or None,
-        max_after=after,
-    )
-    return removed
+    limit_note = f"Camera limit lowered from {before or 'unlimited'} to {after}."
+    if moved:
+        spread = ", ".join(f"{n} to {name}" for name, n in sorted(moved_to.items()))
+        create_alert(
+            server,
+            GpuLoadAlertKind.MOVED,
+            f"{len(moved)} camera(s) moved off {server.name} because it was overloaded ({reason}): {spread}. "
+            f"Detections continue on the new GPU. {limit_note}",
+            cameras=moved,
+            metrics=metrics,
+            max_before=before or None,
+            max_after=after,
+        )
+    if removed:
+        create_alert(
+            server,
+            GpuLoadAlertKind.OFFLOADED,
+            f"{len(removed)} camera(s) removed from {server.name} because it was overloaded ({reason}) and no "
+            f"other GPU had room. {limit_note} Their detections are stopped until a GPU has room again "
+            "(they are put back automatically), you pin them, or the server is upgraded.",
+            cameras=removed,
+            metrics=metrics,
+            max_before=before or None,
+            max_after=after,
+        )
+    return removed + moved
 
 
 # ————————————————————————————————————————————————————————————— main loop
@@ -428,9 +482,18 @@ def check_server(server, fetch: Callable[[str], dict | None] = fetch_metrics) ->
         return result
     data = fetch(base)
 
+    st.checked = True
     if data is None:
         st.unreachable += 1
+        if st.unreachable_since is None:
+            st.unreachable_since = now
         result["reachable"] = False
+        from . import gpu_balancer
+
+        if gpu_balancer.enabled():
+            # The balancer moves every camera to the other GPUs once the server has been
+            # silent long enough (failover); nothing is stopped here.
+            return result
         # Answered as overloaded, then went silent: it most likely fell over from the load.
         if (
             st.last_overloaded
@@ -443,8 +506,10 @@ def check_server(server, fetch: Callable[[str], dict | None] = fetch_metrics) ->
         return result
 
     st.unreachable = 0
+    st.unreachable_since = None
     result["reachable"] = True
     foreign = foreign_memory_message(data)
+    st.foreign_memory = bool(foreign)
     if foreign:
         result["foreign_memory"] = foreign
         _alert_foreign_memory(server, foreign, compact_metrics(data))
@@ -482,6 +547,12 @@ def check_once(fetch: Callable[[str], dict | None] = fetch_metrics) -> list[dict
             out.append(check_server(server, fetch=fetch))
         except Exception:  # noqa: BLE001 - one bad server must not stop the others
             logger.exception("[gpu-guard] check failed for %s", server.name)
+    try:
+        from .gpu_balancer import balance_once
+
+        balance_once()
+    except Exception:  # noqa: BLE001
+        logger.exception("[gpu-balance] round failed")
     return out
 
 

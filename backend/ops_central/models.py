@@ -117,6 +117,8 @@ class GpuLoadAlertKind(models.TextChoices):
     PINNED_OVER_CAPACITY = "pinned_over_capacity", "Pinned cameras exceed GPU capacity"
     EVICTED_FOR_PINNED = "evicted_for_pinned", "Camera removed to make room for a pinned camera"
     FOREIGN_MEMORY = "foreign_memory", "GPU memory used by other programs"
+    MOVED = "moved", "Cameras moved to another GPU (load balancing)"
+    FAILOVER = "failover", "Cameras moved off a server that stopped answering"
 
 
 class GpuLoadAlert(models.Model):
@@ -162,6 +164,8 @@ class CameraGpuEventTrigger(models.TextChoices):
     GUARD_LIMIT = "guard_limit", "GPU guard: over camera limit"
     GUARD_OVERLOAD = "guard_overload", "GPU guard: overload measured"
     GUARD_CRASH = "guard_crash", "GPU guard: server stopped answering while overloaded"
+    GUARD_BALANCE = "guard_balance", "GPU guard: load balancing between GPUs"
+    GUARD_FAILOVER = "guard_failover", "GPU guard: server stopped answering"
     PINNED_CAMERA = "pinned_camera", "Room made for a pinned camera"
     ADMIN = "admin", "Admin action"
     AUTO_DISTRIBUTE = "auto_distribute", "Auto-distribute"
