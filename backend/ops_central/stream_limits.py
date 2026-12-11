@@ -71,18 +71,28 @@ def limit_response() -> Response:
 
 
 class _ReleasingIterator:
-    """Wraps a stream body; the slot is released once when the response closes."""
+    """Wraps a stream body; the slot is released once when the response closes.
+
+    The request's DB connection is given back before the first chunk (config.stream_db): a
+    live stream can stay open for hours and must not hold a PostgreSQL connection meanwhile.
+    """
 
     def __init__(self, iterable, user):
         self._it = iter(iterable)
         self._source = iterable
         self._user = user
         self._released = False
+        self._db_released = False
 
     def __iter__(self):
         return self
 
     def __next__(self):
+        if not self._db_released:
+            self._db_released = True
+            from config.stream_db import release_db_connections
+
+            release_db_connections()
         return next(self._it)
 
     def close(self):

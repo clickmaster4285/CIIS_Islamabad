@@ -9,6 +9,7 @@ import {
   deleteStaff,
   resolveStaffPhotoGallery,
   resolveStaffProfileImageUrl,
+  withMediaThumbWidth,
   normalizePhotoChecks,
   type StaffRecord,
 } from "@/lib/staff-api"
@@ -454,7 +455,7 @@ export default function EmployeeDetailPage() {
                     }
                   >
                     <img
-                      src={resolveStaffProfileImageUrl(c.url) ?? c.url}
+                      src={withMediaThumbWidth(resolveStaffProfileImageUrl(c.url) ?? c.url, 384)}
                       alt={`Photo ${i + 1}`}
                       className="aspect-video w-full bg-muted object-cover"
                       loading="lazy"

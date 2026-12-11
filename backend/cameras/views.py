@@ -1134,8 +1134,10 @@ class CameraPreviewMjpegView(APIView):
         if refusal:
             return Response({"detail": refusal}, status=status.HTTP_429_TOO_MANY_REQUESTS)
 
+        from config.stream_db import DbReleasingStream
+
         response = StreamingHttpResponse(
-            _PreviewStream(generate_mjpeg_frames(stream_url), user.pk),
+            DbReleasingStream(_PreviewStream(generate_mjpeg_frames(stream_url), user.pk)),
             content_type="multipart/x-mixed-replace; boundary=frame",
         )
         response["Cache-Control"] = "no-cache, no-store, must-revalidate"

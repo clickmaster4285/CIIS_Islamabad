@@ -278,7 +278,10 @@ class Attendance(models.Model):
         default=SOURCE_MANUAL,
     )
     notes = models.TextField(blank=True, default="")
+    # Check-in proof photo (kept for the whole day).
     image = models.ImageField(upload_to="attendance/", null=True, blank=True)
+    # Check-out proof photo; replaced each time the check-out time moves later.
+    check_out_image = models.ImageField(upload_to="attendance/", null=True, blank=True)
     video = models.FileField(
         upload_to="attendance/videos/",
         null=True,

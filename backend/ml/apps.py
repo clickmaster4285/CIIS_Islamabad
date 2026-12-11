@@ -44,11 +44,20 @@ class MlConfig(AppConfig):
                 from django.db import close_old_connections
 
                 close_old_connections()
-                from .camera_sync import sync_cameras_to_ml
+                try:
+                    from .camera_sync import sync_cameras_to_ml
 
-                sync_cameras_to_ml()
-            except Exception:
-                logger.exception("[camera-sync] Periodic re-sync failed")
+                    sync_cameras_to_ml()
+                except Exception:
+                    logger.exception("[camera-sync] Periodic re-sync failed")
+                try:
+                    # Same drift for the face gallery: an ML node that started late or
+                    # restarted holds no faces until they are pushed again.
+                    from .face_sync import ensure_ml_faces_loaded
+
+                    ensure_ml_faces_loaded()
+                except Exception as exc:
+                    logger.warning("[face-sync] Periodic face check failed: %s", exc)
             finally:
                 from config.db import release_db
 
@@ -73,7 +82,19 @@ class MlConfig(AppConfig):
                 enrolled, skipped = enroll_missing_staff_faces(push_ml=False)
                 if enrolled:
                     logger.info("[face-sync] Auto-enrolled %s staff face(s) on startup (skipped %s)", enrolled, skipped)
-                result = push_face_embeddings_to_ml()
+                from .client import MLServiceError
+
+                try:
+                    result = push_face_embeddings_to_ml()
+                except MLServiceError as exc:
+                    # ML node still loading its models (or down): the periodic face check
+                    # (every ML_CAMERA_SYNC_INTERVAL_SEC) pushes the gallery once it is up.
+                    result = None
+                    logger.warning(
+                        "[face-sync] ML not ready for faces yet (%s) — will retry within %ss",
+                        exc,
+                        _CAMERA_SYNC_INTERVAL_SEC,
+                    )
                 if result:
                     logger.info(
                         "[face-sync] ML known faces loaded on %s/%s node(s) (%s embeddings): %s",

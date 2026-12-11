@@ -700,7 +700,7 @@ export default function AttendancePage() {
                   <TableHead>Check-in</TableHead>
                   <TableHead>Check-out</TableHead>
                   <TableHead>Working time</TableHead>
-                  <TableHead>Photo</TableHead>
+                  <TableHead>Photos</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead>Source</TableHead>
                   <TableHead className="text-center">Actions</TableHead>
@@ -733,19 +733,42 @@ export default function AttendancePage() {
                           {formatWorkingTime(row.check_in, row.check_out)}
                         </TableCell>
                         <TableCell>
-                          {row.image ? (
-                            <a
-                              href={resolveMediaUrl(row.image)}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="block h-12 w-16 overflow-hidden rounded border bg-muted"
-                            >
-                              <img
-                                src={resolveMediaUrl(row.image)}
-                                alt={`${row.staff_name ?? row.username ?? "Employee"} attendance`}
-                                className="h-full w-full object-cover"
-                              />
-                            </a>
+                          {row.image || row.check_out_image ? (
+                            <div className="flex gap-1.5">
+                              {(
+                                [
+                                  ["In", row.image],
+                                  ["Out", row.check_out_image],
+                                ] as const
+                              ).map(([label, src]) =>
+                                src ? (
+                                  <a
+                                    key={label}
+                                    href={resolveMediaUrl(src)}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    title={`${label === "In" ? "Check-in" : "Check-out"} photo`}
+                                    className="relative block h-12 w-16 overflow-hidden rounded border bg-muted"
+                                  >
+                                    <img
+                                      src={resolveMediaUrl(src)}
+                                      alt={`${row.staff_name ?? row.username ?? "Employee"} ${label === "In" ? "check-in" : "check-out"}`}
+                                      className="h-full w-full object-cover"
+                                    />
+                                    <span className="absolute bottom-0 left-0 rounded-tr bg-black/60 px-1 text-[10px] leading-4 text-white">
+                                      {label}
+                                    </span>
+                                  </a>
+                                ) : (
+                                  <span
+                                    key={label}
+                                    className="flex h-12 w-16 items-center justify-center rounded border border-dashed text-[10px] text-muted-foreground"
+                                  >
+                                    No {label.toLowerCase()}
+                                  </span>
+                                ),
+                              )}
+                            </div>
                           ) : (
                             <span className="text-muted-foreground text-xs">—</span>
                           )}
@@ -815,7 +838,7 @@ export default function AttendancePage() {
         </Card>
 
         <Dialog open={viewRecord !== null} onOpenChange={(open) => !open && setViewRecord(null)}>
-          <DialogContent className="sm:max-w-lg">
+          <DialogContent className="sm:max-w-2xl">
             <DialogHeader>
               <DialogTitle>Attendance record</DialogTitle>
             </DialogHeader>
@@ -850,14 +873,32 @@ export default function AttendancePage() {
                     <p>{formatTime(viewRecord.check_out)}</p>
                   </div>
                 </div>
-                {viewRecord.image && (
-                  <div className="space-y-2">
-                    <p className="text-muted-foreground">Proof photo</p>
-                    <img
-                      src={resolveMediaUrl(viewRecord.image)}
-                      alt="Attendance proof"
-                      className="max-h-64 w-full rounded border object-contain"
-                    />
+                {(viewRecord.image || viewRecord.check_out_image) && (
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {(
+                      [
+                        ["Check-in photo", viewRecord.image, viewRecord.check_in],
+                        ["Check-out photo", viewRecord.check_out_image, viewRecord.check_out],
+                      ] as const
+                    ).map(([label, src, at]) => (
+                      <div key={label} className="space-y-2">
+                        <p className="text-muted-foreground">
+                          {label}
+                          {at ? ` · ${formatTime(at)}` : ""}
+                        </p>
+                        {src ? (
+                          <img
+                            src={resolveMediaUrl(src)}
+                            alt={label}
+                            className="max-h-64 w-full rounded border object-contain"
+                          />
+                        ) : (
+                          <p className="rounded border border-dashed p-6 text-center text-xs text-muted-foreground">
+                            No photo
+                          </p>
+                        )}
+                      </div>
+                    ))}
                   </div>
                 )}
               </div>

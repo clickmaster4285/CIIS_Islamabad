@@ -88,7 +88,7 @@ LEGAL_ENTITY_TYPES: frozenset[str] = frozenset(
 
 # FileField / ImageField names to enqueue for media sync (evidence priority)
 SYNC_MEDIA_FIELDS: dict[str, list[str]] = {
-    "attendance": ["image"],
+    "attendance": ["image", "check_out_image"],
     "staff": ["profile_image"],
     "detention_memo": ["owner_photo_upload", "driver_photo_upload"],
     "detention_goods_image": ["image"],

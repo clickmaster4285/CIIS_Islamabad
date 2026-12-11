@@ -7,6 +7,7 @@ import { router } from "./routes"
 import { queryClient } from "@/lib/query-client"
 import { AUTH_SESSION_EXPIRED_EVENT, handleSessionExpired } from "@/lib/auth"
 import { stopOfficerGpsTracking } from "@/lib/officer-gps-session"
+import { installMjpegStreamReaper } from "@/lib/mjpeg-img"
 // Fonts bundled locally (was Google Fonts) so pages load instantly without internet.
 import "@fontsource/inter/400.css"
 import "@fontsource/inter/500.css"
@@ -57,6 +58,9 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   if (!isLogin && !isMedia) handleSessionExpired()
   return res
 }
+
+// Close the connection of every live MJPEG <img> as soon as it leaves the page.
+installMjpegStreamReaper()
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

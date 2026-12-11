@@ -338,17 +338,38 @@ def ml_health_at(base_url: str) -> dict[str, Any]:
     return res.json()
 
 
+def ml_face_counts() -> dict[str, int | None]:
+    """Enrolled face vectors held by each known ML node (``None`` = unreachable / unknown).
+
+    The gallery lives only in the ML process's memory, so a node that (re)started after the
+    last push reports 0 here.
+    """
+    out: dict[str, int | None] = {}
+    for base in known_ml_base_urls():
+        try:
+            matching = (ml_health_at(base) or {}).get("face_matching") or {}
+            count = matching.get("enrolled_vectors")
+            out[base] = int(count) if count is not None else None
+        except (MLServiceError, ValueError, TypeError) as exc:
+            logger.debug("[face-sync] face count unavailable at %s: %s", redact_url(base), exc)
+            out[base] = None
+    return out
+
+
 def ml_reload_faces(embeddings: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """Push known faces to every connected ML node."""
     return ml_reload_faces_all(embeddings)
 
 
-def ml_reload_faces_all(embeddings: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+def ml_reload_faces_all(
+    embeddings: list[dict[str, Any]] | None = None, *, urls: list[str] | None = None
+) -> dict[str, Any]:
+    """Push known faces to ``urls`` (default: every connected ML node)."""
     payload = [
         {"identity": entry["identity"], "embedding": entry["embedding"]}
         for entry in (embeddings or [])
     ]
-    urls = known_ml_base_urls()
+    urls = known_ml_base_urls() if urls is None else list(urls)
     if not urls:
         raise MLServiceError(
             "ML service is not configured. Set ML_SERVICE_URL or add an active ML RemoteServer.",

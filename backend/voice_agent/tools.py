@@ -758,7 +758,7 @@ TOOLS: list[Tool] = [
             {
                 "camera_ids": {"type": "array", "items": {"type": "integer"}},
                 "area_query": {"type": "string", "description": "Place words used to find cameras, e.g. 'main gate'."},
-                "class_names": {"type": "array", "items": {"type": "string"}, "description": "e.g. person, cell phone, phone_use, crowd"},
+                "class_names": {"type": "array", "items": {"type": "string"}, "description": "e.g. person, cell phone, phone_detected (phone_use on older events), crowd"},
                 "text": {"type": "string", "description": "Staff name, personal number or person code."},
                 "alerts_only": {"type": "boolean"},
                 "last_minutes": {"type": "integer"},

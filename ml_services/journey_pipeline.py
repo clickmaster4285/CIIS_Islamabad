@@ -1,4 +1,4 @@
-"""Per-camera person journey pipeline: YOLO (person + cell phone) + ByteTrack + Face + ReID."""
+"""Per-camera person journey pipeline: YOLO (person) + ByteTrack + Face + ReID."""
 
 from __future__ import annotations
 
@@ -18,27 +18,12 @@ from camera_byte_tracker import CameraByteTrackerPool
 from face_recognizer import KnownFaceDB, is_unknown_label
 from inference_engine import (
     PERSON_CLASS_ID,
-    PHONE_CLASS_ID,
-    PHONE_CLASS_NAME,
-    PHONE_MIN_CONF,
-    detect_phones,
     get_face_db,
-    get_phone_model,
     get_yolo_coco_model,
     gpu_predict_lock,
     resolve_ml_device,
 )
 from live_stream import get_live_manager
-from phone_use import mark_phone_users
-
-
-def _journey_phone_model() -> bool:
-    """Journey frames use COCO "cell phone" from the same person predict (free). The live
-    pipeline already runs the big phone model; running it here too doubled the GPU load.
-    ML_JOURNEY_PHONE_MODEL=true switches journeys to the phone model as well."""
-    if os.getenv("ML_JOURNEY_PHONE_MODEL", "false").strip().lower() not in ("1", "true", "yes"):
-        return False
-    return get_phone_model() is not None
 from reid_extractor import extract_reid_embedding, reid_model_name
 
 logger = logging.getLogger(__name__)
@@ -145,7 +130,7 @@ class JourneyCameraPipeline:
         return frame
 
     def _detect_person_tracks(self, frame: np.ndarray) -> list[dict[str, Any]]:
-        """Tracked people; a person holding a phone has using_phone / phone_conf / phone_bbox."""
+        """Tracked people (phones are detected by the live pipeline, not here)."""
         if self._coco is None:
             return []
 
@@ -162,12 +147,11 @@ class JourneyCameraPipeline:
                 # Must match the live detector's precision: the COCO model is shared, and
                 # Ultralytics rebuilds its predictor (deepcopy + reload) whenever quantize differs.
                 half=self._device != "cpu",
-                classes=[PERSON_CLASS_ID] if _journey_phone_model() else [PERSON_CLASS_ID, PHONE_CLASS_ID],
+                classes=[PERSON_CLASS_ID],
                 verbose=False,
             )
         get_live_metrics().record_model("journey_coco", latency=time.perf_counter() - t1, lock_wait=t1 - t0)
         people: list[dict[str, Any]] = []
-        phones: list[dict[str, Any]] = []
         if not results:
             return []
         boxes = results[0].boxes
@@ -177,21 +161,11 @@ class JourneyCameraPipeline:
             cls_id = int(box.cls[0].item()) if box.cls is not None else -1
             xyxy = [int(v) for v in box.xyxy[0].tolist()]
             conf = float(box.conf[0].item()) if box.conf is not None else 0.0
-            if cls_id == PHONE_CLASS_ID:
-                if conf >= PHONE_MIN_CONF:
-                    phones.append(
-                        {"bbox": xyxy, "confidence": conf, "class_name": PHONE_CLASS_NAME,
-                         "class_id": PHONE_CLASS_ID, "label": PHONE_CLASS_NAME}
-                    )
+            if cls_id != PERSON_CLASS_ID:
                 continue
             people.append(
                 {"bbox": xyxy, "confidence": conf, "class_name": "person", "class_id": 0, "label": "person"}
             )
-        if _journey_phone_model():
-            t2 = time.perf_counter()
-            phones = detect_phones(frame)
-            get_live_metrics().record_model("journey_phone", latency=time.perf_counter() - t2)
-        mark_phone_users(people + phones)
         tracked = self._byte_trackers.assign_track_ids(self.camera_key, people, frame)
         out: list[dict[str, Any]] = []
         for det in tracked:
@@ -204,28 +178,8 @@ class JourneyCameraPipeline:
                 "confidence": float(det.get("confidence") or 0.0),
                 "class_name": "person",
             }
-            if det.get("using_phone"):
-                item["using_phone"] = True
-                item["phone_conf"] = det.get("phone_conf")
-                item["phone_bbox"] = det.get("phone_bbox")
             out.append(item)
         return out
-
-    @staticmethod
-    def _phone_detections(det: dict[str, Any]) -> list[dict[str, Any]]:
-        """The phone this person is using, as an observation detection ([] if none)."""
-        if not det.get("using_phone"):
-            return []
-        conf = float(det.get("phone_conf") or 0.0)
-        return [
-            {
-                "class_name": PHONE_CLASS_NAME,
-                "label": PHONE_CLASS_NAME,
-                "confidence": conf,
-                "bbox": list(det.get("phone_bbox") or []),
-                "using_phone": True,
-            }
-        ]
 
     def _ensure_face_identity(
         self,
@@ -311,13 +265,11 @@ class JourneyCameraPipeline:
                 if reid_emb:
                     state.add_reid(reid_emb)
 
-            phones = self._phone_detections(det)
-
             if not state.posted:
                 # The first post decides the global identity — only with a stable, averaged appearance.
                 enough = len(state.reid_samples) >= self._min_reid_samples or bool(state.face_embedding)
                 waited = now - state.first_seen >= self._first_post_max_wait and len(state.reid_samples) > 0
-                if not (enough or waited or phones):
+                if not (enough or waited):
                     continue
             if now - state.last_posted >= self._post_interval:
                 state.last_posted = now
@@ -335,8 +287,7 @@ class JourneyCameraPipeline:
                         "reid_model": reid_model_name() if state.reid_embedding else "",
                         "face_label": state.face_label,
                         "face_match_score": state.face_match_score,
-                        "detections": phones,
-                        "using_phone": bool(phones),
+                        "detections": [],
                         "zone": self.zone,
                         "camera_name": self.name,
                     }
@@ -367,7 +318,6 @@ class JourneyCameraPipeline:
                         "face_label": state.face_label,
                         "face_match_score": state.face_match_score,
                         "detections": [],
-                        "using_phone": False,
                         "zone": self.zone,
                         "camera_name": self.name,
                     }

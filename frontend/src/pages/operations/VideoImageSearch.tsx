@@ -14,6 +14,8 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Progress } from "@/components/ui/progress"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { NvrRecordingSearch } from "@/components/video-search/nvr-recording-search"
 import { toast } from "@/hooks/use-toast"
 import { resolveMediaUrl } from "@/lib/cameras-api"
 import { searchImageInVideo, type VideoSearchResponse } from "@/lib/ml-api"
@@ -117,9 +119,18 @@ export default function VideoImageSearchPage() {
   return (
     <ModulePageLayout
       title="Find in Video"
-      description="Upload a photo and a video. The model finds that person or object, marks the time, and cuts a 2–5 second clip."
+      description="Upload a photo, then search the NVR recordings of chosen cameras and times, or an uploaded video. The model finds that person or object, marks the time, and cuts a 2–5 second clip."
       breadcrumbs={[{ label: "AI Analytics", href: ROUTES.ANALYTICS_DASHBOARD }, { label: "Find in Video" }]}
     >
+      <Tabs defaultValue="nvr" className="space-y-4">
+        <TabsList>
+          <TabsTrigger value="nvr">NVR recordings</TabsTrigger>
+          <TabsTrigger value="upload">Uploaded video</TabsTrigger>
+        </TabsList>
+        <TabsContent value="nvr">
+          <NvrRecordingSearch />
+        </TabsContent>
+        <TabsContent value="upload">
       <div className="grid gap-6 lg:grid-cols-[minmax(0,380px)_1fr]">
         <Card>
           <CardHeader>
@@ -304,6 +315,8 @@ export default function VideoImageSearchPage() {
           )}
         </div>
       </div>
+        </TabsContent>
+      </Tabs>
     </ModulePageLayout>
   )
 }

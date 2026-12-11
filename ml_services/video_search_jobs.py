@@ -7,12 +7,17 @@ upload folders under tmp/video_search are deleted (orphans from earlier runs too
 
 from __future__ import annotations
 
+import json
+import multiprocessing
 import os
 import shutil
+import sys
 import threading
 import time
 import uuid
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FutureTimeout
+from concurrent.futures.process import BrokenProcessPool
 from pathlib import Path
 from typing import Any
 
@@ -36,6 +41,99 @@ MAX_CONCURRENT_JOBS = max(1, int(_env_float("ML_VIDEO_SEARCH_MAX_JOBS", 2)))
 _PRUNE_EVERY_SEC = 60.0
 _last_prune = 0.0
 _EXECUTOR = ThreadPoolExecutor(max_workers=MAX_CONCURRENT_JOBS, thread_name_prefix="video-search")
+
+# ---- search worker process ----------------------------------------------------------------------
+# On DirectML (Windows) every ONNX model in this process shares one lock (ort_tuning), so a search
+# waits behind the live cameras' models: ~6 s per sampled frame instead of ~0.45 s. A separate
+# process has its own GPU context and no such lock. On CUDA there is no lock, so searches stay
+# in-process there (no second copy of the models in GPU memory).
+_POOL = None
+_POOL_GUARD = threading.Lock()
+
+
+def use_worker_process() -> bool:
+    raw = os.getenv("ML_VIDEO_SEARCH_PROCESS", "auto").strip().lower()
+    if raw in ("1", "true", "yes", "on"):
+        return True
+    if raw in ("0", "false", "no", "off"):
+        return False
+    return sys.platform == "win32"
+
+
+def _worker_pool():
+    global _POOL
+    with _POOL_GUARD:
+        if _POOL is None:
+            _POOL = ProcessPoolExecutor(max_workers=1, mp_context=multiprocessing.get_context("spawn"))
+        return _POOL
+
+
+def _drop_worker_pool() -> None:
+    global _POOL
+    with _POOL_GUARD:
+        pool, _POOL = _POOL, None
+    if pool is not None:
+        pool.shutdown(wait=False, cancel_futures=True)
+
+
+def _write_progress(path: str, pct: int, message: str) -> None:
+    tmp = f"{path}.tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump({"progress": int(pct), "message": str(message)}, fh)
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
+def _search_in_worker(image_path: str, video_path: str, kwargs: dict[str, Any], progress_path: str) -> dict[str, Any]:
+    """Runs in the worker process (models load there once and stay loaded)."""
+    from video_search import search_video_path
+
+    return search_video_path(
+        Path(image_path).read_bytes(),
+        video_path,
+        progress_cb=lambda pct, message: _write_progress(progress_path, pct, message),
+        **kwargs,
+    )
+
+
+def _search(job_id: str, image_path: str, video_path: str, kwargs: dict[str, Any], progress_cb) -> dict[str, Any]:
+    if not use_worker_process():
+        from video_search import search_video_path
+
+        return search_video_path(Path(image_path).read_bytes(), video_path, progress_cb=progress_cb, **kwargs)
+
+    progress_path = str(Path(image_path).parent / f"progress_{job_id}.json")
+    try:
+        future = _worker_pool().submit(_search_in_worker, image_path, video_path, kwargs, progress_path)
+    except BrokenProcessPool:
+        _drop_worker_pool()
+        future = _worker_pool().submit(_search_in_worker, image_path, video_path, kwargs, progress_path)
+    last = None
+    try:
+        while True:
+            try:
+                return future.result(timeout=1.0)
+            except FutureTimeout:
+                pass
+            except BrokenProcessPool as exc:
+                _drop_worker_pool()  # the next job starts a fresh worker
+                raise RuntimeError("The search worker stopped unexpectedly. Please run the search again.") from exc
+            try:
+                with open(progress_path, encoding="utf-8") as fh:
+                    row = json.load(fh)
+            except (OSError, ValueError):
+                continue
+            key = (row.get("progress"), row.get("message"))
+            if key != last:
+                last = key
+                progress_cb(int(row.get("progress") or 0), str(row.get("message") or ""))
+    finally:
+        try:
+            os.remove(progress_path)
+        except OSError:
+            pass
 
 
 def _inside_tmp(path: Path | None) -> bool:
@@ -186,21 +284,20 @@ def _run_job(
 ) -> None:
     _patch(job_id, status="running", progress=3, message="Loading query image")
     try:
-        from video_search import search_video_path
-
-        image_bytes = Path(image_path).read_bytes()
-
         def progress_cb(pct: int, message: str) -> None:
             _patch(job_id, status="running", progress=int(pct), message=message)
 
-        result = search_video_path(
-            image_bytes,
+        result = _search(
+            job_id,
+            image_path,
             video_path,
-            face_threshold=face_threshold,
-            reid_threshold=reid_threshold,
-            sample_fps=sample_fps,
-            clip_seconds=clip_seconds,
-            progress_cb=progress_cb,
+            {
+                "face_threshold": face_threshold,
+                "reid_threshold": reid_threshold,
+                "sample_fps": sample_fps,
+                "clip_seconds": clip_seconds,
+            },
+            progress_cb,
         )
         _patch(job_id, status="done", progress=100, message="Done", result=result, error=None)
     except Exception as exc:

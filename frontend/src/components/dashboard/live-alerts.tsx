@@ -27,8 +27,8 @@ type LiveAlertItem = {
 function alertTitle(className: string): string {
   const cls = (className || "").toLowerCase()
   if (cls === "crowd") return "Crowd Alert"
-  // "cell phone" detections / persons flagged using_phone
-  if (cls.includes("phone")) return "Using Phone"
+  // "cell phone" detections / "phone_detected" alerts (older: "phone_use")
+  if (cls.includes("phone")) return "Mobile Phone Detected"
   const pretty = (className || "").trim().replace(/[_-]+/g, " ")
   if (!pretty) return "Security Alert"
   return `${pretty.replace(/\b\w/g, (c) => c.toUpperCase())} Alert`

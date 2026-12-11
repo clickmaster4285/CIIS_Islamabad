@@ -1,6 +1,7 @@
 """
-Live RTSP streams: people (tracking, face recognition, attendance) and cell phones
-(who is using a phone). One YOLO detector limited to person + cell phone, plus pose.
+Live RTSP streams: people (tracking, face recognition, attendance) and mobile phones.
+People: one YOLO detector limited to person, plus pose. Phones (phone_detection cameras):
+the ScreenGuard YOLO11x ONNX detector with desk-mouse veto (phone_detector.py).
 Each camera's purposes decide what runs on its feed.
 
 Shared Camera Session ingest (one decode per camera):
@@ -53,17 +54,11 @@ from face_track_gate import FaceTrackGate, is_face_target
 from inference_engine import (
     ALLOWED_COCO_CLASS_IDS,
     PERSON_CLASS_ID,
-    PHONE_CLASS_ID,
-    PHONE_IMGSZ,
-    PHONE_MIN_CONF,
     get_cuda_status,
     get_face_db,
-    get_phone_model,
     get_yolo_coco_model,
     model_predict_lock,
-    parse_phone_result,
     parse_yolo_result,
-    phone_class_ids,
     resolve_coco_weights_path,
     resolve_ml_device,
 )
@@ -72,7 +67,7 @@ from motion_clips import MotionClipRecorder
 from motion_state import MotionRegistry
 from pose_estimator import POSE_CONF, POSE_IMGSZ, attach_poses, get_pose_model, is_person, parse_pose_result
 from object_identity import face_bbox_key, face_result_from_detection, get_object_identity_registry
-from phone_use import PhoneUseHold, is_phone, mark_phone_users
+from phone_detector import PhoneAlertState, get_phone_detector, is_phone
 
 
 def build_rtsp_url(
@@ -1140,11 +1135,10 @@ def draw_detections(frame: np.ndarray, detections: list[dict[str, Any]], label_s
             or name.lower().startswith("unknown")
             or bool(_OBJECT_ID_LABEL.match(name))
         )
-        is_alert = bool(det.get("alert")) or bool(det.get("using_phone"))
-        if is_alert:
+        if is_phone(det):
+            color = (0, 0, 255)  # phone detected: red
+        elif det.get("alert"):
             color = (0, 0, 255)
-        elif is_phone(det):
-            color = (255, 0, 255)
         elif is_unknown:
             color = (0, 140, 255)
         else:
@@ -1155,8 +1149,10 @@ def draw_detections(frame: np.ndarray, detections: list[dict[str, Any]], label_s
         if det.get("motion_path"):
             draw_motion_path(output, det["motion_path"], max(2, box_thickness + 1))
         posture_word = str(det.get("posture") or "").strip()
-        phone_word = " USING PHONE" if det.get("using_phone") else ""
-        label = f"{_overlay_text(det)} {conf:.2f}{' ' + posture_word if posture_word else ''}{phone_word}".strip()
+        if is_phone(det):
+            label = f"PHONE {conf:.2f}"
+        else:
+            label = f"{_overlay_text(det)} {conf:.2f}{' ' + posture_word if posture_word else ''}".strip()
         (text_w, text_h), baseline = cv2.getTextSize(label, font, font_scale, thickness)
         text_x = int(x1)
         text_y = max(text_h + 4, int(y1) - 4)
@@ -1216,8 +1212,8 @@ def filter_enrolled_staff_detections(detections: list[dict[str, Any]]) -> list[d
         if det.get("alert"):
             kept.append(det)
             continue
-        # Always keep phones and people using one
-        if is_phone(det) or det.get("using_phone"):
+        # Always keep phones
+        if is_phone(det):
             kept.append(det)
             continue
         cls = str(det.get("class_name") or det.get("label") or "").strip().lower()
@@ -1266,9 +1262,6 @@ def filter_detections_for_purposes(
             if phones_on:
                 kept.append(det)
         elif cls in ("person", "face") or label in ("person", "face"):
-            if not phones_on:
-                for key in ("using_phone", "phone_conf", "phone_bbox"):
-                    det.pop(key, None)
             kept.append(det)
     return kept
 
@@ -1423,8 +1416,8 @@ class LiveStreamManager:
         self._face_db: KnownFaceDB | None = None
         self._coco_model = None
         self._pose_model = None
-        self._phone_model = None  # stage-1 face/phone detector (None = COCO cell phone)
-        self._phone_hold = PhoneUseHold()
+        self._phone_detector = None  # ScreenGuard YOLO11x ONNX (phone_detector.py)
+        self._phone_alerts = PhoneAlertState()
         self._device: str | int = 0
         self._conf = 0.12
         self._iou = 0.45
@@ -1570,7 +1563,7 @@ class LiveStreamManager:
             self._object_identity.forget_camera(key)
         except Exception as exc:
             print(f"[live] identity reset failed [{key}]: {exc}")
-        self._phone_hold.clear_camera(key)
+        self._phone_alerts.clear_camera(key)
         # Release shared ingest (one FFmpeg per camera) — do not stop stream twice.
         try:
             from camera_session import get_camera_session_manager
@@ -1858,7 +1851,7 @@ class LiveStreamManager:
 
                 self._coco_model = get_yolo_coco_model()
                 self._pose_model = get_pose_model()
-                self._phone_model = get_phone_model()
+                self._phone_detector = get_phone_detector()
                 if self._coco_model is None:
                     print("[live] YOLO model unavailable.")
                     return
@@ -1906,7 +1899,7 @@ class LiveStreamManager:
                     f"osd_enrolled_staff_only={self._osd_enrolled_staff_only}, "
                     f"rtsp_decode={_rtsp_decode_backend()}, "
                     f"yolo={coco_weights} (person), "
-                    f"phone={'stage-1 model' if self._phone_model is not None else 'COCO cell phone'}, "
+                    f"phone={'ScreenGuard YOLO11x ONNX' if self._phone_detector is not None else 'OFF (model missing)'}, "
                     f"pose={'on' if self._pose_model is not None else 'off'})"
                 )
             except Exception as exc:
@@ -1976,7 +1969,7 @@ class LiveStreamManager:
             "inference_device": self._device,
             "coco_model_loaded": self._coco_model is not None,
             "pose_model_loaded": self._pose_model is not None,
-            "phone_model_loaded": self._phone_model is not None,
+            "phone_model_loaded": self._phone_detector is not None,
             "general_model_loaded": self._coco_model is not None,
             "infer_workers": self._infer_workers,
             "camera_count": len(cameras),
@@ -2302,11 +2295,9 @@ class LiveStreamManager:
             # No (valid) purposes registered yet → run nothing
             return {"coco": False, "coco_classes": [], "recognize_faces": False, "phones": False, "purposes": []}
         phones = _PHONE_PURPOSE in purposes
-        # Phones come from the phone model; COCO "cell phone" only when it is not loaded.
-        coco_ids = {PERSON_CLASS_ID} | ({PHONE_CLASS_ID} if phones and self._phone_model is None else set())
         return {
             "coco": True,
-            "coco_classes": sorted(coco_ids),
+            "coco_classes": [PERSON_CLASS_ID],
             "recognize_faces": bool(purposes & _FACE_PURPOSES),
             "phones": phones,
             "purposes": sorted(purposes),
@@ -2382,21 +2373,18 @@ class LiveStreamManager:
                 _step("pose")
 
         detections = coco_detections
-        if pipeline.get("phones"):
-            if self._phone_model is not None:
-                results = self._predict(
-                    self._phone_model,
-                    infer_frame,
-                    min_conf=PHONE_MIN_CONF,
-                    classes=phone_class_ids(self._phone_model),
-                    imgsz=PHONE_IMGSZ,
-                    tag="phone",
-                )
-                detections.extend(parse_phone_result(results[0], sx=sx, sy=sy))
-                _step("phone_model")
-            # Needs pose keypoints (attached above) for hand / face distance.
-            mark_phone_users(detections)
-            _step("phone_use")
+        if pipeline.get("phones") and self._phone_detector is not None:
+            # Full ingest frame (not the resized infer frame): the mouse-veto crops need detail.
+            t_phone = time.perf_counter()
+            try:
+                phones, _vetoed = self._phone_detector.detect(frame)
+            except Exception as exc:
+                print(f"[phone] detect error [{camera_key}]: {exc}")
+                phones = []
+            self._metrics.record_model("phone", images=1, latency=time.perf_counter() - t_phone)
+            # Reported after ML_PHONE_STREAK_ON frames in a row; held (stale) for STREAK_OFF.
+            detections.extend(self._phone_alerts.apply(camera_key, phones))
+            _step("phone_screenguard")
 
         if self._osd_filter:
             h, w = frame.shape[:2]
@@ -2417,8 +2405,6 @@ class LiveStreamManager:
         _step("filters")
         detections = self._byte_trackers.assign_track_ids(camera_key, detections, frame)
         _step("bytetrack")
-        if pipeline.get("phones"):
-            self._phone_hold.apply(camera_key, detections)
         if gate_faces:
             self._face_gate.label(camera_key, frame, detections, self._face_db)
             # Identity step reuses these results instead of running face recognition again.
@@ -2748,8 +2734,6 @@ class LiveStreamManager:
                 if class_filter:
                     item["coco_classes"] = frozenset(class_filter)
                     groups["coco"].append(item)
-            if pipeline.get("phones") and self._phone_model is not None:
-                groups.setdefault("phone", []).append(item)
 
         if groups["coco"]:
             union: set[int] = set()
@@ -2780,18 +2764,6 @@ class LiveStreamManager:
                 )
                 for item, r in zip(pose_items, results):
                     item["pre"]["pose"] = r
-
-        if groups.get("phone"):
-            results = self._predict_batch(
-                self._phone_model,
-                [i["infer_frame"] for i in groups["phone"]],
-                min_conf=PHONE_MIN_CONF,
-                classes=phone_class_ids(self._phone_model),
-                imgsz=PHONE_IMGSZ,
-                tag="phone",
-            )
-            for item, r in zip(groups["phone"], results):
-                item["pre"]["phone"] = r
 
     def _batched_post(self, item: dict[str, Any], claimed_at: float) -> None:
         """CPU side for one camera: parse / faces / tracking / identity / publish."""

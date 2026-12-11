@@ -34,6 +34,7 @@ ml_services/models/**/*.pth
 
 # Media / build
 backend/media/
+backend/.media_thumbs/
 backend/staticfiles/
 frontend/dist/
 frontend/build/

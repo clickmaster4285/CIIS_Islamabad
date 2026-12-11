@@ -792,6 +792,7 @@ class AttendanceSerializer(serializers.ModelSerializer):
             "source",
             "notes",
             "image",
+            "check_out_image",
             "video",
             "location_code",
             "created_at",

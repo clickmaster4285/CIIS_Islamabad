@@ -12,6 +12,7 @@ import numpy as np
 
 import object_identity
 from inference_engine import parse_yolo_result
+from phone_detector import _phone_det
 from object_identity import ObjectIdentityRegistry, face_bbox_key, face_result_from_detection
 
 
@@ -67,8 +68,8 @@ def yolo_result():
             _Box(0, 0.9, [10, 10, 60, 120]),  # Alice
             _Box(0, 0.8, [150, 20, 200, 140]),  # unknown:U0007 (real UnknownFaceCache id format)
             _Box(0, 0.7, [400, 30, 450, 160]),  # no face
-            _Box(2, 0.85, [500, 200, 620, 260]),  # car: not detected any more (person + phone only)
-            _Box(67, 0.80, [700, 200, 720, 240]),  # cell phone (no face work)
+            _Box(2, 0.85, [500, 200, 620, 260]),  # car: not detected any more (person only)
+            _Box(67, 0.80, [700, 200, 720, 240]),  # COCO cell phone: dropped (phone_detector.py finds phones)
         ]
     )
 
@@ -86,6 +87,7 @@ class FaceDedupeTests(unittest.TestCase):
         db = FakeFaceDB()
         reg = ObjectIdentityRegistry(counter_file=f"{tempfile.mkdtemp(prefix='dedupe-')}/c.json")
         dets = parse_yolo_result(self.frame, yolo_result(), recognize_faces=True, model_tag="coco", face_db=db)
+        dets.append(_phone_det([650, 200, 670, 240], 0.8))  # from the ScreenGuard phone detector
         pass1_calls = db.calls
         face_results = {}
         if dedupe:
@@ -119,8 +121,9 @@ class FaceDedupeTests(unittest.TestCase):
         self.assertEqual(by_x[150]["face_identity_key"], "face:unknown:u0007")
         self.assertNotIn("face_identity_key", by_x[400])
         self.assertNotIn(500, by_x)  # vehicles are dropped at parse time
-        self.assertNotIn("global_object_id", by_x[700])  # phones get no global identity
-        self.assertNotIn("face_identity_key", by_x[700])
+        self.assertNotIn(700, by_x)  # COCO phones too: the person model reports people only
+        self.assertNotIn("global_object_id", by_x[650])  # phones get no global identity
+        self.assertNotIn("face_identity_key", by_x[650])
 
     def test_unmatched_box_still_recognised(self):
         """A person box that pass 1 did not see (e.g. custom-model face) still gets pass 2."""

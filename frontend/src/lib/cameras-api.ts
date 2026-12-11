@@ -592,9 +592,6 @@ export async function fetchMlLiveDetections(cameraId: number): Promise<{
     alert?: boolean;
     track_id?: number | null;
     person_qr?: string | null;
-    /** Person detections only: true when the person is holding / using a phone. */
-    using_phone?: boolean;
-    phone_conf?: number;
   }>;
   count: number;
   frame_width?: number;

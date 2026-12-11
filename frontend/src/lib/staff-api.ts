@@ -180,6 +180,16 @@ export function hasStaffProfileImage(profileImage: string | null | undefined): b
 }
 
 /** Same-origin /media/... so the Vite proxy can send the auth cookie. */
+/**
+ * Small server-side copy of a protected /media/ image (``?w=`` on the media view).
+ * Lists and avatars must not pull full 1920x1080 photos (~550 KB each, never cached).
+ */
+export function withMediaThumbWidth(url: string | undefined, width: number): string | undefined {
+  if (!url || url.startsWith("data:") || !url.includes("/media/")) return url
+  if (/[?&]w=\d+/.test(url)) return url
+  return `${url}${url.includes("?") ? "&" : "?"}w=${Math.round(width)}`
+}
+
 export function resolveStaffProfileImageUrl(
   profileImage: string | null | undefined
 ): string | undefined {

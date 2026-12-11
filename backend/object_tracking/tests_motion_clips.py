@@ -273,37 +273,42 @@ class AlertTests(MotionClipTestBase):
         self.assertIsNotNone(store_clip(meta, b"v", b"poster"))
         self.assertFalse(DetectionEvent.objects.exists())
 
-    def test_same_spot_phone_use_alerted_once(self):
-        from cameras.detection_utils import maybe_emit_phone_use_alerts
+    def test_same_spot_phone_alerted_once(self):
+        from cameras.detection_utils import maybe_emit_phone_alerts
         from cameras.models import DetectionEvent
 
         camera = self.phone_camera()
-        user = {
-            "class_name": "person", "label": "unknown", "model": "coco", "confidence": 0.8,
-            "using_phone": True, "phone_conf": 0.6, "bbox": [587, 303, 720, 434],
+        phone = {
+            "class_name": "cell phone", "label": "cell phone", "model": "phone", "confidence": 0.6,
+            "bbox": [587, 303, 720, 434],
         }
-        self.assertEqual(maybe_emit_phone_use_alerts(camera, [user]), 1)
-        self.assertEqual(maybe_emit_phone_use_alerts(camera, [user]), 0)  # same episode
-        self.assertEqual(maybe_emit_phone_use_alerts(camera, []), 0)  # flicker: gone one poll
-        self.assertEqual(maybe_emit_phone_use_alerts(camera, [dict(user, bbox=[586, 307, 719, 435])]), 0)
-        moved = dict(user, bbox=[100, 100, 200, 200])
-        maybe_emit_phone_use_alerts(camera, [])
-        self.assertEqual(maybe_emit_phone_use_alerts(camera, [moved]), 1)
+        self.assertEqual(maybe_emit_phone_alerts(camera, [phone]), 1)
+        self.assertEqual(maybe_emit_phone_alerts(camera, [phone]), 0)  # same episode
+        self.assertEqual(maybe_emit_phone_alerts(camera, []), 0)  # flicker: gone one poll
+        self.assertEqual(maybe_emit_phone_alerts(camera, [dict(phone, bbox=[586, 307, 719, 435])]), 0)
+        moved = dict(phone, bbox=[100, 100, 200, 200])
+        maybe_emit_phone_alerts(camera, [])
+        self.assertEqual(maybe_emit_phone_alerts(camera, [moved]), 1)
         alerts = DetectionEvent.objects.filter(is_alert=True)
         self.assertEqual(alerts.count(), 2)
         ev = alerts.first()
-        self.assertEqual(ev.class_name, "phone_use")
-        self.assertTrue(ev.label.startswith("Phone in use @ Gate"))
+        self.assertEqual(ev.class_name, "phone_detected")
+        self.assertTrue(ev.label.startswith("Mobile phone detected @ Gate"))
         self.assertAlmostEqual(ev.confidence, 0.6)
 
-    def test_phone_use_needs_phone_detection_purpose_and_flag(self):
-        from cameras.detection_utils import maybe_emit_phone_use_alerts
+    def test_phone_alert_needs_phone_detection_purpose_and_a_phone(self):
+        from cameras.detection_utils import maybe_emit_phone_alerts
 
-        user = {"class_name": "person", "confidence": 0.8, "using_phone": True, "phone_conf": 0.6, "bbox": FROM}
-        self.assertEqual(maybe_emit_phone_use_alerts(self.camera, [user]), 0)  # face_recognition only
+        phone = {"class_name": "cell phone", "confidence": 0.6, "bbox": FROM}
+        self.assertEqual(maybe_emit_phone_alerts(self.camera, [phone]), 0)  # face_recognition only
         camera = self.phone_camera()
-        self.assertEqual(maybe_emit_phone_use_alerts(camera, [dict(user, using_phone=False)]), 0)
-        self.assertEqual(maybe_emit_phone_use_alerts(camera, [dict(user, phone_conf=0.05)]), 0)
+        # A person alone is not a phone alert any more (no "using_phone" logic)
+        person = {"class_name": "person", "confidence": 0.9, "using_phone": True, "bbox": FROM}
+        self.assertEqual(maybe_emit_phone_alerts(camera, [person]), 0)
+        self.assertEqual(maybe_emit_phone_alerts(camera, [dict(phone, confidence=0.1)]), 0)  # below 0.20
+        # A stale (held-over) box never opens an alert
+        self.assertEqual(maybe_emit_phone_alerts(camera, [dict(phone, stale=True)]), 0)
+        self.assertEqual(maybe_emit_phone_alerts(camera, [dict(phone, confidence=0.22)]), 1)
 
     def test_filter_keeps_only_people_and_phones(self):
         from cameras.detection_utils import filter_detections_for_camera

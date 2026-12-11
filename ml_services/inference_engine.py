@@ -1,4 +1,6 @@
-"""Shared YOLO (person + cell phone) + face inference for API and scripts."""
+"""Shared YOLO (person) + face inference for API and scripts.
+
+Phones are detected by phone_detector.py (ScreenGuard YOLO11x ONNX), not here."""
 from __future__ import annotations
 
 import contextlib
@@ -21,11 +23,7 @@ BASE_DIR = Path(__file__).resolve().parent
 WEIGHTS_DIR = BASE_DIR / "runs" / "train" / "stage3_finetune3" / "weights"
 
 # People: yolo26l.pt (COCO pretrained), person class only.
-# Phones: the phone_worker stage-1 detector (YOLO26x, classes face / phone, 640) trained for
-# phone use — far better on small hand-held phones than COCO "cell phone". COCO class 67 is
-# only the fallback when that model is missing.
 YOLO_WEIGHTS_COCO = WEIGHTS_DIR / "yolo26l.pt"
-PHONE_WEIGHTS_DEFAULT = BASE_DIR / "models" / "phone" / "stage1_face_phone_yolo26x.pt"
 
 # Ultralytics can auto-download these names. Custom trained files must exist on disk.
 ULTRALYTICS_NAMED_WEIGHTS = frozenset(
@@ -49,31 +47,18 @@ ULTRALYTICS_NAMED_WEIGHTS = frozenset(
 )
 
 YOLO_WEIGHTS_ENV = os.getenv("ML_YOLO_WEIGHTS", "").strip()
-PHONE_WEIGHTS_ENV = os.getenv("ML_PHONE_WEIGHTS", "").strip()
 
 PERSON_CLASS_ID = 0
-PHONE_CLASS_ID = 67
-PHONE_CLASS_NAME = "cell phone"
-ALLOWED_COCO_CLASS_IDS: frozenset[int] = frozenset({PERSON_CLASS_ID, PHONE_CLASS_ID})
-ALLOWED_COCO_CLASS_NAMES = frozenset({"person", PHONE_CLASS_NAME})
-try:
-    PHONE_MIN_CONF = float(os.getenv("ML_PHONE_CONF", "0.30"))
-except ValueError:
-    PHONE_MIN_CONF = 0.30
-try:
-    PHONE_IMGSZ = max(320, int(os.getenv("ML_PHONE_IMGSZ", "640")))
-except ValueError:
-    PHONE_IMGSZ = 640
+ALLOWED_COCO_CLASS_IDS: frozenset[int] = frozenset({PERSON_CLASS_ID})
+ALLOWED_COCO_CLASS_NAMES = frozenset({"person"})
 
 _yolo_coco = None
-_yolo_phone = None
-_phone_load_failed = False
 _face_db: KnownFaceDB | None = None
 _face_db_lock = threading.Lock()
 _warmup_done = False
 _PREDICT_LOCK = threading.Lock()
 # One lock per model getter so concurrent first calls load the weights only once.
-_model_load_locks = {"coco": threading.Lock(), "phone": threading.Lock()}
+_model_load_locks = {"coco": threading.Lock()}
 _cuda_status_cache: tuple[float, dict[str, Any]] | None = None
 _cuda_status_lock = threading.Lock()
 
@@ -347,14 +332,17 @@ def warmup_all_models() -> dict[str, Any]:
     global _warmup_done
     status = get_cuda_status()
     print(f"[ml] Device: {status.get('ml_device')} — {status.get('cuda_device_name') or 'CPU'}")
-    loaders = (("coco", get_yolo_coco_model), ("phone", get_phone_model))
-    for name, loader in loaders:
-        try:
-            model = loader()
-            if model is None:
-                print(f"[ml] {name} weights missing — skipped")
-        except Exception as exc:
-            print(f"[ml] {name} model failed to load: {exc}")
+    try:
+        if get_yolo_coco_model() is None:
+            print("[ml] coco weights missing — skipped")
+    except Exception as exc:
+        print(f"[ml] coco model failed to load: {exc}")
+    try:
+        from phone_detector import get_phone_detector
+
+        get_phone_detector()
+    except Exception as exc:
+        print(f"[ml] phone detector failed to load: {exc}")
     _warmup_done = True
     status["models_warmed"] = True
     return status
@@ -376,94 +364,6 @@ def get_yolo_coco_model():
         except Exception as exc:
             print(f"[ml] COCO YOLO load failed ({weights}): {exc}")
             return None
-
-
-def resolve_phone_weights_path() -> str | None:
-    if PHONE_WEIGHTS_ENV:
-        return _resolve_weights(PHONE_WEIGHTS_ENV)
-    return _resolve_path(PHONE_WEIGHTS_DEFAULT)
-
-
-def get_phone_model():
-    """Stage-1 face/phone detector, or None (then COCO cell phone is used instead)."""
-    global _yolo_phone, _phone_load_failed
-    if _yolo_phone is not None or _phone_load_failed:
-        return _yolo_phone
-    with _model_load_locks["phone"]:
-        if _yolo_phone is not None or _phone_load_failed:
-            return _yolo_phone
-        weights = resolve_phone_weights_path()
-        if not weights:
-            print("[ml] Phone model missing (ML_PHONE_WEIGHTS) — using COCO 'cell phone' instead.")
-            _phone_load_failed = True
-            return None
-        try:
-            model = _load_yolo(weights)
-            names = {int(k): str(v).strip().lower() for k, v in (getattr(model, "names", {}) or {}).items()}
-            phone_ids = [k for k, v in names.items() if v in ("phone", "cell phone", "mobile", "mobile phone")]
-            if not phone_ids:
-                print(f"[ml] {Path(weights).name} has no phone class ({names}) — using COCO 'cell phone'.")
-                _phone_load_failed = True
-                return None
-            model._phone_class_ids = phone_ids  # type: ignore[attr-defined]
-            _yolo_phone = model
-            print(f"[ml] Phone model {Path(weights).name}: classes {names}, phone ids {phone_ids}")
-            return _yolo_phone
-        except Exception as exc:
-            print(f"[ml] Phone model load failed ({weights}): {exc} — using COCO 'cell phone'.")
-            _phone_load_failed = True
-            return None
-
-
-def phone_class_ids(model) -> list[int]:
-    return list(getattr(model, "_phone_class_ids", None) or [])
-
-
-def person_coco_classes() -> list[int]:
-    """COCO classes the person detector runs: + cell phone only when there is no phone model."""
-    return [PERSON_CLASS_ID] if get_phone_model() is not None else [PERSON_CLASS_ID, PHONE_CLASS_ID]
-
-
-def parse_phone_result(result, *, sx: float = 1.0, sy: float = 1.0) -> list[dict[str, Any]]:
-    """Phone-model result -> phone dets in the shared format (class "cell phone", id 67)."""
-    out: list[dict[str, Any]] = []
-    boxes = getattr(result, "boxes", None)
-    if boxes is None:
-        return out
-    names = result.names or {}
-    for box in boxes:
-        cls_id = int(box.cls[0])
-        if str(names.get(cls_id, "")).strip().lower() not in ("phone", "cell phone", "mobile", "mobile phone"):
-            continue
-        confidence = float(box.conf[0])
-        if confidence < PHONE_MIN_CONF:
-            continue
-        x1, y1, x2, y2 = box.xyxy[0].tolist()
-        out.append(
-            {
-                "class_id": PHONE_CLASS_ID,
-                "class_name": PHONE_CLASS_NAME,
-                "label": PHONE_CLASS_NAME,
-                "confidence": round(confidence, 4),
-                "bbox": [int(x1 * sx), int(y1 * sy), int(x2 * sx), int(y2 * sy)],
-                "alert": False,
-                "priority": "high",
-                "model": "phone",
-            }
-        )
-    return out
-
-
-def detect_phones(image: np.ndarray, *, half: bool | None = None) -> list[dict[str, Any]]:
-    """Phones on one image with the phone model ([] when it is not loaded)."""
-    model = get_phone_model()
-    if model is None:
-        return []
-    results = _predict_model(
-        model, image, conf=PHONE_MIN_CONF, iou=0.45, img_size=PHONE_IMGSZ, half=half,
-        classes=phone_class_ids(model),
-    )
-    return parse_phone_result(results[0]) if results else []
 
 
 def get_yolo_general_model():
@@ -549,7 +449,7 @@ def is_allowed_coco_class(cls_id: int, class_name: str) -> bool:
 
 
 def detection_priority(class_name: str, *, alert: bool = False) -> str:
-    """'high' for people and phones (the only classes left), else 'low'."""
+    """'high' for people (the only class this model reports), else 'low'."""
     name = str(class_name or "").strip().lower()
     if alert or name in ALLOWED_COCO_CLASS_NAMES:
         return "high"
@@ -596,7 +496,7 @@ def parse_yolo_result(
     model_tag: str = "coco",
     face_db: KnownFaceDB | None = None,
 ) -> list[dict[str, Any]]:
-    """YOLO result -> person / cell-phone detections (all other classes are dropped)."""
+    """YOLO result -> person detections (all other classes are dropped)."""
     detections: list[dict[str, Any]] = []
     if result.boxes is None:
         return detections
@@ -610,13 +510,10 @@ def parse_yolo_result(
         yolo_name = str(names.get(cls_id, cls_id))
         if not is_allowed_coco_class(cls_id, yolo_name):
             continue
-        is_phone = cls_id == PHONE_CLASS_ID or yolo_name.strip().lower() == PHONE_CLASS_NAME
-        if is_phone and confidence < PHONE_MIN_CONF:
-            continue
         label = yolo_name
         face_meta: dict[str, Any] | None = None
 
-        if not is_phone and recognize_faces and face_db is not None:
+        if recognize_faces and face_db is not None:
             _t_face = time.perf_counter()
             face_meta = face_db.label_detection_detail(frame, cls_id, yolo_name, tuple(bbox))
             get_live_metrics().record_stage("face.call_from_coco_parse", time.perf_counter() - _t_face)
@@ -655,8 +552,8 @@ def run_detection(
     half: bool = False,
     max_det: int = 300,
 ) -> list[dict[str, Any]]:
-    """People + cell phones on one image; people holding a phone get using_phone=True."""
-    from phone_use import mark_phone_users
+    """People (+ face labels) and mobile phones (ScreenGuard phone detector) on one image."""
+    from phone_detector import detect_phones
 
     coco_model = get_yolo_coco_model()
     if coco_model is None:
@@ -671,7 +568,7 @@ def run_detection(
         img_size=img_size,
         half=half,
         max_det=max_det,
-        classes=person_coco_classes(),
+        classes=[PERSON_CLASS_ID],
     ):
         detections.extend(
             parse_yolo_result(
@@ -682,12 +579,13 @@ def run_detection(
                 face_db=face_db,
             )
         )
-    detections.extend(detect_phones(image, half=half))
-    mark_phone_users(detections)
+    detections.extend(detect_phones(image))
     return detections
 
 
 def health_status() -> dict[str, Any]:
+    from phone_detector import status as phone_status
+
     coco_weights = resolve_coco_weights_path()
     db = get_face_db()
     cuda = get_cuda_status()
@@ -701,10 +599,7 @@ def health_status() -> dict[str, Any]:
         "yolo_coco_weights": coco_weights,
         "allowed_coco_class_ids": sorted(ALLOWED_COCO_CLASS_IDS),
         "allowed_coco_class_names": sorted(ALLOWED_COCO_CLASS_NAMES),
-        "phone_min_conf": PHONE_MIN_CONF,
-        "phone_model_available": resolve_phone_weights_path() is not None,
-        "phone_model_weights": resolve_phone_weights_path(),
-        "phone_model_loaded": _yolo_phone is not None,
+        **phone_status(),
         "known_faces": len(db.known),
         "face_matching": db.matching_stats(),
         "face_source": "database",

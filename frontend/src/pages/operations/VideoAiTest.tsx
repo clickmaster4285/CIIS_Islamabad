@@ -32,8 +32,7 @@ function kindBadge(kind: string) {
 }
 
 function hitBadge(hit: VideoAnalyzeHit) {
-  const base = kindBadge(hit.kind)
-  return hit.using_phone && hit.kind !== "phone" ? `${base} · Using phone` : base
+  return kindBadge(hit.kind)
 }
 
 export default function VideoAiTestPage() {
@@ -69,7 +68,7 @@ export default function VideoAiTestPage() {
     if (!person && !phone) {
       toast({
         title: "Select detections",
-        description: "Turn on at least one of Person or Mobile phone use.",
+        description: "Turn on at least one of Person or Mobile phone.",
         variant: "destructive",
       })
       return
@@ -166,7 +165,7 @@ export default function VideoAiTestPage() {
               <label className="flex items-center gap-2 text-sm">
                 <Checkbox checked={phone} onCheckedChange={(v) => setPhone(v === true)} />
                 <Smartphone className="h-4 w-4" />
-                Mobile phone use
+                Mobile phone
               </label>
             </div>
             <Button className="w-full" onClick={() => void runAnalyze()} disabled={running}>
@@ -196,7 +195,7 @@ export default function VideoAiTestPage() {
         <div className="space-y-4">
           {result ? (
             <>
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="grid gap-3 sm:grid-cols-3">
                 <Card>
                   <CardContent className="pt-4">
                     <p className="text-xs text-muted-foreground">Known staff</p>
@@ -215,20 +214,8 @@ export default function VideoAiTestPage() {
                     <p className="text-2xl font-semibold">{result.phones || 0}</p>
                   </CardContent>
                 </Card>
-                <Card>
-                  <CardContent className="pt-4">
-                    <p className="text-xs text-muted-foreground">Phone-use hits</p>
-                    <p className="text-2xl font-semibold">{result.phone_use_hits || 0}</p>
-                  </CardContent>
-                </Card>
               </div>
               <p className="text-xs text-muted-foreground">Length: {formatTime(result.duration_sec || 0)}</p>
-              {result.phone_users?.length ? (
-                <p className="text-sm text-muted-foreground">
-                  Using a phone:{" "}
-                  {result.phone_users.map((u) => (u === "unknown" ? "Unknown person" : u)).join(", ")}
-                </p>
-              ) : null}
               {outputSrc ? (
                 <Card>
                   <CardHeader className="pb-2">
@@ -282,7 +269,7 @@ export default function VideoAiTestPage() {
           ) : (
             <Card>
               <CardContent className="py-16 text-center text-sm text-muted-foreground">
-                Upload a video, choose Person and/or Mobile phone use, then click Run AI.
+                Upload a video, choose Person and/or Mobile phone, then click Run AI.
               </CardContent>
             </Card>
           )}

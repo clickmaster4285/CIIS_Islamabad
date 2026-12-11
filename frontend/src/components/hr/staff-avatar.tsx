@@ -1,6 +1,6 @@
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { cn } from "@/lib/utils"
-import { resolveStaffProfileImageUrl, staffInitials } from "@/lib/staff-api"
+import { resolveStaffProfileImageUrl, staffInitials, withMediaThumbWidth } from "@/lib/staff-api"
 
 type StaffAvatarProps = {
   profileImage?: string | null
@@ -15,7 +15,8 @@ export function StaffAvatar({
   className,
   fallbackClassName,
 }: StaffAvatarProps) {
-  const src = resolveStaffProfileImageUrl(profileImage)
+  // Avatars are small circles: a 160 px copy is sharp on 2x screens and ~10 KB.
+  const src = withMediaThumbWidth(resolveStaffProfileImageUrl(profileImage), 160)
   const initials = staffInitials(fullName)
 
   return (

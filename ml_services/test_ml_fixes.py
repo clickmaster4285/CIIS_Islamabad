@@ -407,3 +407,99 @@ class SearchFaceScaleTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# --------------------------------------------------------------------------- face match pass mark / margin
+class FaceMatchMarginTests(unittest.TestCase):
+    def test_pick_identity_rules(self):
+        from face_recognizer import _pick_identity
+
+        # Below the pass mark -> unknown (weak stranger-vs-staff scores).
+        self.assertEqual(_pick_identity([("person-b", 0.42)], threshold=0.5, margin=0.08)[0], "unknown")
+        # Clear match well above the pass mark and the runner-up -> identified.
+        self.assertEqual(
+            _pick_identity([("person-a", 0.67), ("person-b", 0.30)], threshold=0.5, margin=0.08),
+            ("person-a", 0.67),
+        )
+        # Above the pass mark but too close to another enrolled person -> unknown.
+        self.assertEqual(
+            _pick_identity([("person-a", 0.55), ("person-b", 0.50)], threshold=0.5, margin=0.08)[0], "unknown"
+        )
+        # Several vectors of the SAME person do not count as a runner-up.
+        self.assertEqual(
+            _pick_identity([("person-a", 0.60), ("person-a", 0.58), ("person-b", 0.20)], threshold=0.5, margin=0.08)[0],
+            "person-a",
+        )
+        self.assertEqual(_pick_identity([], threshold=0.5, margin=0.08)[0], "unknown")
+
+    def test_gallery_match_uses_margin(self):
+        import numpy as np
+
+        db = _fake_db()
+        db.match_margin = 0.08
+        db.apply_db_embeddings(
+            [
+                {"identity": "person-a", "embedding": [1.0, 0.0, 0.0]},
+                {"identity": "person-b", "embedding": [0.0, 1.0, 0.0]},
+            ]
+        )
+        clear = np.array([0.9, 0.1, 0.42], dtype=np.float32)  # ~0.90 person-a, ~0.10 person-b
+        self.assertEqual(db._match_feature(clear)[0], "person-a")
+        between = np.array([0.7, 0.7, 0.1], dtype=np.float32)  # ~0.70 for both -> no clear winner
+        self.assertEqual(db._match_feature(between)[0], "unknown")
+
+
+class LargeGalleryMarginTests(unittest.TestCase):
+    """600+ identities × many photos each: FAISS path, exact runner-up, no hard-coded people."""
+
+    def test_large_gallery_identifies_and_rejects_lookalikes(self):
+        import time
+
+        import numpy as np
+        from face_recognizer import _FAISS_AVAILABLE
+
+        rng = np.random.default_rng(7)
+        dim, people, photos = 128, 650, 30
+        centers = rng.normal(size=(people, dim)).astype(np.float32)
+        centers /= np.linalg.norm(centers, axis=1, keepdims=True)
+        rows = []
+        for i in range(people):
+            for _ in range(photos):
+                v = centers[i] + rng.normal(scale=0.03, size=dim).astype(np.float32)
+                rows.append({"identity": f"staff-{i}", "embedding": v.tolist()})
+        # A lookalike pair: staff-1 sits right next to staff-0.
+        twin = centers[0] * 0.98 + rng.normal(scale=0.01, size=dim).astype(np.float32)
+        twin /= np.linalg.norm(twin)
+        rows = [r for r in rows if r["identity"] != "staff-1"]
+        for _ in range(photos):
+            rows.append({"identity": "staff-1", "embedding": (twin + rng.normal(scale=0.005, size=dim)).tolist()})
+
+        db = _fake_db()
+        db.match_margin = 0.08
+        db.faiss_min_embeddings = 500
+        db.apply_db_embeddings(rows)
+        # With faiss installed the index is used; without it (current servers) the vectorised
+        # linear matcher must give the same answers.
+        method_expected = "faiss" if _FAISS_AVAILABLE else "linear"
+        self.assertEqual(db._faiss.ready, _FAISS_AVAILABLE)
+
+        # Every distinct person is found among 650.
+        for i in (5, 123, 400, 649):
+            probe = centers[i] + rng.normal(scale=0.03, size=dim).astype(np.float32)
+            name, score, method = db._match_feature(probe)
+            self.assertEqual((name, method), (f"staff-{i}", method_expected))
+            self.assertGreaterEqual(score, 0.5)
+        # Lookalikes: 30 photos of staff-0 fill the nearest 30 vectors; the runner-up
+        # (staff-1) is still found, so the face is not given to either of them.
+        name, _score, _ = db._match_feature(centers[0])
+        self.assertEqual(name, "unknown")
+        # A stranger nobody enrolled stays unknown.
+        stranger = rng.normal(size=dim).astype(np.float32)
+        self.assertEqual(db._match_feature(stranger)[0], "unknown")
+        # Speed: ~19,500 enrolled vectors must not cost a Python loop per face.
+        db._match_feature(centers[3])  # warm the cached matrix
+        t0 = time.perf_counter()
+        for _ in range(50):
+            db._match_feature(centers[3])
+        per_face_ms = (time.perf_counter() - t0) / 50 * 1000
+        self.assertLess(per_face_ms, 25.0, f"{per_face_ms:.1f} ms per face")

@@ -289,7 +289,7 @@ DATASETS: dict[str, Dataset] = {
     # ---- cameras / surveillance infrastructure
     "detection_events": Dataset(
         "cameras.DetectionEvent",
-        "AI detection events for reports and history (person, face, cell phone, phone-use and crowd alerts…): camera, class, identified staff, confidence, alert.",
+        "AI detection events for reports and history (person, face, cell phone, phone-detected and crowd alerts…): camera, class, identified staff, confidence, alert.",
         "detections.view",
         ("id", "camera__name", "class_name", "label", "employee_name", "personal_number", "confidence", "is_alert",
          "created_at"),

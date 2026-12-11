@@ -203,6 +203,87 @@ def _iter_sampled_frames(
         t_sec += interval
 
 
+def _ffmpeg_decode_enabled() -> bool:
+    return os.getenv("ML_VIDEO_SEARCH_FFMPEG_DECODE", "true").strip().lower() in ("1", "true", "yes", "on")
+
+
+def _probe_size(video_path: str) -> tuple[int, int] | None:
+    exe = _resolve_ffprobe()
+    if not exe:
+        return None
+    try:
+        proc = subprocess.run(
+            [exe, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height",
+             "-of", "csv=p=0:s=x", video_path],
+            capture_output=True, text=True, timeout=30, check=False,
+        )
+        w, h = (int(v) for v in proc.stdout.strip().split("x")[:2])
+        return (w, h) if w > 0 and h > 0 else None
+    except Exception:
+        return None
+
+
+def _iter_ffmpeg_frames(video_path: str, *, duration: float, sample_fps: float, gpu: bool):
+    """Decode the file once, front to back, keeping ``sample_fps`` frames per second.
+
+    Seeking (``_iter_sampled_frames``) re-decodes from the previous keyframe for every sample;
+    on 4K HEVC NVR recordings that is ~1 s per sample. One continuous (NVDEC when available)
+    decode is ~6x cheaper per sampled frame.
+    """
+    from live_stream import _resolve_ffmpeg_path
+
+    exe = _resolve_ffmpeg_path()
+    size = _probe_size(video_path)
+    if not exe or not size:
+        return
+    w, h = size
+    frame_bytes = w * h * 3
+    cmd = [exe, "-nostdin", "-hide_banner", "-loglevel", "error"]
+    if gpu:
+        cmd += ["-hwaccel", "cuda"]
+    cmd += ["-i", video_path]
+    if duration > 0:
+        cmd += ["-t", f"{duration:.2f}"]
+    cmd += ["-an", "-vf", f"fps={sample_fps:.4f}", "-pix_fmt", "bgr24", "-f", "rawvideo", "-"]
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=frame_bytes)
+    try:
+        index = 0
+        while True:
+            buf = proc.stdout.read(frame_bytes) if proc.stdout else b""
+            if len(buf) < frame_bytes:
+                break
+            yield index / sample_fps, np.frombuffer(bytearray(buf), dtype=np.uint8).reshape(h, w, 3)
+            index += 1
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+        try:
+            proc.wait(timeout=10)
+        except Exception:
+            pass
+
+
+def _iter_frames(video_path: str, cap: cv2.VideoCapture, *, fps: float, duration: float, sample_fps: float):
+    """Sampled frames: ffmpeg continuous decode (GPU, then CPU), else OpenCV seeking."""
+    if _ffmpeg_decode_enabled():
+        try:
+            from live_stream import _resolve_ffmpeg_path, _use_nvdec
+
+            exe = _resolve_ffmpeg_path()
+            attempts = ([True] if exe and _use_nvdec(exe) else []) + [False]
+        except Exception:
+            attempts = [False]
+        for gpu in attempts:
+            produced = 0
+            for item in _iter_ffmpeg_frames(video_path, duration=duration, sample_fps=sample_fps, gpu=gpu):
+                produced += 1
+                yield item
+            if produced:
+                return
+            print(f"[video-search] ffmpeg {'GPU' if gpu else 'CPU'} decode produced no frames; trying next decoder")
+    yield from _iter_sampled_frames(cap, fps=fps, duration=duration, sample_fps=sample_fps)
+
+
 def _detect_boxes(frame: np.ndarray, *, class_ids: list[int], conf: float = 0.25) -> list[dict[str, Any]]:
     model = get_yolo_coco_model()
     if model is None:
@@ -430,6 +511,20 @@ def _match_objects_in_frame(
     return best_hit
 
 
+def _passes_strict_thresholds(
+    hit: dict[str, Any], *, is_person: bool, face_threshold: float, reid_threshold: float
+) -> bool:
+    """Verification rule: face matches need +0.02 over the face threshold; object appearance
+    matches +0.02 over the re-ID threshold; person appearance matches keep the re-ID threshold."""
+    score = float(hit.get("score") or 0) + 1e-9  # 0.45 + 0.02 is 0.47000000000000003
+    match_type = str(hit.get("match_type") or "")
+    if "face" in match_type:
+        return score >= face_threshold + 0.02
+    if is_person:
+        return score >= reid_threshold
+    return score >= reid_threshold + 0.02
+
+
 def _verify_hit_at_time(
     cap: cv2.VideoCapture,
     hit: dict[str, Any],
@@ -619,7 +714,8 @@ def search_video_path(
         hits: list[dict[str, Any]] = []
         frames_scanned = 0
         last_t = 0.0
-        for t_sec, frame in _iter_sampled_frames(
+        for t_sec, frame in _iter_frames(
+            video_path,
             cap,
             fps=fps,
             duration=duration,
@@ -667,23 +763,21 @@ def search_video_path(
         if hits:
             if callable(progress_cb):
                 progress_cb(92, "Verifying matches")
+            # Re-reading the same frame and re-running the models (the old _verify_hit_at_time
+            # pass) gives the same scores, at ~1-2 s per hit on 4K. Apply its stricter
+            # thresholds to the scores already computed instead.
             verified: list[dict[str, Any]] = []
             seen_times: set[float] = set()
+            is_person = bool(0 in target_ids and query.get("has_face"))
             for hit in sorted(hits, key=lambda h: float(h["score"]), reverse=True):
                 t_key = round(float(hit["t_sec"]), 1)
                 if t_key in seen_times:
                     continue
                 seen_times.add(t_key)
-                ok_hit = _verify_hit_at_time(
-                    cap,
-                    hit,
-                    query,
-                    face_threshold=face_threshold,
-                    reid_threshold=reid_threshold,
-                    target_ids=target_ids,
-                )
-                if ok_hit is not None:
-                    verified.append(ok_hit)
+                if _passes_strict_thresholds(
+                    hit, is_person=is_person, face_threshold=face_threshold, reid_threshold=reid_threshold
+                ):
+                    verified.append(hit)
             hits = verified
 
         merge_gap = max(2.0, clip_seconds * 1.1)

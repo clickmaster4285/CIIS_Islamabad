@@ -378,6 +378,14 @@ ML_VIDEO_SEARCH_TIMEOUT = int(os.getenv("ML_VIDEO_SEARCH_TIMEOUT", "3600"))
 ML_VIDEO_SEARCH_MAX_BYTES = int(
     os.getenv("ML_VIDEO_SEARCH_MAX_BYTES", str(8 * 1024 * 1024 * 1024))
 )  # 8GB — typical 1-hour CCTV export
+# Find in Video over NVR recordings (ml/nvr_video_search.py). Recordings are pulled in pieces,
+# searched and deleted one piece at a time.
+FIND_IN_NVR_MAX_HOURS = float(os.getenv("FIND_IN_NVR_MAX_HOURS", "24"))
+FIND_IN_NVR_MAX_CAMERAS = int(os.getenv("FIND_IN_NVR_MAX_CAMERAS", "16"))
+FIND_IN_NVR_MAX_CAMERA_HOURS = float(os.getenv("FIND_IN_NVR_MAX_CAMERA_HOURS", "24"))
+FIND_IN_NVR_PIECE_MINUTES = float(os.getenv("FIND_IN_NVR_PIECE_MINUTES", "15"))
+FIND_IN_NVR_MIN_FREE_GB = float(os.getenv("FIND_IN_NVR_MIN_FREE_GB", "5"))
+FIND_IN_NVR_MAX_MATCHES = int(os.getenv("FIND_IN_NVR_MAX_MATCHES", "200"))
 ML_VIDEO_ANALYZE_MAX_BYTES = int(
     os.getenv("ML_VIDEO_ANALYZE_MAX_BYTES", str(1 * 1024 * 1024 * 1024))
 )  # 1GB — Video AI Test uploads
@@ -497,11 +505,13 @@ MOTION_CLIP_MAX_GB = float(os.getenv("MOTION_CLIP_MAX_GB", "200"))
 CROWD_ALERT_ENABLED = os.getenv("CROWD_ALERT_ENABLED", "true").strip().lower() in ("true", "1", "yes")
 CROWD_ALERT_THRESHOLD = int(os.getenv("CROWD_ALERT_THRESHOLD", "10"))
 CROWD_ALERT_MIN_CONFIDENCE = float(os.getenv("CROWD_ALERT_MIN_CONFIDENCE", "0.25"))
-# Same episode technique for phone-use alerts (person using a phone on phone_detection cameras:
+# Same episode technique for phone alerts (mobile phone detected on phone_detection cameras:
 # save once + notify once per episode)
 ALERT_EPISODE_ENABLED = os.getenv("ALERT_EPISODE_ENABLED", "true").strip().lower() in ("true", "1", "yes")
 ALERT_EPISODE_MIN_CONFIDENCE = float(os.getenv("ALERT_EPISODE_MIN_CONFIDENCE", "0.25"))
-# A phone-use alert at the same spot on a camera is raised once per this many hours (0 = off)
+# Phone alerts use the ML phone detector's own floor (ScreenGuard phone_conf 0.20)
+PHONE_ALERT_MIN_CONFIDENCE = float(os.getenv("PHONE_ALERT_MIN_CONFIDENCE", "0.20"))
+# A phone alert at the same spot on a camera is raised once per this many hours (0 = off)
 ALERT_SAME_SPOT_HOURS = float(os.getenv("ALERT_SAME_SPOT_HOURS", "12"))
 
 # Attendance — decision engine. Faces are recognised by the ML node's GPU face engine
@@ -521,7 +531,7 @@ ATTENDANCE_WEBCAM_SIMILARITY_THRESHOLD = float(
     os.getenv("ATTENDANCE_WEBCAM_SIMILARITY_THRESHOLD", "0.45")
 )
 ATTENDANCE_CCTV_SIMILARITY_THRESHOLD = float(
-    os.getenv("ATTENDANCE_CCTV_SIMILARITY_THRESHOLD", "0.38")
+    os.getenv("ATTENDANCE_CCTV_SIMILARITY_THRESHOLD", "0.50")
 )
 # Start the CCTV attendance workers at boot (gunicorn/uvicorn). They poll the ML node's live face
 # tracks of `attendance` cameras — no extra stream or model; off = start them from Attendance Monitor.

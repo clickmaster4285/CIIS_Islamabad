@@ -202,6 +202,111 @@ export async function searchImageInVideo(
   throw new Error("Search timed out. Try a shorter export or lower camera bitrate.");
 }
 
+// ——— Find in Video over NVR recordings ———
+
+export type NvrSearchLimits = {
+  max_hours: number;
+  max_cameras: number;
+  max_camera_hours: number;
+  brands: string[];
+};
+
+export type NvrSearchSegment = VideoSearchSegment & {
+  camera_id: number;
+  camera_name: string;
+  nvr_name: string;
+  channel: number;
+  /** Real (server) time, ISO with offset — already corrected for a wrong NVR clock. */
+  start_at: string;
+  end_at: string;
+  peak_at: string;
+};
+
+export type NvrSearchCamera = {
+  id: number;
+  name: string;
+  nvr: string;
+  channel: number;
+  recorded_seconds: number;
+  scanned_seconds: number;
+  matches: number;
+  note: string;
+};
+
+export type NvrSearchResult = {
+  job_id: string;
+  source: "nvr";
+  window: { start: string; end: string };
+  query: { has_face?: boolean; has_reid?: boolean; label?: string; preview_url?: string };
+  cameras: NvrSearchCamera[];
+  segments: NvrSearchSegment[];
+  hit_count: number;
+  frames_scanned: number;
+  scanned_seconds: number;
+  recorded_seconds: number;
+  warnings: string[];
+};
+
+export type NvrSearchJob = {
+  job_id: string;
+  status: "queued" | "running" | "done" | "error" | string;
+  progress: number;
+  message?: string;
+  error?: string | null;
+  cancelled?: boolean;
+  result?: NvrSearchResult;
+};
+
+async function nvrSearchError(response: Response, fallback: string): Promise<Error> {
+  if (response.status === 401) return new Error("Unauthorized");
+  const err = await response.json().catch(() => ({}));
+  return new Error(typeof err?.detail === "string" ? err.detail : `${fallback} (${response.status})`);
+}
+
+export async function fetchNvrSearchLimits(): Promise<NvrSearchLimits> {
+  const response = await fetch(`${API_BASE_URL}/api/ml/search/nvr/`, { headers: getAuthHeaders(), cache: "no-store" });
+  if (!response.ok) throw await nvrSearchError(response, "Could not load search limits");
+  return response.json();
+}
+
+/** `start` / `end` are local "YYYY-MM-DDTHH:MM" strings (server time zone). */
+export async function startNvrVideoSearch(
+  imageFile: File,
+  options: { cameraIds: number[]; start: string; end: string; clipSeconds?: number }
+): Promise<NvrSearchJob> {
+  if (!isMlEnabled()) throw new Error("ML is disabled on this server.");
+  const form = new FormData();
+  form.append("image", imageFile);
+  form.append("camera_ids", options.cameraIds.join(","));
+  form.append("start", options.start);
+  form.append("end", options.end);
+  form.append("clip_seconds", String(options.clipSeconds ?? 4));
+  const response = await fetch(`${API_BASE_URL}/api/ml/search/nvr/`, {
+    method: "POST",
+    headers: getAuthHeadersFormData(),
+    body: form,
+  });
+  if (!response.ok) throw await nvrSearchError(response, "Could not start the NVR search");
+  return response.json();
+}
+
+export async function fetchNvrSearchJob(jobId: string): Promise<NvrSearchJob> {
+  const response = await fetch(`${API_BASE_URL}/api/ml/search/nvr/?job_id=${encodeURIComponent(jobId)}`, {
+    headers: getAuthHeaders(),
+    cache: "no-store",
+  });
+  if (!response.ok) throw await nvrSearchError(response, "Could not read search status");
+  return response.json();
+}
+
+export async function cancelNvrSearch(jobId: string): Promise<void> {
+  const response = await fetch(`${API_BASE_URL}/api/ml/search/nvr/?job_id=${encodeURIComponent(jobId)}`, {
+    method: "DELETE",
+    headers: getAuthHeaders(),
+  });
+  if (!response.ok) throw await nvrSearchError(response, "Could not stop the search");
+}
+
 export type VideoAnalyzeHit = {
   t: number;
   kind: "known" | "unknown" | "phone" | string;
@@ -210,7 +315,6 @@ export type VideoAnalyzeHit = {
   model?: string;
   confidence?: number;
   bbox?: [number, number, number, number];
-  using_phone?: boolean;
 };
 
 export type VideoAnalyzeResult = {
@@ -223,9 +327,6 @@ export type VideoAnalyzeResult = {
   known_staff: string[];
   unknown_people: number;
   phones?: number;
-  phone_use_hits?: number;
-  /** Names of people seen using a phone; "unknown" for unrecognised people. */
-  phone_users?: string[];
   hits: VideoAnalyzeHit[];
   output_url: string;
   output_name?: string;

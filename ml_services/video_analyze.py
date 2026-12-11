@@ -1,4 +1,4 @@
-"""Offline video AI test: people (known staff / unknown) and cell-phone use."""
+"""Offline video AI test: people (known staff / unknown) and mobile phones (ScreenGuard ONNX)."""
 
 from __future__ import annotations
 
@@ -12,17 +12,14 @@ import cv2
 from face_recognizer import is_unknown_label
 from inference_engine import (
     PERSON_CLASS_ID,
-    PHONE_CLASS_ID,
-    detect_phones,
     get_face_db,
-    get_phone_model,
     get_yolo_coco_model,
     parse_yolo_result,
     use_gpu_half,
     _predict_model,
 )
 from live_stream import draw_detections
-from phone_use import is_phone, mark_phone_users
+from phone_detector import detect_phones, is_phone
 
 PERSON_CLASSES = frozenset({"person", "face"})
 GENERIC_PERSON = frozenset({"person", "face", "unknown", ""})
@@ -111,39 +108,44 @@ def detect_selected(
     phone: bool,
     match_staff: bool,
     img_size: int = DETECT_IMG_SIZE,
+    phone_frame=None,
 ) -> list[dict[str, Any]]:
-    """People (+ cell phones when phone is on) on one frame; phone users get using_phone."""
-    coco = get_yolo_coco_model()
-    if coco is None or not (person or phone):
-        return []
-    # Phone use needs the people too (a phone is matched to the person holding it).
-    phone_model = get_phone_model() if phone else None
-    class_ids = [PERSON_CLASS_ID] + ([PHONE_CLASS_ID] if phone and phone_model is None else [])
-    face_db = _OfflineFaceDB(get_face_db()) if match_staff else None
+    """People (when person is on) and mobile phones (when phone is on) on one frame.
+
+    ``phone_frame``: the full-size frame for the phone detector (its mouse-veto crops need the
+    detail); boxes are scaled back to ``frame``.
+    """
     detections: list[dict[str, Any]] = []
-    for result in _predict_model(
-        coco,
-        frame,
-        conf=0.25,
-        iou=0.45,
-        img_size=img_size,
-        half=use_gpu_half(),
-        max_det=50,
-        classes=class_ids,
-    ):
-        detections.extend(
-            parse_yolo_result(
-                frame,
-                result,
-                recognize_faces=match_staff,
-                model_tag="coco",
-                face_db=face_db,
+    coco = get_yolo_coco_model() if person else None
+    if coco is not None:
+        face_db = _OfflineFaceDB(get_face_db()) if match_staff else None
+        for result in _predict_model(
+            coco,
+            frame,
+            conf=0.25,
+            iou=0.45,
+            img_size=img_size,
+            half=use_gpu_half(),
+            max_det=50,
+            classes=[PERSON_CLASS_ID],
+        ):
+            detections.extend(
+                parse_yolo_result(
+                    frame,
+                    result,
+                    recognize_faces=match_staff,
+                    model_tag="coco",
+                    face_db=face_db,
+                )
             )
-        )
     if phone:
-        if phone_model is not None:
-            detections.extend(detect_phones(frame, half=use_gpu_half()))
-        mark_phone_users(detections)
+        src = frame if phone_frame is None else phone_frame
+        sx = frame.shape[1] / float(src.shape[1])
+        sy = frame.shape[0] / float(src.shape[0])
+        for det in detect_phones(src):
+            x1, y1, x2, y2 = det["bbox"]
+            det["bbox"] = [int(x1 * sx), int(y1 * sy), int(x2 * sx), int(y2 * sy)]
+            detections.append(det)
     return detections
 
 
@@ -161,13 +163,11 @@ def filter_detections(
             if phone:
                 kept.append(work)
             continue
-        if not _is_person(work):
+        if not person or not _is_person(work):
             continue
-        # With only "phone" ticked, keep just the people who use one.
-        if person or work.get("using_phone"):
-            if not match_staff:
-                work["label"] = str(work.get("class_name") or "person")
-            kept.append(work)
+        if not match_staff:
+            work["label"] = str(work.get("class_name") or "person")
+        kept.append(work)
     return kept
 
 
@@ -238,8 +238,6 @@ def analyze_video_path(
     writer: cv2.VideoWriter | None = None
     known_staff: set[str] = set()
     counts = {"known": 0, "unknown": 0, "phone": 0}
-    phone_users: set[str] = set()
-    phone_use_hits = 0
 
     def report(pct: int, message: str) -> None:
         if progress_cb:
@@ -266,7 +264,7 @@ def analyze_video_path(
                     raise ValueError("Could not create the tagged video file.")
             report(5 + int(90 * scanned / report_frames), f"Detecting sample {scanned + 1}…")
             do_faces = bool(match_staff and (scanned % 2 == 0))
-            raw = detect_selected(small, person=person, phone=phone, match_staff=do_faces)
+            raw = detect_selected(small, person=person, phone=phone, match_staff=do_faces, phone_frame=frame)
             boxes = filter_detections(raw, person=person, phone=phone, match_staff=match_staff)
             t = index / src_fps
             for det in boxes:
@@ -276,9 +274,6 @@ def analyze_video_path(
                     known_staff.add(label)
                 if kind in counts:
                     counts[kind] += 1
-                if det.get("using_phone"):
-                    phone_use_hits += 1
-                    phone_users.add(label if kind == "known" else "unknown")
                 hits.append(
                     {
                         "t": round(t, 2),
@@ -288,7 +283,6 @@ def analyze_video_path(
                         "model": det.get("model"),
                         "confidence": det.get("confidence"),
                         "bbox": det.get("bbox") or [],
-                        "using_phone": bool(det.get("using_phone")),
                     }
                 )
             tagged = draw_detections(small, boxes) if boxes else small
@@ -320,8 +314,6 @@ def analyze_video_path(
         "known_staff": sorted(known_staff),
         "unknown_people": counts["unknown"],
         "phones": counts["phone"],
-        "phone_use_hits": phone_use_hits,
-        "phone_users": sorted(phone_users),
         "hits": hits[:2000],
         "output_name": Path(output_path).name,
     }

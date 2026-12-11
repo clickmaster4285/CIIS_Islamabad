@@ -35,8 +35,12 @@ from face_engine import (
 )
 from live_metrics import get_live_metrics
 
-# ArcFace cosine. Same person on CCTV is typically 0.45-0.75, different people below ~0.30.
-DEFAULT_MATCH_THRESHOLD = float(os.getenv("ML_FACE_THRESHOLD", "0.40"))
+# ArcFace cosine. Same person on clear CCTV is typically 0.55-0.75; two DIFFERENT people on
+# small/blurry CCTV faces often score 0.35-0.45 — a 0.32-0.40 pass mark marked strangers as staff.
+DEFAULT_MATCH_THRESHOLD = float(os.getenv("ML_FACE_THRESHOLD", "0.50"))
+# The winner must beat the best score of any OTHER enrolled person by this much, otherwise the
+# face is "unknown" (with a tiny gallery a stranger's nearest staff member always "wins").
+MATCH_MARGIN = max(0.0, float(os.getenv("ML_FACE_MATCH_MARGIN", "0.08")))
 
 # Live face quality gate — applied after detection, before matching.
 FACE_MIN_CONFIDENCE = float(os.getenv("ML_FACE_MIN_CONFIDENCE", "0.50"))
@@ -98,6 +102,29 @@ def cosine(a, b) -> float:
     if na <= 0 or nb <= 0:
         return -1.0
     return float(np.dot(va, vb) / (na * nb))
+
+
+def _pick_identity(scored, *, threshold: float, margin: float) -> tuple[str, float]:
+    """Best identity from ``(identity, score)`` pairs (several vectors per identity allowed).
+
+    Returns ``("unknown", threshold)`` when the best score is below ``threshold`` and
+    ``("unknown", best)`` when the best identity does not lead the runner-up IDENTITY by
+    ``margin``; otherwise ``(identity, best)``.
+    """
+    per_identity: dict[str, float] = {}
+    for identity, score in scored:
+        if score > per_identity.get(identity, -2.0):
+            per_identity[identity] = float(score)
+    if not per_identity:
+        return "unknown", float(threshold)
+    ranked = sorted(per_identity.items(), key=lambda kv: kv[1], reverse=True)
+    best_name, best_score = ranked[0]
+    if best_score < float(threshold):
+        return "unknown", float(threshold)
+    runner_up = ranked[1][1] if len(ranked) > 1 else -1.0
+    if margin > 0 and best_score - runner_up < margin:
+        return "unknown", best_score
+    return best_name, best_score
 
 
 def _normalize_rows(matrix: np.ndarray) -> np.ndarray:
@@ -258,6 +285,8 @@ class _FaissGallery:
         self._index = None
         self._identities: list[str] = []
         self._features: list[np.ndarray] = []
+        # Most vectors any single identity has; sizes the search so the runner-up is exact.
+        self._max_per_identity = 0
 
     @property
     def ready(self) -> bool:
@@ -267,6 +296,7 @@ class _FaissGallery:
         self._index = None
         self._identities = []
         self._features = []
+        self._max_per_identity = 0
         if not _FAISS_AVAILABLE or _faiss is None:
             return False
         active = [r for r in enrolled if r.active_for_matching(min_quality) and r.feature.size == dim]
@@ -278,25 +308,31 @@ class _FaissGallery:
         self._index = index
         self._identities = [row.identity for row in active]
         self._features = [row.feature for row in active]
+        per_identity: dict[str, int] = {}
+        for identity in self._identities:
+            per_identity[identity] = per_identity.get(identity, 0) + 1
+        self._max_per_identity = max(per_identity.values())
         return True
 
-    def search(self, feature: np.ndarray, *, top_k: int, threshold: float) -> tuple[str, float]:
+    def search(
+        self, feature: np.ndarray, *, top_k: int, threshold: float, margin: float = 0.0
+    ) -> tuple[str, float]:
         if not self.ready:
             return "unknown", float(threshold)
         query = _normalize_rows(np.asarray(feature, dtype=np.float32).reshape(1, -1))
         if query.shape[1] != self._index.d:
             return "unknown", float(threshold)
-        k = min(max(1, top_k), len(self._identities))
+        # The leader owns at most _max_per_identity vectors, so the nearest
+        # (_max_per_identity + 1) always include the best vector of the runner-up IDENTITY:
+        # the clear-winner margin is exact for any gallery size (600+ staff × N photos).
+        k = min(max(max(1, top_k), self._max_per_identity + 1), len(self._identities))
         _scores, indices = self._index.search(query, k)
-        best_name, best_score = "unknown", float(threshold)
-        for idx in indices[0]:
-            if idx < 0:
-                continue
-            verified = cosine(feature, self._features[int(idx)])
-            if verified > best_score:
-                best_score = verified
-                best_name = self._identities[int(idx)]
-        return best_name, best_score
+        scored = [
+            (self._identities[int(idx)], cosine(feature, self._features[int(idx)]))
+            for idx in indices[0]
+            if idx >= 0
+        ]
+        return _pick_identity(scored, threshold=threshold, margin=margin)
 
 
 def _dominant_dim(rows: list[EnrolledFace]) -> int:
@@ -315,6 +351,7 @@ class KnownFaceDB:
         self.enrollment_min_quality = ENROLLMENT_MIN_QUALITY
         self.faiss_min_embeddings = FAISS_MIN_EMBEDDINGS
         self.faiss_top_k = FAISS_TOP_K
+        self.match_margin = MATCH_MARGIN
         # Fails (FaceEngineGpuError) when there is no GPU — the API server refuses to start.
         self.engine = get_face_engine()
         self.model = MODEL_TAG
@@ -438,6 +475,7 @@ class KnownFaceDB:
             "unique_identities": len({row.identity for row in active}),
             "enrollment_min_quality": self.enrollment_min_quality,
             "threshold": self.threshold,
+            "match_margin": getattr(self, "match_margin", MATCH_MARGIN),
             "faiss_available": _FAISS_AVAILABLE,
             "faiss_enabled": self._faiss.ready,
             "faiss_min_embeddings": self.faiss_min_embeddings,
@@ -614,22 +652,61 @@ class KnownFaceDB:
 
     # ---- matching ------------------------------------------------------------------------------
 
-    def _match_feature_linear(self, feature: np.ndarray) -> tuple[str, float]:
-        best_name = "unknown"
-        best_score = float(self.threshold)
+    def _linear_gallery(self, dim: int):
+        """(unit matrix, identity codes, identity names) of active vectors of size ``dim``.
+
+        Rebuilt only when the gallery list is swapped (every change replaces ``self.known``),
+        so a 600+ staff gallery costs one matrix product per face, not one Python loop step
+        per enrolled photo. Caller holds ``self._lock``.
+        """
+        key = (id(self.known), len(self.known), float(self.enrollment_min_quality), int(dim))
+        cached = getattr(self, "_linear_cache", None)
+        if cached is not None and cached[0] == key:
+            return cached[1]
+        names: list[str] = []
+        codes: list[int] = []
+        vectors: list[np.ndarray] = []
+        index: dict[str, int] = {}
         for row in self.known:
-            if not row.active_for_matching(self.enrollment_min_quality):
+            if row.feature.size != dim or not row.active_for_matching(self.enrollment_min_quality):
                 continue
-            score = cosine(feature, row.feature)
-            if score > best_score:
-                best_score = score
-                best_name = row.identity
-        return best_name, best_score
+            code = index.get(row.identity)
+            if code is None:
+                code = index[row.identity] = len(names)
+                names.append(row.identity)
+            codes.append(code)
+            vectors.append(row.feature.reshape(-1))
+        if vectors:
+            built = (_normalize_rows(np.vstack(vectors)), np.asarray(codes, dtype=np.int64), names)
+        else:
+            built = (np.zeros((0, dim), dtype=np.float32), np.zeros(0, dtype=np.int64), [])
+        self._linear_cache = (key, built)
+        return built
+
+    def _match_feature_linear(self, feature: np.ndarray) -> tuple[str, float]:
+        margin = getattr(self, "match_margin", MATCH_MARGIN)
+        query = np.asarray(feature, dtype=np.float32).reshape(-1)
+        if query.size == 0 or float(np.linalg.norm(query)) <= 0:
+            return "unknown", float(self.threshold)
+        matrix, codes, names = self._linear_gallery(query.size)
+        if not names:
+            return "unknown", float(self.threshold)
+        scores = matrix @ (query / float(np.linalg.norm(query)))
+        best = np.full(len(names), -2.0, dtype=np.float32)
+        np.maximum.at(best, codes, scores)  # best score per identity
+        return _pick_identity(
+            zip(names, (float(v) for v in best)), threshold=self.threshold, margin=margin
+        )
 
     def _match_feature(self, feature: np.ndarray) -> tuple[str, float, str]:
         with self._lock:
             if self._faiss.ready:
-                name, score = self._faiss.search(feature, top_k=self.faiss_top_k, threshold=self.threshold)
+                name, score = self._faiss.search(
+                    feature,
+                    top_k=self.faiss_top_k,
+                    threshold=self.threshold,
+                    margin=getattr(self, "match_margin", MATCH_MARGIN),
+                )
                 return name, score, "faiss"
             name, score = self._match_feature_linear(feature)
         return name, score, "linear"

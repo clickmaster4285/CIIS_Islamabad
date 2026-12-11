@@ -42,7 +42,7 @@ def accept_similarity(source: str, model_name: str = INSIGHTFACE_MODEL) -> float
     del model_name  # one face model in the system
     if source == "webcam":
         return _f("ATTENDANCE_WEBCAM_SIMILARITY_THRESHOLD", 0.45)
-    return _f("ATTENDANCE_CCTV_SIMILARITY_THRESHOLD", 0.38)
+    return _f("ATTENDANCE_CCTV_SIMILARITY_THRESHOLD", 0.50)
 
 
 def review_similarity(source: str, model_name: str = INSIGHTFACE_MODEL) -> float:

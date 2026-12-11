@@ -16,7 +16,10 @@ export type AttendanceRecord = {
   check_out_confidence?: number | null
   source?: string
   notes?: string
+  /** Check-in proof photo. */
   image: string | null
+  /** Check-out proof photo (latest check-out). */
+  check_out_image?: string | null
   video?: string | null
   /** Server the record came from (empty = this server). */
   location_code?: string | null
@@ -160,7 +163,7 @@ export async function markCheckOut(recordId: number, imageFile?: File): Promise<
   if (imageFile) {
     const form = new FormData()
     form.append("check_out", checkOutIso)
-    form.append("image", imageFile)
+    form.append("check_out_image", imageFile)
     const response = await fetch(url, {
       method: "PATCH",
       headers: getAuthHeadersFormData(),

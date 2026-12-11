@@ -886,7 +886,10 @@ class AttendanceViewSet(viewsets.ModelViewSet):
             payload["status"] = attendance.status
 
         if action in ("check_in", "check_out") and attendance and image_bytes:
-            attendance.image.save(image.name if image else "face.jpg", ContentFile(image_bytes), save=True)
+            from recognition.services.snapshot_saver import _needs_proof, save_attendance_proof
+
+            if _needs_proof(attendance, action):
+                save_attendance_proof(attendance, action, image_bytes, f"staff{staff_profile.pk}_{action}_{timezone.localtime().strftime('%Y%m%d_%H%M%S')}.jpg")
 
         if action == "check_in":
             create_activity_log(

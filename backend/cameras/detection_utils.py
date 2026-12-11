@@ -22,7 +22,9 @@ _GENERIC_EMPLOYEE_LABELS = frozenset({"unknown", "person", "face", ""})
 # classes or from other models are dropped here as a safety net.
 _PERSON_CLASS_NAMES = frozenset({"person", "face"})
 _PHONE_CLASS_NAMES = frozenset({"cell phone", "cell_phone", "mobile phone", "phone"})
-PHONE_USE_CLASS_NAME = "phone_use"
+# Alert raised when the ML node's phone detector (ScreenGuard YOLO11x ONNX + mouse veto) reports
+# a mobile phone on a phone_detection camera. Older events may still carry "phone_use".
+PHONE_ALERT_CLASS_NAME = "phone_detected"
 # Specialist models that no longer exist; anything still tagged with them is ignored.
 _REMOVED_MODEL_TAGS = frozenset({"custom", "smoke", "weapon", "plate"})
 
@@ -30,7 +32,7 @@ _REMOVED_MODEL_TAGS = frozenset({"custom", "smoke", "weapon", "plate"})
 _crowd_active: dict[int, bool] = {}
 _crowd_lock = threading.Lock()
 
-# Episode alerts (phone use): (camera_id, alert_key) → active.
+# Episode alerts (phone detected): (camera_id, alert_key) → active.
 _alert_active: dict[tuple[int, str], bool] = {}
 _alert_lock = threading.Lock()
 
@@ -44,22 +46,17 @@ def _det_class(det: dict[str, Any]) -> str:
 
 
 def is_phone_detection(det: dict[str, Any]) -> bool:
-    """A COCO cell-phone box (class_name "cell phone", class_id 67, model_tag "coco")."""
+    """A mobile-phone box from the ML node's phone detector (class_name "cell phone")."""
     if _model_tag(det) in _REMOVED_MODEL_TAGS:
         return False
     return str(det.get("class_name") or "").strip().lower() in _PHONE_CLASS_NAMES
-
-
-def is_person_using_phone(det: dict[str, Any]) -> bool:
-    """A person box the ML node flagged with ``using_phone: true``."""
-    return str(det.get("class_name") or "").strip().lower() == "person" and det.get("using_phone") is True
 
 
 def filter_detections_for_camera(camera: Camera, detections: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Keep only detections for the AI purposes selected on this camera.
 
     face_recognition / attendance → person + face boxes.
-    phone_detection               → cell-phone boxes + person boxes (to see who is using one).
+    phone_detection               → mobile-phone boxes (+ person boxes).
     """
     purposes = set(camera.purpose_list())
     want_people = bool(
@@ -286,43 +283,49 @@ def maybe_emit_crowd_alert(camera: Camera, detections: list[dict[str, Any]]) -> 
     return 1
 
 
+def _phone_alert_min_confidence() -> float:
+    try:
+        return float(getattr(settings, "PHONE_ALERT_MIN_CONFIDENCE", 0.20))
+    except (TypeError, ValueError):
+        return 0.20
+
+
 def _phone_conf(det: dict[str, Any]) -> float:
-    """Confidence of a phone-use flag: the phone box score, else the person box score."""
-    for key in ("phone_conf", "confidence"):
-        try:
-            value = det.get(key)
-            if value is not None:
-                return float(value)
-        except (TypeError, ValueError):
-            continue
-    return 0.0
+    try:
+        return float(det.get("confidence") or 0.0)
+    except (TypeError, ValueError):
+        return 0.0
 
 
-def maybe_emit_phone_use_alerts(camera: Camera, detections: list[dict[str, Any]]) -> int:
-    """One "phone_use" alert per episode when a person is using a mobile phone.
+def maybe_emit_phone_alerts(camera: Camera, detections: list[dict[str, Any]]) -> int:
+    """One "phone_detected" alert per episode when a mobile phone is seen on camera.
 
-    Only on cameras with the phone_detection purpose. Uses the same episode technique as
-    crowd (save + notify once while it lasts, re-arm once it clears) and the same-spot rule
-    (ALERT_SAME_SPOT_HOURS), so a person sitting with a phone is not re-alerted every poll.
+    Only on cameras with the phone_detection purpose. The ML node already confirms a phone over
+    consecutive frames (ScreenGuard streak) and drops desk mice. Same episode technique as crowd
+    (save + notify once while it lasts, re-arm once it clears) and the same-spot rule
+    (ALERT_SAME_SPOT_HOURS), so a phone lying on a desk is not re-alerted every poll.
     """
     if not bool(getattr(settings, "ALERT_EPISODE_ENABLED", True)):
         return 0
     if not camera.has_purpose(CameraPurpose.PHONE_DETECTION):
         return 0
 
-    key = PHONE_USE_CLASS_NAME
-    conf_floor = _alert_min_confidence()
+    key = PHONE_ALERT_CLASS_NAME
+    conf_floor = _phone_alert_min_confidence()
     cam_id = int(camera.pk)
     state_key = (cam_id, key)
 
-    # Best person-using-phone this frame (fresh hits before stale re-published boxes).
+    # Best phone this frame (fresh hits before stale re-published boxes).
     best: dict[str, Any] | None = None
+    count = 0
     for det in detections or []:
-        if not is_person_using_phone(det):
+        if not isinstance(det, dict) or not is_phone_detection(det):
             continue
         confidence = _phone_conf(det)
         if confidence < conf_floor:
             continue
+        if not det.get("stale"):
+            count += 1
         if (
             best is None
             or (best.get("stale") and not det.get("stale"))
@@ -351,9 +354,8 @@ def maybe_emit_phone_use_alerts(camera: Camera, detections: list[dict[str, Any]]
         return 0
 
     confidence = _phone_conf(best)
-    who = str(best.get("label") or "").strip()
-    who_text = f" ({who})" if who and who.lower() not in _GENERIC_EMPLOYEE_LABELS else ""
-    label = f"Phone in use{who_text} @ {cam_name} / {zone}"[:120]
+    many = f" ({count} phones)" if count > 1 else ""
+    label = f"Mobile phone detected{many} @ {cam_name} / {zone}"[:120]
     event = _create_alert_detection_event(
         camera,
         class_name=key,
@@ -374,16 +376,16 @@ def maybe_emit_phone_use_alerts(camera: Camera, detections: list[dict[str, Any]]
 
 
 def evaluate_camera_alerts(camera: Camera, detections: list[dict[str, Any]]) -> int:
-    """Run all episode-based alerts (crowd + phone use). Additive only."""
+    """Run all episode-based alerts (crowd + phone detected). Additive only."""
     total = 0
     try:
         total += maybe_emit_crowd_alert(camera, detections)
     except Exception:
         logger.exception("Crowd alert evaluation failed for camera %s", camera.pk)
     try:
-        total += maybe_emit_phone_use_alerts(camera, detections)
+        total += maybe_emit_phone_alerts(camera, detections)
     except Exception:
-        logger.exception("Phone-use alert evaluation failed for camera %s", camera.pk)
+        logger.exception("Phone alert evaluation failed for camera %s", camera.pk)
     return total
 
 

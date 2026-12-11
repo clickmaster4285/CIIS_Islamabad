@@ -179,7 +179,7 @@ function approvalTitle(n: NoteSheetNotificationItem): string {
   return "Note sheet needs approval"
 }
 
-/** Phone detections: "cell phone" objects, or a person flagged `using_phone`. */
+/** Phone detections: "cell phone" objects and "phone_detected" alerts (older: "phone_use"). */
 function isPhoneClass(cls: string): boolean {
   return cls.includes("phone")
 }
@@ -187,7 +187,7 @@ function isPhoneClass(cls: string): boolean {
 function alertNameForClass(className: string): string {
   const cls = (className || "").toLowerCase()
   if (cls === "crowd") return "Crowd Alert"
-  if (isPhoneClass(cls)) return "Phone Use Alert"
+  if (isPhoneClass(cls)) return "Mobile Phone Alert"
   const pretty = (className || "").trim().replace(/[_-]+/g, " ")
   if (!pretty) return "Security Alert"
   return `${pretty.replace(/\b\w/g, (c) => c.toUpperCase())} Alert`
@@ -196,7 +196,7 @@ function alertNameForClass(className: string): string {
 function alertSummaryForClass(className: string): string {
   const cls = (className || "").toLowerCase()
   if (cls === "crowd") return "Unusual crowd activity detected"
-  if (isPhoneClass(cls)) return "Person using a mobile phone detected on camera"
+  if (isPhoneClass(cls)) return "Mobile phone detected on camera"
   return "AI security event detected"
 }
 

@@ -176,6 +176,102 @@ class MLVideoSearchAPIView(APIView):
         return _job_row_response(request, job_id, read_status, "Search job not found.")
 
 
+def _parse_local_datetime(raw) -> "datetime | None":
+    """'2026-12-10T14:30' (server local time, as the browser's date/time inputs send it) -> naive."""
+    from datetime import datetime
+
+    text = str(raw or "").strip()
+    if not text:
+        return None
+    try:
+        value = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if value.tzinfo is not None:
+        from django.utils import timezone
+
+        value = timezone.localtime(value).replace(tzinfo=None)
+    return value.replace(microsecond=0)
+
+
+class MLNvrVideoSearchAPIView(APIView):
+    """Find in Video over NVR recordings: photo + cameras + date/time window."""
+
+    permission_classes = [permissions.IsAuthenticated]
+    parser_classes = [MultiPartParser, FormParser]
+
+    def post(self, request):
+        from . import nvr_video_search as nvs
+
+        if not ml_service_enabled():
+            return Response(
+                {"detail": "ML service is not configured. Set ML_SERVICE_URL and start ml_services."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+        image = request.FILES.get("image")
+        if not image:
+            return Response({"detail": "image file is required."}, status=400)
+        start = _parse_local_datetime(request.data.get("start"))
+        end = _parse_local_datetime(request.data.get("end"))
+        if start is None or end is None:
+            return Response({"detail": "start and end date/time are required."}, status=400)
+        raw_ids = request.data.getlist("camera_ids") if hasattr(request.data, "getlist") else request.data.get("camera_ids")
+        if isinstance(raw_ids, str):
+            raw_ids = [raw_ids]
+        try:
+            camera_ids = [int(part) for item in (raw_ids or []) for part in str(item).split(",") if part.strip()]
+        except ValueError:
+            return Response({"detail": "camera_ids must be numbers."}, status=400)
+        try:
+            nvs.validate_request(request.user, camera_ids, start, end)
+        except nvs.NvrSearchError as exc:
+            return Response({"detail": str(exc)}, status=400)
+
+        payload = nvs.start_job(
+            image,
+            {
+                "camera_ids": camera_ids,
+                "start": start,
+                "end": end,
+                "clip_seconds": min(5.0, max(2.0, _form_float(request, "clip_seconds", 4.0))),
+                "face_threshold": _form_float(request, "face_threshold", 0.45),
+                "reid_threshold": _form_float(request, "reid_threshold", 0.88),
+                "sample_fps": _form_float(request, "sample_fps", 0.0),
+            },
+            owner_id=request.user.pk,
+        )
+        return Response(payload, status=status.HTTP_202_ACCEPTED)
+
+    def get(self, request):
+        from . import nvr_video_search as nvs
+        from .video_search_jobs import read_status
+
+        job_id = (request.query_params.get("job_id") or "").strip()
+        if not job_id:
+            return Response(
+                {
+                    "max_hours": nvs.max_hours(),
+                    "max_cameras": nvs.max_cameras(),
+                    "max_camera_hours": nvs.max_camera_hours(),
+                    "brands": sorted(nvs.SUPPORTED_BRANDS),
+                }
+            )
+        return _job_row_response(request, job_id, read_status, "Search job not found.")
+
+    def delete(self, request):
+        from . import nvr_video_search as nvs
+        from .video_search_jobs import read_status
+
+        job_id = (request.query_params.get("job_id") or "").strip()
+        if not job_store.is_valid_job_id(job_id):
+            return Response({"detail": "Invalid job_id."}, status=400)
+        row = read_status(job_id)
+        if not row or not job_store.may_access(row, request.user):
+            return Response({"detail": "Search job not found."}, status=404)
+        nvs.request_cancel(job_id)
+        return Response({"job_id": job_id, "cancel_requested": True}, status=202)
+
+
 def _form_bool(request, name: str, default: bool = True) -> bool:
     raw = request.data.get(name, request.query_params.get(name, default))
     if isinstance(raw, bool):

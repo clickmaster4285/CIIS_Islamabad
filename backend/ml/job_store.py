@@ -51,11 +51,16 @@ def _read_raw(folder: Path) -> dict[str, Any] | None:
     path = folder / STATUS_NAME
     if not path.is_file():
         return None
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except Exception:
-        return None
-    return data if isinstance(data, dict) else None
+    # Windows: the file can be locked for a moment while the job thread replaces it.
+    for attempt in range(10):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            return data if isinstance(data, dict) else None
+        except (PermissionError, json.JSONDecodeError):
+            time.sleep(0.05 * (attempt + 1))
+        except Exception:
+            return None
+    return None
 
 
 def write_status(folder: Path, payload: dict[str, Any]) -> None:
@@ -69,7 +74,15 @@ def write_status(folder: Path, payload: dict[str, Any]) -> None:
     tmp = folder / f".{STATUS_NAME}"
     dest = folder / STATUS_NAME
     tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
-    tmp.replace(dest)
+    # Windows refuses to replace a file another thread is reading (WinError 5/32): retry briefly.
+    for attempt in range(20):
+        try:
+            tmp.replace(dest)
+            return
+        except PermissionError:
+            if attempt == 19:
+                raise
+            time.sleep(0.05 * (attempt + 1))
 
 
 def remove_source(folder: Path) -> None:

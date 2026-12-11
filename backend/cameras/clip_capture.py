@@ -1349,13 +1349,14 @@ def capture_attendance_snapshot_sync(
     )
 
     try:
-        attendance.refresh_from_db(fields=["image", "video"])
+        attendance.refresh_from_db(fields=["image", "check_out_image", "video"])
+        proof = attendance.check_out_image if action == "check_out" else attendance.image
         ok, encoded = cv2.imencode(".jpg", annotated, [int(cv2.IMWRITE_JPEG_QUALITY), jpeg_q])
         if not ok or encoded is None:
             logger.warning("Failed to encode attendance JPEG for record %s", attendance_id)
             return
 
-        attendance.image.save(
+        proof.save(
             f"attendance_{attendance_id}_{action}.jpg",
             ContentFile(encoded.tobytes()),
             save=False,
@@ -1366,11 +1367,11 @@ def capture_attendance_snapshot_sync(
                 attendance.video.delete(save=False)
             except Exception:
                 attendance.video = None
-        attendance.save(update_fields=["image", "video"])
+        attendance.save(update_fields=["image", "check_out_image", "video"])
         logger.info(
             "Saved attendance snapshot for record %s image=%s action=%s size=%sx%s",
             attendance_id,
-            attendance.image.name if attendance.image else "none",
+            proof.name if proof else "none",
             action,
             w,
             h,

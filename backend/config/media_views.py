@@ -242,8 +242,12 @@ def _range_response(request, path: str) -> HttpResponse | None:
     if request.method == "HEAD":
         response = HttpResponse(status=206, content_type=content_type)
     else:
+        from config.stream_db import DbReleasingStream
+
         response = StreamingHttpResponse(
-            _iter_file_range(open(full, "rb"), start, length), status=206, content_type=content_type
+            DbReleasingStream(_iter_file_range(open(full, "rb"), start, length)),
+            status=206,
+            content_type=content_type,
         )
     response["Content-Range"] = f"bytes {start}-{end}/{size}"
     response["Content-Length"] = str(length)
@@ -287,6 +291,69 @@ def _harden_media_response(response, path: str):
     return response
 
 
+# ``?w=<px>`` on a raster image serves a reduced JPEG copy (avatars / lists showed 1920x1080,
+# ~550 KB staff photos as 40 px circles, re-downloaded on every visit because media is
+# no-store). Thumbnails live outside MEDIA_ROOT, so they are only reachable through this
+# view and its permission check.
+_THUMB_EXTENSIONS = (".jpg", ".jpeg", ".png", ".webp", ".bmp")
+_THUMB_MIN_W, _THUMB_MAX_W = 32, 1024
+
+
+def _thumb_width(request) -> int | None:
+    raw = (request.GET.get("w") or "").strip()
+    if not raw.isdigit():
+        return None
+    width = int(raw)
+    if width < _THUMB_MIN_W:
+        return None
+    # Snap to a few sizes so callers cannot fill the disk with one copy per pixel width.
+    for size in (64, 128, 160, 256, 384, 512, 768, _THUMB_MAX_W):
+        if width <= size:
+            return size
+    return _THUMB_MAX_W
+
+
+def _thumb_root() -> str:
+    return str(getattr(settings, "MEDIA_THUMB_ROOT", "") or os.path.join(str(settings.BASE_DIR), ".media_thumbs"))
+
+
+def _thumbnail_response(path: str, width: int) -> HttpResponse | None:
+    """Reduced JPEG of MEDIA_ROOT/``path`` (cached by source mtime), or None to serve the original."""
+    if not path.lower().endswith(_THUMB_EXTENSIONS):
+        return None
+    try:
+        source = safe_join(settings.MEDIA_ROOT, path)
+        thumb = safe_join(_thumb_root(), str(width), path) + ".jpg"
+    except SuspiciousFileOperation:
+        return None
+    if not os.path.isfile(source):
+        return None
+    try:
+        src_mtime = os.path.getmtime(source)
+        if not (os.path.isfile(thumb) and os.path.getmtime(thumb) >= src_mtime):
+            from PIL import Image, ImageOps
+
+            with Image.open(source) as im:
+                im = ImageOps.exif_transpose(im)
+                if im.width <= width:
+                    return None  # already small: the original is the thumbnail
+                im.thumbnail((width, width * 4))
+                if im.mode not in ("RGB", "L"):
+                    im = im.convert("RGB")
+                os.makedirs(os.path.dirname(thumb), exist_ok=True)
+                tmp = f"{thumb}.{os.getpid()}.tmp"
+                im.save(tmp, "JPEG", quality=82, optimize=True)
+                os.replace(tmp, thumb)
+        with open(thumb, "rb") as fh:
+            data = fh.read()
+    except Exception:
+        logger.debug("Thumbnail failed for %s", path, exc_info=True)
+        return None
+    response = HttpResponse(data, content_type="image/jpeg")
+    response["Content-Length"] = str(len(data))
+    return response
+
+
 def protected_media(request, path: str):
     if request.method not in ("GET", "HEAD"):
         return HttpResponse(status=405)
@@ -297,12 +364,19 @@ def protected_media(request, path: str):
         raise Http404("Not found")
     if not media_path_allowed(user, path):
         return HttpResponse("Not allowed", status=403, content_type="text/plain")
+    width = _thumb_width(request)
+    thumb_response = _thumbnail_response(path, width) if width else None
     try:
-        response = _range_response(request, path) or serve(request, path, document_root=settings.MEDIA_ROOT)
+        response = (
+            thumb_response
+            or _range_response(request, path)
+            or serve(request, path, document_root=settings.MEDIA_ROOT)
+        )
     except SuspiciousFileOperation:
         raise Http404("Not found")
     _harden_media_response(response, path)
-    response["Accept-Ranges"] = "bytes"
+    if thumb_response is None:
+        response["Accept-Ranges"] = "bytes"
     response["Cache-Control"] = "private, no-store"
     # PDFs are previewed in an <iframe> on our own pages; other sites still cannot frame them.
     response["X-Frame-Options"] = "SAMEORIGIN"

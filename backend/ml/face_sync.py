@@ -224,6 +224,37 @@ def push_face_embeddings_to_ml() -> dict[str, Any] | None:
     return ml_reload_faces(embeddings=collect_db_face_embeddings())
 
 
+def ensure_ml_faces_loaded() -> dict[str, Any]:
+    """Re-push the staff gallery to every reachable ML node that holds no faces.
+
+    An ML node keeps the gallery only in memory: a node that started after the backend's
+    one-off startup push (slow model load) or restarted later (crash, ``pm2 restart``) would
+    recognise nobody until the backend restarted. Called at startup and on the periodic sync,
+    so such a node is healed within one cycle. The DB gallery is read only when a node needs it.
+    """
+    from .client import ml_face_counts, ml_reload_faces_all
+
+    counts = ml_face_counts()
+    empty = [base for base, count in counts.items() if count == 0]
+    unreachable = [base for base, count in counts.items() if count is None]
+    result: dict[str, Any] = {"nodes": len(counts), "empty": len(empty), "unreachable": len(unreachable), "pushed": 0}
+    if not empty:
+        return result
+    embeddings = collect_db_face_embeddings()
+    result["db_embeddings"] = len(embeddings)
+    if not embeddings:
+        return result  # nothing enrolled yet: an empty ML gallery is correct
+    pushed = ml_reload_faces_all(embeddings, urls=empty)
+    result["pushed"] = int(pushed.get("ok_count", 0))
+    logger.info(
+        "[face-sync] ML node(s) had no faces; reloaded %s embedding(s) on %s/%s node(s)",
+        len(embeddings),
+        result["pushed"],
+        len(empty),
+    )
+    return result
+
+
 def refresh_staff_identity_label(staff: Staff) -> bool:
     identity = staff_identity_label(staff)
     if not identity or not staff_has_face_embedding(staff):

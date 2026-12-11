@@ -52,14 +52,30 @@ def _annotate_frame(
     return img
 
 
+def proof_field(action: str) -> str:
+    """Attendance field that holds the proof photo for a punch."""
+    return "check_out_image" if action == "check_out" else "image"
+
+
 def _needs_proof(attendance_record, action: str) -> bool:
-    """One proof photo per check-in and one per check-out — not a new file on every later update."""
-    existing = (getattr(attendance_record.image, "name", "") or "") if attendance_record.image else ""
-    if not existing:
+    """Check-in photo is taken once; the check-out photo follows the latest check-out time."""
+    if action == "check_out":
         return True
-    if action == "check_in":
-        return False
-    return f"_{action}_" not in existing
+    return not attendance_record.image
+
+
+def save_attendance_proof(attendance_record, action: str, data: bytes, name: str) -> None:
+    """Store the proof JPEG in the right field, replacing (and deleting) the old check-out photo."""
+    field_name = proof_field(action)
+    field = getattr(attendance_record, field_name)
+    old_name = field.name if field else ""
+    field.save(name, ContentFile(data), save=False)
+    attendance_record.save(update_fields=[field_name, "updated_at"])
+    if old_name and old_name != field.name:
+        try:
+            field.storage.delete(old_name)
+        except Exception:
+            logger.debug("Could not delete old attendance photo %s", old_name, exc_info=True)
 
 
 def save_detection_snapshot(
@@ -112,11 +128,7 @@ def save_detection_snapshot(
                 f"staff{staff.pk}_{attendance_action}_"
                 f"{timezone.localtime().strftime('%Y%m%d_%H%M%S_%f')}.jpg"
             )
-            attendance_record.image.save(
-                proof_name,
-                ContentFile(buf.tobytes()),
-                save=True,
-            )
+            save_attendance_proof(attendance_record, attendance_action, buf.tobytes(), proof_name)
 
         return snapshot
     except Exception:

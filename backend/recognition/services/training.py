@@ -150,6 +150,8 @@ def enroll_from_staff_photos(staff, *, recheck: bool = False) -> dict:
             enrollment.is_enrolled = False
             enrollment.embedding = None
             enrollment.save(update_fields=["is_trained", "is_enrolled", "embedding", "updated_at"])
+            from recognition.services.gallery_index import invalidate_gallery
+
             invalidate_gallery()
         logger.warning(
             "Attendance enrollment for staff %s (%s) needs %d usable photos, has %d. Rejected: %s",

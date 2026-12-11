@@ -66,7 +66,7 @@ def _match_cooldown() -> int:
 
 
 def _cctv_threshold() -> float:
-    return float(getattr(settings, "ATTENDANCE_CCTV_SIMILARITY_THRESHOLD", 0.38))
+    return float(getattr(settings, "ATTENDANCE_CCTV_SIMILARITY_THRESHOLD", 0.50))
 
 
 def _proof_width() -> int:

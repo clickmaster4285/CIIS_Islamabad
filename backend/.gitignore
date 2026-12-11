@@ -34,6 +34,7 @@ secrets/
 db.sqlite3
 staticfiles/
 media/
+.media_thumbs/
 *.log
 
 # Always version Django migration modules

@@ -329,7 +329,7 @@ class AttendanceDecisionEngine:
         *,
         allow_checkout: bool = True,
         enforce_camera_cooldown: bool = False,
-        enforce_min_checkout_hours: bool = False,
+        enforce_min_checkout_hours: bool | None = None,
         camera_zone: str = "mixed",
     ) -> dict:
         now = now or timezone.now()
@@ -343,6 +343,10 @@ class AttendanceDecisionEngine:
             Attendance.SOURCE_CAMERA,
             "camera",
         )
+        if enforce_min_checkout_hours is None:
+            # Cameras (CCTV and the legacy pipeline) see people all day, so a sighting soon after
+            # check-in is not a check-out. Webcam/kiosk/manual punches are deliberate and exempt.
+            enforce_min_checkout_hours = camera_like
         if enforce_camera_cooldown and camera_like and key and _camera_cooldown_active(key):
             return {
                 "action": "skipped_cooldown",
@@ -411,7 +415,9 @@ class AttendanceDecisionEngine:
             if min_checkout > 0 and (now - record.check_in).total_seconds() < min_checkout:
                 return {
                     "action": "skipped_cooldown",
-                    "message": "Minimum hours before camera check-out not reached",
+                    "message": (
+                        f"Check-out by camera starts {_min_checkout_seconds() / 3600:g} h after check-in"
+                    ),
                     "record": record,
                 }
 
@@ -445,7 +451,6 @@ def mark_attendance_for_staff(
         source=source,
         allow_checkout=allow_checkout,
         enforce_camera_cooldown=enforce_camera,
-        enforce_min_checkout_hours=source in ("camera", Attendance.SOURCE_CAMERA),
     )
     return decision["action"], decision["record"]  # type: ignore[return-value]
 

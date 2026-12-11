@@ -156,7 +156,11 @@ def queue_attendance(att, *, by: str = "") -> HqDownlink | None:
     payload.pop("user", None)
     payload.pop("video", None)
     payload["_staff_entity_id"] = _staff_ref(att)
-    media = [{"field": "image", "path": _media_path(att.image)}] if att.image else []
+    media = [
+        {"field": name, "path": _media_path(getattr(att, name))}
+        for name in ("image", "check_out_image")
+        if getattr(att, name)
+    ]
     return _queue(att.location_code, "attendance", att, HqDownlink.OP_UPSERT, payload, media, by)
 
 

@@ -1077,7 +1077,7 @@ def analyze_video(
     match_staff: str = Form(default="true"),
     sample_fps: float = Form(default=0.5),
 ):
-    """Tag an uploaded video with people (known staff / unknown) and cell-phone use."""
+    """Tag an uploaded video with people (known staff / unknown) and mobile phones."""
     from video_analyze_jobs import copy_upload, new_upload_dir, start_analyze_job
 
     want_person = _form_flag(person)

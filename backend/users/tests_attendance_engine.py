@@ -34,7 +34,7 @@ class AttendanceDecisionEngineTests(TestCase):
             Attendance.STATUS_LATE,
         )
 
-    @override_settings(ATTENDANCE_MIN_CHECKOUT_AFTER_IN_MINUTES=1)
+    @override_settings(ATTENDANCE_MIN_CHECKOUT_AFTER_IN_MINUTES=1, ATTENDANCE_MIN_CHECKOUT_HOURS=4)
     def test_check_in_then_checkout_and_ignore_immediate(self):
         now = timezone.make_aware(datetime(2026, 7, 21, 9, 0))
         decision = AttendanceDecisionEngine.process_recognition(
@@ -54,11 +54,19 @@ class AttendanceDecisionEngineTests(TestCase):
         )
         self.assertEqual(ignored["action"], "ignored")
 
-        checkout = AttendanceDecisionEngine.process_recognition(
+        too_soon = AttendanceDecisionEngine.process_recognition(
             staff=self.staff,
             confidence=0.88,
             source=Attendance.SOURCE_CCTV,
             now=now + timedelta(minutes=5),
+        )
+        self.assertEqual(too_soon["action"], "skipped_cooldown")  # CCTV waits ATTENDANCE_MIN_CHECKOUT_HOURS (4)
+
+        checkout = AttendanceDecisionEngine.process_recognition(
+            staff=self.staff,
+            confidence=0.88,
+            source=Attendance.SOURCE_CCTV,
+            now=now + timedelta(hours=4, minutes=5),
         )
         self.assertEqual(checkout["action"], "check_out")
         self.assertIsNotNone(checkout["record"].check_out)
