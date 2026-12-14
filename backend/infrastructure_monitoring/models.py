@@ -393,3 +393,93 @@ class InfraServerLog(models.Model):
 
     def __str__(self) -> str:
         return f"{self.log_time} [{self.category}] {self.level}"
+
+
+class LaneRole(models.TextChoices):
+    FACE_ENTRY = "face_entry", "Facial access control"
+    WALKTHROUGH = "walkthrough", "Walk-through gate"
+    TURNSTILE_FACE = "turnstile_face", "Turnstile face machine"
+
+
+class LaneAttendanceUse(models.TextChoices):
+    CHECK_IN = "check_in", "Check-in"
+    CHECK_OUT = "check_out", "Check-out"
+    PREMISES_ENTRY = "premises_entry", "Office premises entry"
+    PREMISES_EXIT = "premises_exit", "Left the office"
+    NONE = "none", "Not used for attendance"
+
+
+LANE_ROLE_DEFAULTS = {
+    LaneRole.FACE_ENTRY: "Facial access control",
+    LaneRole.WALKTHROUGH: "Walk-through gate",
+    LaneRole.TURNSTILE_FACE: "Turnstile face machine",
+}
+
+
+class LaneDevice(models.Model):
+    """A face reader, walk-through gate, or turnstile. Any number of each can be added."""
+
+    role = models.CharField(max_length=32, choices=LaneRole.choices)
+    name = models.CharField(max_length=120)
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+    port = models.PositiveIntegerField(default=80)
+    username = models.CharField(max_length=128, blank=True, default="")
+    password = EncryptedCharField(max_length=256, blank=True, default="")
+    is_active = models.BooleanField(default=True)
+    attendance_use = models.CharField(
+        max_length=16,
+        choices=LaneAttendanceUse.choices,
+        default=LaneAttendanceUse.NONE,
+    )
+    last_test_ok = models.BooleanField(null=True, blank=True)
+    last_test_at = models.DateTimeField(null=True, blank=True)
+    last_test_message = models.CharField(max_length=512, blank=True, default="")
+    device_summary = models.CharField(max_length=300, blank=True, default="")
+    last_face_sync_at = models.DateTimeField(null=True, blank=True)
+    last_face_sync_message = models.CharField(max_length=512, blank=True, default="")
+    last_alarm_check_at = models.DateTimeField(null=True, blank=True)
+    last_alarm_check_message = models.CharField(max_length=512, blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["id"]
+
+    def __str__(self) -> str:
+        return self.name or self.get_role_display()
+
+
+class LaneAlarm(models.Model):
+    """A walk-through gate alarm read from the device."""
+
+    device = models.ForeignKey(LaneDevice, on_delete=models.CASCADE, related_name="alarms")
+    alarmed_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    reason = models.CharField(max_length=400)
+    detail = models.TextField(blank=True, default="")
+
+    class Meta:
+        ordering = ["-alarmed_at", "-id"]
+
+    def __str__(self) -> str:
+        return self.reason
+
+
+class LaneDeviceLog(models.Model):
+    """One line from the panel or from the machine itself."""
+
+    device = models.ForeignKey(LaneDevice, on_delete=models.CASCADE, related_name="logs")
+    logged_at = models.DateTimeField(db_index=True)
+    source = models.CharField(max_length=16, default="panel")
+    level = models.CharField(max_length=16, default="info")
+    message = models.CharField(max_length=400)
+    detail = models.TextField(blank=True, default="")
+    fingerprint = models.CharField(max_length=64)
+
+    class Meta:
+        ordering = ["-logged_at", "-id"]
+        constraints = [
+            models.UniqueConstraint(fields=["device", "fingerprint"], name="uniq_lane_device_log"),
+        ]
+
+    def __str__(self) -> str:
+        return self.message

@@ -67,6 +67,13 @@ def _sync_one(staff_pk: int, _force: bool) -> None:
     if result.get("trained") or usable < required:
         # Trained, or too few usable photos (the staff page already says how many are missing).
         mark_finished(staff_pk)
+        if result.get("trained"):
+            try:
+                from infrastructure_monitoring.lane_devices import push_staff_face
+
+                push_staff_face(staff_pk)
+            except Exception:
+                logger.exception("Lane face push failed for staff %s", staff_pk)
     else:
         mark_failed(staff_pk, str(result.get("error") or "Training failed"))
 

@@ -240,6 +240,8 @@ export const PAGE_LOADERS = {
     import("@/pages/infrastructure/InfrastructurePages").then((m) => ({ default: m.InfrastructureEvents })),
   InfrastructureReports: () =>
     import("@/pages/infrastructure/InfrastructurePages").then((m) => ({ default: m.InfrastructureReports })),
+  LaneDevices: () => import("@/pages/infrastructure/LaneDevices").then((m) => ({ default: m.default })),
+  LaneDeviceDetail: () => import("@/pages/infrastructure/LaneDeviceDetail").then((m) => ({ default: m.default })),
   SupportDashboard: () =>
     import("@/pages/support/SupportDashboard").then((m) => ({ default: m.default })),
   SupportRequestList: () =>

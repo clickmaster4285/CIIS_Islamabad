@@ -136,6 +136,19 @@ def _normalize_rows(matrix: np.ndarray) -> np.ndarray:
     return out / norms
 
 
+def _frame_face_bbox(face_bbox, origin_x: int, origin_y: int, width: int, height: int) -> list[int] | None:
+    """Crop-local face box → pixels of the full camera frame."""
+    if not face_bbox or len(face_bbox) < 4:
+        return None
+    x1 = max(0, min(width - 1, int(round(float(face_bbox[0]) + origin_x))))
+    y1 = max(0, min(height - 1, int(round(float(face_bbox[1]) + origin_y))))
+    x2 = max(0, min(width, int(round(float(face_bbox[2]) + origin_x))))
+    y2 = max(0, min(height, int(round(float(face_bbox[3]) + origin_y))))
+    if x2 <= x1 or y2 <= y1:
+        return None
+    return [x1, y1, x2, y2]
+
+
 def is_unknown_label(label: str) -> bool:
     value = (label or "").strip().lower()
     return not value or value in {"unknown", "person", "face"} or value.startswith("unknown:")
@@ -161,6 +174,10 @@ class RecognitionResult:
     is_known: bool = False
     is_unknown_temp: bool = False
     match_method: str = "linear"
+    # Face box in the crop that was recognised, pixels [x1, y1, x2, y2]. Set whenever a face
+    # was found, including when the quality gate then refused the face for matching.
+    face_bbox: list[float] = field(default_factory=list)
+    face_det_score: float = 0.0
 
 
 class UnknownFaceCache:
@@ -519,6 +536,27 @@ class KnownFaceDB:
         faces = self._faces_by_area(image)
         return faces[0] if faces else None
 
+    def locate_largest_face(self, image: np.ndarray):
+        """Largest face on ``image``.
+
+        Returns ``(face, work, bbox, det_score)`` where ``work`` is the (possibly upscaled)
+        image the detector ran on and ``bbox`` is in the original ``image`` pixels.
+        ``None`` when no face is found.
+        """
+        if image is None or getattr(image, "size", 0) == 0:
+            return None
+        orig_h = max(int(image.shape[0]), 1)
+        orig_w = max(int(image.shape[1]), 1)
+        work = self._upscale_if_small(image)
+        face = self.largest_face(work)
+        if face is None:
+            return None
+        sx = orig_w / float(max(int(work.shape[1]), 1))
+        sy = orig_h / float(max(int(work.shape[0]), 1))
+        x1, y1, x2, y2 = [float(v) for v in face.bbox[:4]]
+        bbox = [x1 * sx, y1 * sy, x2 * sx, y2 * sy]
+        return face, work, bbox, float(getattr(face, "det_score", 0.0) or 0.0)
+
     def face_crop(self, image: np.ndarray, face) -> np.ndarray | None:
         if image is None or image.size == 0 or face is None:
             return None
@@ -738,15 +776,40 @@ class KnownFaceDB:
         return result.identity, result.score
 
     def recognize_with_detail(self, image: np.ndarray, *, use_unknown_cache: bool = True) -> RecognitionResult:
-        """Recognise the largest usable face. No face passed the gates → empty ``embedding``."""
+        """Recognise the largest usable face. No face passed the gates → empty ``embedding``.
+
+        The face box is kept even when the quality gate refuses the face, so the live
+        overlay can still draw it.
+        """
         if image is None or image.size == 0:
             return RecognitionResult(identity="unknown", score=0.0)
         t0 = time.perf_counter()
         try:
-            feature = self._extract_feature(image)
-            if feature is None:
+            located = self.locate_largest_face(image)
+            if located is None:
                 return RecognitionResult(identity="unknown", score=0.0)
-            return self.recognize_feature(feature, use_unknown_cache=use_unknown_cache)
+            face, work, face_bbox, det_score = located
+            upscale = work.shape[0] / float(max(int(image.shape[0]), 1))
+            passed, _metrics = self._passes_face_quality(work, face, upscale=upscale)
+            if not passed:
+                return RecognitionResult(
+                    identity="unknown",
+                    score=0.0,
+                    face_bbox=face_bbox,
+                    face_det_score=det_score,
+                )
+            feature = face_embedding(face)
+            if feature is None:
+                return RecognitionResult(
+                    identity="unknown",
+                    score=0.0,
+                    face_bbox=face_bbox,
+                    face_det_score=det_score,
+                )
+            result = self.recognize_feature(feature, use_unknown_cache=use_unknown_cache)
+            result.face_bbox = face_bbox
+            result.face_det_score = det_score
+            return result
         finally:
             get_live_metrics().record_model("face_recognize", latency=time.perf_counter() - t0, lock_wait=0.0, kind="gpu")
 
@@ -830,31 +893,49 @@ class KnownFaceDB:
         not mint / touch the live temporary ``unknown:Uxxxx`` IDs.
         """
         name_lower = yolo_name.lower()
-        meta = {"label": yolo_name, "face_embedding": [], "face_match_score": None, "face_match_method": ""}
+        meta = {
+            "label": yolo_name,
+            "face_embedding": [],
+            "face_match_score": None,
+            "face_match_method": "",
+            "face_bbox": None,
+            "face_det_score": None,
+        }
         h, w = frame.shape[:2]
+
+        def _recognize_crop(x1: int, y1: int, x2: int, y2: int):
+            result = self.recognize_with_detail(frame[y1:y2, x1:x2], use_unknown_cache=use_unknown_cache)
+            return result, _frame_face_bbox(result.face_bbox, x1, y1, w, h)
+
         if cls_id == 80 or name_lower == "face":
             x1, y1, x2, y2 = self._clamp_bbox(bbox, w, h, pad_ratio=0.2)
             if x2 <= x1 or y2 <= y1:
                 meta["label"] = "unknown"
                 return meta
-            result = self.recognize_with_detail(frame[y1:y2, x1:x2], use_unknown_cache=use_unknown_cache)
+            result, face_bbox = _recognize_crop(x1, y1, x2, y2)
         elif cls_id == 0 or name_lower == "person":
             x1, y1, x2, y2 = self._clamp_bbox(bbox, w, h)
             if x2 <= x1 or y2 <= y1:
                 meta["label"] = "unknown"
                 return meta
             head_y2 = y1 + max(40, int((y2 - y1) * 0.6))
-            result = self.recognize_with_detail(frame[y1:head_y2, x1:x2], use_unknown_cache=use_unknown_cache)
+            result, face_bbox = _recognize_crop(x1, y1, x2, head_y2)
             if not result.embedding:
-                # Only when the head region had no usable face. A face that was found but is
-                # unknown stays unknown — re-running on the full crop would mint a second ID.
-                result = self.recognize_with_detail(frame[y1:y2, x1:x2], use_unknown_cache=use_unknown_cache)
+                # Head crop had no usable face. A face that matched stays as-is — re-running
+                # the full crop would mint a second unknown ID. Keep the head face box if the
+                # full crop finds nothing to draw.
+                retry, retry_box = _recognize_crop(x1, y1, x2, y2)
+                if retry.embedding or retry.face_bbox:
+                    result = retry
+                    face_bbox = retry_box or face_bbox
         else:
             return meta
         meta["label"] = result.identity
         meta["face_embedding"] = result.embedding
         meta["face_match_score"] = round(float(result.score), 4) if result.score else None
         meta["face_match_method"] = result.match_method
+        meta["face_bbox"] = face_bbox
+        meta["face_det_score"] = round(float(result.face_det_score), 4) if result.face_det_score else None
         return meta
 
     def label_detection(self, frame: np.ndarray, cls_id: int, yolo_name: str, bbox) -> str:

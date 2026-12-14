@@ -538,6 +538,10 @@ def parse_yolo_result(
                 det["face_match_score"] = face_meta["face_match_score"]
             if face_meta.get("face_match_method"):
                 det["face_match_method"] = face_meta["face_match_method"]
+            if face_meta.get("face_bbox"):
+                det["face_bbox"] = list(face_meta["face_bbox"])
+            if face_meta.get("face_det_score") is not None:
+                det["face_det_score"] = face_meta["face_det_score"]
         detections.append(det)
     return detections
 

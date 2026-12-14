@@ -169,6 +169,7 @@ class TrackVotes:
     attendance_written: bool = False
     review_queued: bool = False
     best: tuple | None = None  # (score, bbox, embedding)
+    face_bbox: list | None = None
 
     def tally(self) -> tuple[int | None, int, bool, float]:
         """(leading staff id, its votes, clear majority of identified votes, its best score)."""
@@ -387,6 +388,8 @@ class CCTVWorkerManager:
             track.votes.append((staff_id, score))
             if track.best is None or score > track.best[0]:
                 track.best = (score, det.get("bbox"), embedding)
+                if det.get("face_bbox"):
+                    track.face_bbox = list(det.get("face_bbox"))
 
             leader, agree, majority, best_score = track.tally()
             if leader is None:
@@ -457,7 +460,8 @@ class CCTVWorkerManager:
             frame, _err = _fetch_camera_jpeg(camera, evidence=True)
         crop = None
         if frame is not None:
-            crop = crop_face(frame, _scaled_bbox(track.best[1], frame_wh, frame.shape))
+            crop_box = track.face_bbox or track.best[1]
+            crop = crop_face(frame, _scaled_bbox(crop_box, frame_wh, frame.shape))
         save_sample(
             kind=kind,
             camera_id=state.camera_id,
@@ -476,7 +480,9 @@ class CCTVWorkerManager:
         from users.models import Attendance, Staff
 
         frame, _err = _fetch_camera_jpeg(camera, evidence=True)
-        bbox = _scaled_bbox(track.best[1] if track.best else None, frame_wh, frame.shape) if frame is not None else None
+        person_box = track.best[1] if track.best else None
+        bbox = _scaled_bbox(person_box, frame_wh, frame.shape) if frame is not None else None
+        face_box = _scaled_bbox(track.face_bbox, frame_wh, frame.shape) if frame is not None and track.face_bbox else None
         if frame is not None and bbox is not None:
             # Liveness of the proof frame on the ML node: a photo held up to the camera never punches.
             try:
@@ -518,7 +524,7 @@ class CCTVWorkerManager:
                     confidence=confidence,
                     attendance_action=decision["action"],
                     attendance_record=decision["record"] if decision["action"] in ("check_in", "check_out") else None,
-                    bbox=bbox,
+                    bbox=face_box or bbox,
                 )
                 if snapshot:
                     event["snapshot"] = snapshot_to_dict(snapshot)
@@ -550,10 +556,27 @@ class CCTVWorkerManager:
         finally:
             release_db()
 
-    def _update_preview(self, state: CameraRuntimeState, camera) -> None:
+    def _update_preview(self, state: CameraRuntimeState, camera, payload: dict | None = None) -> None:
         frame, _err = _fetch_camera_jpeg(camera, evidence=True)
         if frame is None:
             return
+        frame_wh = (
+            int((payload or {}).get("frame_width") or 0),
+            int((payload or {}).get("frame_height") or 0),
+        )
+        for det in (payload or {}).get("detections") or []:
+            face_bbox = det.get("face_bbox")
+            if not face_bbox:
+                continue
+            box = _scaled_bbox(face_bbox, frame_wh, frame.shape)
+            if not box:
+                continue
+            x1, y1, x2, y2 = [int(v) for v in box]
+            cv2.rectangle(frame, (x1, y1), (x2, y2), (255, 220, 0), 2)
+            label = str(det.get("label") or "Face")
+            if label.lower() in ("person", "unknown", "face") or label.lower().startswith("unknown"):
+                label = "Face"
+            cv2.putText(frame, label, (x1, max(16, y1 - 6)), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 220, 0), 2, cv2.LINE_AA)
         ok, buf = cv2.imencode(".jpg", cv2.resize(frame, (640, 360)), [int(cv2.IMWRITE_JPEG_QUALITY), 70])
         if ok:
             state.last_jpeg = buf.tobytes()
@@ -597,7 +620,7 @@ class CCTVWorkerManager:
                 state.frames_processed += 1
                 polls += 1
                 if polls % PREVIEW_EVERY_N_POLLS == 1:
-                    self._update_preview(state, camera)
+                    self._update_preview(state, camera, payload)
                 self.process_detections(state, payload, started, camera=camera, camera_zone=camera_zone, cooldown=cooldown)
             except MLServiceError as exc:
                 state.connected = False

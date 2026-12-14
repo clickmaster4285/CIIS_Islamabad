@@ -56,12 +56,14 @@ import { resolveMediaUrl } from "@/lib/cameras-api"
 import {
   fetchAttendance,
   fetchAttendanceById,
+  fetchAttendanceDay,
   updateAttendance,
   deleteAttendance,
   markCheckIn,
   markCheckOut,
   recognizeAndMarkAttendance,
   getTodayRecordForUser,
+  type AttendanceDay,
   type AttendanceRecord,
 } from "@/lib/attendance-api"
 import { fetchMLHealth, type MLHealthResponse } from "@/lib/ml-api"
@@ -135,6 +137,7 @@ export default function AttendancePage() {
   const [pdfExporting, setPdfExporting] = useState(false)
   const pdfReportRef = useRef<HTMLDivElement>(null)
   const [viewRecord, setViewRecord] = useState<AttendanceRecord | null>(null)
+  const [viewDay, setViewDay] = useState<AttendanceDay | null>(null)
   const [viewLoading, setViewLoading] = useState(false)
   const [editRecord, setEditRecord] = useState<AttendanceRecord | null>(null)
   const [editForm, setEditForm] = useState({ date: "", check_in: "", check_out: "" })
@@ -292,9 +295,13 @@ export default function AttendancePage() {
 
   const handleView = (row: AttendanceRecord) => {
     setViewRecord(row)
+    setViewDay(null)
     setViewLoading(true)
-    fetchAttendanceById(row.id)
-      .then(setViewRecord)
+    Promise.all([fetchAttendanceById(row.id), fetchAttendanceDay(row.id)])
+      .then(([record, day]) => {
+        setViewRecord(record)
+        setViewDay(day)
+      })
       .catch((err) => {
         toast({
           title: "Could not load record",
@@ -691,7 +698,7 @@ export default function AttendancePage() {
               <p className="text-sm text-muted-foreground py-8">Loading attendance…</p>
             ) : (
             <div className="w-full max-w-full overflow-x-auto rounded-lg border pb-2">
-            <Table className="min-w-[960px]">
+            <Table className="min-w-[1180px]">
               <TableHeader>
                 <TableRow>
                   <TableHead>Date</TableHead>
@@ -701,6 +708,7 @@ export default function AttendancePage() {
                   <TableHead>Check-out</TableHead>
                   <TableHead>Working time</TableHead>
                   <TableHead>Photos</TableHead>
+                  <TableHead>Last seen</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead>Source</TableHead>
                   <TableHead className="text-center">Actions</TableHead>
@@ -709,7 +717,7 @@ export default function AttendancePage() {
               <TableBody>
                 {filteredAttendance.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={10} className="text-center text-muted-foreground py-8">
+                    <TableCell colSpan={locations.enabled ? 12 : 11} className="text-center text-muted-foreground py-8">
                       {attendance.length === 0
                         ? "No attendance records yet."
                         : `No records for ${periodLabel(period, filterDate)}. Change the period or date.`}
@@ -774,6 +782,41 @@ export default function AttendancePage() {
                           )}
                         </TableCell>
                         <TableCell>
+                          {row.last_seen_at ? (
+                            <div className="flex min-w-[180px] items-center gap-2">
+                              {row.last_seen_image ? (
+                                <a
+                                  href={resolveMediaUrl(row.last_seen_image)}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  title="Last seen picture"
+                                  className="block h-12 w-16 shrink-0 overflow-hidden rounded border bg-muted"
+                                >
+                                  <img
+                                    src={resolveMediaUrl(row.last_seen_image)}
+                                    alt={`${row.staff_name ?? "Employee"} last seen`}
+                                    className="h-full w-full object-cover"
+                                  />
+                                </a>
+                              ) : (
+                                <span className="flex h-12 w-16 shrink-0 items-center justify-center rounded border border-dashed text-[10px] text-muted-foreground">
+                                  No picture
+                                </span>
+                              )}
+                              <div className="min-w-0">
+                                <p className="font-mono text-sm">{formatTime(row.last_seen_at)}</p>
+                                <p className="truncate text-xs text-muted-foreground">
+                                  {row.last_seen_source === "cctv" ? "Camera" : "Access control"}
+                                  {row.last_seen_camera ? ` · ${row.last_seen_camera}` : ""}
+                                </p>
+                                <p className="text-xs">{row.last_seen_premises_label || "Camera premises not marked"}</p>
+                              </div>
+                            </div>
+                          ) : (
+                            <span className="text-muted-foreground text-xs">—</span>
+                          )}
+                        </TableCell>
+                        <TableCell>
                           <Badge
                             variant={
                               status === "Present" ? "default" : status === "Late" ? "secondary" : "outline"
@@ -783,7 +826,7 @@ export default function AttendancePage() {
                           </Badge>
                         </TableCell>
                         <TableCell className="capitalize text-muted-foreground text-sm">
-                          {row.source || "—"}
+                          {row.source === "access" ? "Access control" : row.source || "—"}
                         </TableCell>
                         <TableCell>
                           <div className="flex items-center justify-center gap-1">
@@ -837,8 +880,16 @@ export default function AttendancePage() {
           </CardContent>
         </Card>
 
-        <Dialog open={viewRecord !== null} onOpenChange={(open) => !open && setViewRecord(null)}>
-          <DialogContent className="sm:max-w-2xl">
+        <Dialog
+          open={viewRecord !== null}
+          onOpenChange={(open) => {
+            if (!open) {
+              setViewRecord(null)
+              setViewDay(null)
+            }
+          }}
+        >
+          <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-3xl">
             <DialogHeader>
               <DialogTitle>Attendance record</DialogTitle>
             </DialogHeader>
@@ -873,6 +924,96 @@ export default function AttendancePage() {
                     <p>{formatTime(viewRecord.check_out)}</p>
                   </div>
                 </div>
+                {viewDay && (
+                  <div className="space-y-3">
+                    <div className="rounded border p-3">
+                      <p className="text-muted-foreground">Last seen</p>
+                      {viewDay.last_seen ? (
+                        <div className="mt-2 flex gap-3">
+                          {viewDay.last_seen.image ? (
+                            <a href={resolveMediaUrl(viewDay.last_seen.image)} target="_blank" rel="noreferrer" className="shrink-0">
+                              <img
+                                src={resolveMediaUrl(viewDay.last_seen.image)}
+                                alt=""
+                                className="h-24 w-32 rounded border object-cover"
+                              />
+                            </a>
+                          ) : (
+                            <div className="flex h-24 w-32 shrink-0 items-center justify-center rounded border border-dashed text-[10px] text-muted-foreground">
+                              No picture
+                            </div>
+                          )}
+                          <div>
+                            <p className="text-lg font-medium">{formatTime(viewDay.last_seen.at)}</p>
+                            <p>
+                              {viewDay.last_seen.source === "cctv" ? "Camera" : "Access control"}
+                              {viewDay.last_seen.camera ? ` · ${viewDay.last_seen.camera}` : ""}
+                            </p>
+                            <p className="font-medium">{viewDay.last_seen.premises_label}</p>
+                          </div>
+                        </div>
+                      ) : (
+                        <p className="mt-1">No camera or access-control sighting for this day.</p>
+                      )}
+                    </div>
+                    <div className="grid gap-2 sm:grid-cols-3">
+                      <div className="rounded border p-2">
+                        <p className="text-muted-foreground">Entrance times</p>
+                        <p className="text-lg font-medium">{viewDay.entrance_times}</p>
+                      </div>
+                      <div className="rounded border p-2">
+                        <p className="text-muted-foreground">Time on premises</p>
+                        <p className="text-lg font-medium">{viewDay.inside_label}</p>
+                      </div>
+                      <div className="rounded border p-2">
+                        <p className="text-muted-foreground">Time away</p>
+                        <p className="text-lg font-medium">{viewDay.outside_label}</p>
+                      </div>
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      Entrance times count face scans at the access control. Scans within 15 minutes count as one visit.
+                      Time on premises is from the first sighting to the last. Time away is filled after an exit is recorded.
+                      Camera rows are CCTV. Door rows are the picture and time from the access control.
+                    </p>
+                    {viewDay.passes.length === 0 ? (
+                      <p className="text-muted-foreground">No entrance or camera sighting for this day.</p>
+                    ) : (
+                      <div className="space-y-3">
+                        {viewDay.passes.map((pass, index) => (
+                          <div key={`${pass.at}-${pass.place}-${index}`} className="flex gap-3 rounded border p-2">
+                            {pass.image ? (
+                              <a href={resolveMediaUrl(pass.image)} target="_blank" rel="noreferrer" className="shrink-0">
+                                <img
+                                  src={resolveMediaUrl(pass.image)}
+                                  alt=""
+                                  className="h-20 w-28 rounded border object-cover"
+                                />
+                              </a>
+                            ) : (
+                              <div className="flex h-20 w-28 shrink-0 items-center justify-center rounded border border-dashed text-[10px] text-muted-foreground">
+                                No picture
+                              </div>
+                            )}
+                            <div>
+                              <p className="font-medium">
+                                {formatTime(pass.at)}
+                                {" · "}
+                                {pass.source === "cctv" ? "Camera" : "Access control"}
+                              </p>
+                              <p className="text-muted-foreground">
+                                {pass.kind === "exit" ? "Left" : pass.kind === "entrance" ? "Entered" : "Seen"}
+                                {pass.place ? ` · ${pass.place}` : ""}
+                              </p>
+                              {pass.premises_label ? (
+                                <p className="text-xs">{pass.premises_label}</p>
+                              ) : null}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
                 {(viewRecord.image || viewRecord.check_out_image) && (
                   <div className="grid gap-3 sm:grid-cols-2">
                     {(

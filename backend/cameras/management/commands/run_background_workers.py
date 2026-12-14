@@ -56,6 +56,13 @@ class Command(BaseCommand):
 
         start_camera_offline_monitor()
 
+        from infrastructure_monitoring.lane_attendance_worker import (
+            start_lane_attendance_worker,
+            stop_lane_attendance_worker,
+        )
+
+        start_lane_attendance_worker()
+
         from ops_central.gpu_guard import start_gpu_guard, stop_gpu_guard
 
         start_gpu_guard()
@@ -78,6 +85,7 @@ class Command(BaseCommand):
             stop_mobile_monitor_thread()
             stop_motion_clip_worker()
             stop_camera_offline_monitor()
+            stop_lane_attendance_worker()
             stop_gpu_guard()
             stop.set()
 
@@ -86,7 +94,7 @@ class Command(BaseCommand):
 
         self.stdout.write(
             self.style.SUCCESS(
-                "Background workers running (detection + journey + attendance + CIIS mobile monitor + motion clips "
+                "Background workers running (detection + journey + attendance + access-control check-in + CIIS mobile monitor + motion clips "
                 "+ camera offline alerts + GPU load guard). "
                 "Ctrl+C to stop."
             )

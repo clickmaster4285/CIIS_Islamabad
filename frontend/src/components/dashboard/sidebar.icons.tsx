@@ -85,6 +85,7 @@ const EXPLICIT_SUBMENU_ICONS: Record<string, SidebarIconComponent> = {
   "Access Control": Lock,
   "Zone Restrictions": Building2,
   "Gate Integration": Lock,
+  "Lane Devices": Lock,
   "Escort Requirement": UserCheck,
   "Host & Department Dashboard": Building2,
   "Visitor Notifications": Bell,

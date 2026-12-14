@@ -10,6 +10,7 @@ import {
   Cpu,
   HardDrive,
   Loader2,
+  Lock,
   Network,
   Plus,
   RefreshCw,
@@ -85,6 +86,12 @@ import {
 } from "@/lib/infrastructure-api"
 
 const MODULE_LINKS = [
+  {
+    label: "Lane Devices",
+    href: ROUTES.INFRASTRUCTURE_LANE_DEVICES,
+    description: "Face reader, walk-through gate, and turnstile face machine.",
+    icon: Lock,
+  },
   {
     label: "Cameras",
     href: ROUTES.INFRASTRUCTURE_CAMERAS,

@@ -772,6 +772,13 @@ class AttendanceSerializer(serializers.ModelSerializer):
     staff_name = serializers.SerializerMethodField(read_only=True)
     employee_id = serializers.SerializerMethodField(read_only=True)
     department = serializers.SerializerMethodField(read_only=True)
+    staff_photo = serializers.SerializerMethodField(read_only=True)
+    last_seen_at = serializers.SerializerMethodField(read_only=True)
+    last_seen_camera = serializers.SerializerMethodField(read_only=True)
+    last_seen_image = serializers.SerializerMethodField(read_only=True)
+    last_seen_source = serializers.SerializerMethodField(read_only=True)
+    last_seen_premises = serializers.SerializerMethodField(read_only=True)
+    last_seen_premises_label = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = Attendance
@@ -793,6 +800,13 @@ class AttendanceSerializer(serializers.ModelSerializer):
             "notes",
             "image",
             "check_out_image",
+            "staff_photo",
+            "last_seen_at",
+            "last_seen_camera",
+            "last_seen_image",
+            "last_seen_source",
+            "last_seen_premises",
+            "last_seen_premises_label",
             "video",
             "location_code",
             "created_at",
@@ -844,6 +858,52 @@ class AttendanceSerializer(serializers.ModelSerializer):
         if obj.user_id and hasattr(obj.user, "staff_profile"):
             return obj.user.staff_profile.department
         return None
+
+    def get_staff_photo(self, obj):
+        """Front photo on file, for a check-in that came from an access control."""
+        if getattr(obj, "source", "") != "access":
+            return None
+        staff = obj.staff if obj.staff_id else None
+        if staff is None and obj.user_id and hasattr(obj.user, "staff_profile"):
+            staff = obj.user.staff_profile
+        if staff is None:
+            return None
+        urls = staff_photo_urls_for(staff)
+        if not urls:
+            return None
+        return next((url for url in urls if "__front" in url.lower()), urls[0])
+
+    def _last_seen(self, obj):
+        cached = self.context.get("last_sightings")
+        if isinstance(cached, dict) and obj.pk in cached:
+            return cached[obj.pk]
+        from users.attendance_day import last_sighting_for_record
+
+        return last_sighting_for_record(obj)
+
+    def get_last_seen_at(self, obj):
+        row = self._last_seen(obj)
+        return row.get("at") if row else None
+
+    def get_last_seen_camera(self, obj):
+        row = self._last_seen(obj)
+        return row.get("camera") if row else None
+
+    def get_last_seen_image(self, obj):
+        row = self._last_seen(obj)
+        return row.get("image") if row else None
+
+    def get_last_seen_source(self, obj):
+        row = self._last_seen(obj)
+        return row.get("source") if row else None
+
+    def get_last_seen_premises(self, obj):
+        row = self._last_seen(obj)
+        return row.get("premises") if row else None
+
+    def get_last_seen_premises_label(self, obj):
+        row = self._last_seen(obj)
+        return row.get("premises_label") if row else None
 
 
 # -----------------------------

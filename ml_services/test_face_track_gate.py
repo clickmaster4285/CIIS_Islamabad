@@ -31,6 +31,8 @@ class _FakeFaceDB:
             "face_embedding": [0.1, 0.2] if label != "unknown" else [],
             "face_match_score": 0.8 if known else None,
             "face_match_method": "linear" if label != "unknown" else "",
+            "face_bbox": [18, 14, 42, 40],
+            "face_det_score": 0.91,
         }
 
 
@@ -57,6 +59,7 @@ class FaceTrackGateTest(unittest.TestCase):
         d2 = self.gate.label("cam", FRAME, [_person(7)], db)[0]
         self.assertEqual((d2["label"], d2["face_match_method"], db.calls), ("Ali", "track_cache", 1))
         self.assertEqual(d2["face_embedding"], [0.1, 0.2])
+        self.assertEqual(d2["face_bbox"], [18, 14, 42, 40])
         self.clock.t += 21  # 31 s after first recognition
         self.gate.label("cam", FRAME, [_person(7)], db)
         self.assertEqual(db.calls, 2)

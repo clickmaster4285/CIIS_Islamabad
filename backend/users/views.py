@@ -640,6 +640,28 @@ class AttendanceViewSet(viewsets.ModelViewSet):
             return [IsAuthenticated()]
         return [IsAdminOrHR()]
 
+    def _with_last_seen(self, records, many):
+        from users.attendance_day import last_sightings_for
+
+        context = self.get_serializer_context()
+        rows = list(records) if many else [records]
+        context["last_sightings"] = last_sightings_for(rows)
+        return self.get_serializer(records, many=many, context=context)
+
+    def list(self, request, *args, **kwargs):
+        queryset = self.filter_queryset(self.get_queryset())
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            serializer = self._with_last_seen(page, many=True)
+            return self.get_paginated_response(serializer.data)
+        serializer = self._with_last_seen(queryset, many=True)
+        return Response(serializer.data)
+
+    def retrieve(self, request, *args, **kwargs):
+        instance = self.get_object()
+        serializer = self._with_last_seen(instance, many=False)
+        return Response(serializer.data)
+
     def get_queryset(self):
         qs = (
             Attendance.objects.filter(is_deleted=False)
@@ -654,6 +676,12 @@ class AttendanceViewSet(viewsets.ModelViewSet):
                 qs = qs.filter(Q(user__location=loc) | Q(staff__user__location=loc))
             return qs
         return qs.filter(Q(user=user) | Q(staff__user=user))
+
+    @action(detail=True, methods=["get"], url_path="day")
+    def day(self, request, pk=None):
+        from users.attendance_day import build_attendance_day
+
+        return Response(build_attendance_day(self.get_object()))
 
     def perform_create(self, serializer):
         # Default check_in to now when marking attendance

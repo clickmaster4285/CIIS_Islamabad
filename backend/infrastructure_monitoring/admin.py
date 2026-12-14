@@ -9,6 +9,8 @@ from .models import (
     InfraNvrLog,
     InfraServerLog,
     InfraSite,
+    LaneAlarm,
+    LaneDevice,
 )
 
 
@@ -114,4 +116,43 @@ class InfraServerLogAdmin(admin.ModelAdmin):
     )
     list_filter = ("category", "level")
     search_fields = ("message", "source", "event_id", "user", "remote_host")
+    raw_id_fields = ("device",)
+
+
+class LaneDeviceAdminForm(forms.ModelForm):
+    password = forms.CharField(
+        required=False,
+        widget=forms.PasswordInput(render_value=False),
+        help_text="Leave blank to keep the current password.",
+    )
+
+    class Meta:
+        model = LaneDevice
+        fields = "__all__"
+
+    def clean_password(self):
+        value = self.cleaned_data.get("password") or ""
+        if not value and self.instance and self.instance.pk:
+            return self.instance.password
+        return value
+
+
+@admin.register(LaneDevice)
+class LaneDeviceAdmin(admin.ModelAdmin):
+    form = LaneDeviceAdminForm
+    list_display = ("name", "role", "ip_address", "port", "is_active", "last_test_ok")
+    readonly_fields = (
+        "last_test_at",
+        "last_test_message",
+        "device_summary",
+        "last_face_sync_at",
+        "last_face_sync_message",
+        "last_alarm_check_at",
+        "last_alarm_check_message",
+    )
+
+
+@admin.register(LaneAlarm)
+class LaneAlarmAdmin(admin.ModelAdmin):
+    list_display = ("alarmed_at", "device", "reason")
     raw_id_fields = ("device",)

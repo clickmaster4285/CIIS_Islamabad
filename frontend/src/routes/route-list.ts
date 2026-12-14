@@ -227,6 +227,8 @@ export const DASHBOARD_ROUTES: { index?: true; path?: string; page: string }[] =
   { path: toChildPath(ROUTES.INFRASTRUCTURE_ALERTS), page: "InfrastructureAlerts" },
   { path: toChildPath(ROUTES.INFRASTRUCTURE_EVENTS), page: "InfrastructureEvents" },
   { path: toChildPath(ROUTES.INFRASTRUCTURE_REPORTS), page: "InfrastructureReports" },
+  { path: toChildPath(ROUTES.INFRASTRUCTURE_LANE_DEVICES), page: "LaneDevices" },
+  { path: toChildPath(ROUTES.INFRASTRUCTURE_LANE_DEVICE_DETAIL), page: "LaneDeviceDetail" },
   // Requests & Support
   { path: toChildPath(ROUTES.SUPPORT_DASHBOARD), page: "SupportDashboard" },
   { path: toChildPath(ROUTES.SUPPORT_ALL), page: "SupportRequestList" },

@@ -244,6 +244,8 @@ export const ROUTES = {
   INFRASTRUCTURE_ALERTS: "/infrastructure/alerts",
   INFRASTRUCTURE_EVENTS: "/infrastructure/events",
   INFRASTRUCTURE_REPORTS: "/infrastructure/reports",
+  INFRASTRUCTURE_LANE_DEVICES: "/infrastructure/lane-devices",
+  INFRASTRUCTURE_LANE_DEVICE_DETAIL: "/infrastructure/lane-devices/:id",
 
   // Requests & Support (in-app module)
   SUPPORT_DASHBOARD: "/requests-support",
@@ -280,6 +282,10 @@ export function getOpsMlServerDetailPath(id: number): string {
 
 export function getInfrastructureServerDetailPath(id: number): string {
   return `/infrastructure/servers/${id}`
+}
+
+export function getInfrastructureLaneDevicePath(id: number): string {
+  return `/infrastructure/lane-devices/${id}`
 }
 
 export function getSupportTicketPath(id: number | string): string {
@@ -797,6 +803,7 @@ const INFRASTRUCTURE_MONITORING_NAV: NavGroup = {
     { label: "Alerts", href: ROUTES.INFRASTRUCTURE_ALERTS },
     { label: "Events", href: ROUTES.INFRASTRUCTURE_EVENTS },
     { label: "Reports", href: ROUTES.INFRASTRUCTURE_REPORTS },
+    { label: "Lane Devices", href: ROUTES.INFRASTRUCTURE_LANE_DEVICES },
   ],
 }
 

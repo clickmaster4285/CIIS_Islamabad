@@ -20,6 +20,14 @@ export type AttendanceRecord = {
   image: string | null
   /** Check-out proof photo (latest check-out). */
   check_out_image?: string | null
+  /** Employee photo on file, sent for access-control check-ins. */
+  staff_photo?: string | null
+  last_seen_at?: string | null
+  last_seen_camera?: string | null
+  last_seen_image?: string | null
+  last_seen_source?: string | null
+  last_seen_premises?: string | null
+  last_seen_premises_label?: string | null
   video?: string | null
   /** Server the record came from (empty = this server). */
   location_code?: string | null
@@ -51,6 +59,50 @@ export async function fetchAttendance(params?: {
   if (data && Array.isArray((data as { results?: AttendanceRecord[] }).results))
     return (data as { results: AttendanceRecord[] }).results
   return []
+}
+
+export type AttendancePass = {
+  at: string
+  source: "access" | "cctv" | string
+  kind: "entrance" | "exit" | "seen" | string
+  place: string
+  image: string
+  premises?: string
+  premises_label?: string
+}
+
+export type AttendanceLastSeen = {
+  at: string
+  source: string
+  camera: string
+  image: string
+  premises: string
+  premises_label: string
+}
+
+export type AttendanceDay = {
+  date: string
+  staff_name: string
+  check_in: string | null
+  check_out: string | null
+  entrance_times: number
+  camera_times: number
+  pictures: number
+  inside_label: string
+  outside_label: string
+  last_seen: AttendanceLastSeen | null
+  passes: AttendancePass[]
+}
+
+export async function fetchAttendanceDay(id: number): Promise<AttendanceDay> {
+  const response = await fetch(`${ATTENDANCE_ENDPOINT}${id}/day/`, {
+    headers: getAuthHeaders(),
+    cache: "no-store",
+  })
+  if (response.status === 401) throw new Error("Unauthorized")
+  if (response.status === 403) throw new Error("You do not have permission to view attendance.")
+  if (!response.ok) throw new Error(`Failed to load the day (${response.status})`)
+  return response.json()
 }
 
 export async function fetchAttendanceById(id: number): Promise<AttendanceRecord> {

@@ -240,12 +240,14 @@ class Attendance(models.Model):
     SOURCE_WEBCAM = "webcam"
     SOURCE_CAMERA = "camera"  # legacy detection-pipeline source
     SOURCE_KIOSK = "kiosk"  # legacy kiosk source
+    SOURCE_ACCESS = "access"  # face scan on a lane access control
     SOURCE_CHOICES = [
         (SOURCE_CCTV, "CCTV"),
         (SOURCE_MANUAL, "Manual"),
         (SOURCE_WEBCAM, "Webcam"),
         (SOURCE_CAMERA, "Camera"),
         (SOURCE_KIOSK, "Kiosk"),
+        (SOURCE_ACCESS, "Access control"),
     ]
 
     user = models.ForeignKey(
@@ -318,6 +320,33 @@ class Attendance(models.Model):
         if self.staff_id:
             return f"{self.staff.full_name} - {self.date}"
         return f"Attendance {self.pk} - {self.date}"
+
+
+class AttendanceSighting(models.Model):
+    """One face pass at an access control, including the picture the machine took."""
+
+    SOURCE_ACCESS = "access"
+    SOURCE_CCTV = "cctv"
+    KIND_ENTRANCE = "entrance"
+    KIND_EXIT = "exit"
+
+    staff = models.ForeignKey(
+        Staff,
+        on_delete=models.CASCADE,
+        related_name="attendance_sightings",
+    )
+    seen_at = models.DateTimeField(db_index=True)
+    source = models.CharField(max_length=16, default=SOURCE_ACCESS)
+    kind = models.CharField(max_length=16, default=KIND_ENTRANCE)
+    place = models.CharField(max_length=120, blank=True, default="")
+    image = models.ImageField(upload_to="attendance/sightings/", null=True, blank=True)
+    fingerprint = models.CharField(max_length=80, unique=True)
+
+    class Meta:
+        ordering = ["seen_at", "id"]
+
+    def __str__(self) -> str:
+        return f"{self.staff_id} {self.kind} {self.seen_at}"
 
 
 # -----------------------------

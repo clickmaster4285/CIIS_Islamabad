@@ -1144,6 +1144,23 @@ def draw_detections(frame: np.ndarray, detections: list[dict[str, Any]], label_s
         else:
             color = (0, 220, 0)
         cv2.rectangle(output, (int(x1), int(y1)), (int(x2), int(y2)), color, box_thickness)
+        face_bbox = det.get("face_bbox")
+        if face_bbox and len(face_bbox) >= 4:
+            fx1, fy1, fx2, fy2 = [int(v) for v in face_bbox[:4]]
+            face_color = (255, 220, 0)
+            cv2.rectangle(output, (fx1, fy1), (fx2, fy2), face_color, max(2, box_thickness + 1))
+            face_score = det.get("face_det_score")
+            face_label = "Face" if face_score is None else f"Face {float(face_score):.2f}"
+            (fw, fh), fbase = cv2.getTextSize(face_label, font, font_scale, thickness)
+            face_text_y = min(h - 4, fy2 + fh + 6)
+            cv2.rectangle(
+                output,
+                (fx1, face_text_y - fh - 3),
+                (fx1 + fw + 4, face_text_y + fbase + 2),
+                (0, 0, 0),
+                -1,
+            )
+            cv2.putText(output, face_label, (fx1 + 2, face_text_y), font, font_scale, face_color, thickness, cv2.LINE_AA)
         if _POSE_DRAW and det.get("keypoints"):
             _draw_skeleton(output, det["keypoints"], box_thickness)
         if det.get("motion_path"):

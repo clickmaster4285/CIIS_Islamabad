@@ -24,7 +24,7 @@ from typing import Any, Callable
 from face_recognizer import is_unknown_label
 from live_metrics import get_live_metrics
 
-_FACE_META_KEYS = ("face_embedding", "face_match_score", "face_match_method")
+_FACE_META_KEYS = ("face_embedding", "face_match_score", "face_match_method", "face_bbox", "face_det_score")
 
 
 def _env_float(name: str, default: float) -> float:
@@ -128,7 +128,7 @@ class FaceTrackGate:
                         state["seen"] = now
                         state["box"] = box
                 if self._fresh(state, now) and not self._jumped(prev_box, box):
-                    self._apply(det, state["meta"], cached=True)
+                    self._apply(det, state["meta"], cached=True, prev_box=prev_box, box=box)
                     metrics.record_stage("face.track_gate_hit", 0.0)
                     continue
             t0 = time.perf_counter()
@@ -150,7 +150,14 @@ class FaceTrackGate:
         return detections
 
     @staticmethod
-    def _apply(det: dict[str, Any], meta: dict[str, Any], *, cached: bool) -> None:
+    def _apply(
+        det: dict[str, Any],
+        meta: dict[str, Any],
+        *,
+        cached: bool,
+        prev_box: tuple | None = None,
+        box: tuple | None = None,
+    ) -> None:
         det["label"] = meta.get("label") or det.get("class_name") or "person"
         for k in _FACE_META_KEYS:
             det.pop(k, None)
@@ -158,6 +165,16 @@ class FaceTrackGate:
             det["face_embedding"] = meta["face_embedding"]
         if meta.get("face_match_score") is not None:
             det["face_match_score"] = meta["face_match_score"]
+        face_bbox = meta.get("face_bbox")
+        if face_bbox and len(face_bbox) >= 4:
+            shifted = [float(v) for v in face_bbox[:4]]
+            if cached and prev_box is not None and box is not None:
+                dx = ((box[0] + box[2]) - (prev_box[0] + prev_box[2])) / 2.0
+                dy = ((box[1] + box[3]) - (prev_box[1] + prev_box[3])) / 2.0
+                shifted = [shifted[0] + dx, shifted[1] + dy, shifted[2] + dx, shifted[3] + dy]
+            det["face_bbox"] = [int(round(v)) for v in shifted]
+        if meta.get("face_det_score") is not None:
+            det["face_det_score"] = meta["face_det_score"]
         method = meta.get("face_match_method") or ""
         if cached and method:
             method = "track_cache"
