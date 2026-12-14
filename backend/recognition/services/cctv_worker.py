@@ -575,7 +575,7 @@ class CCTVWorkerManager:
             cv2.rectangle(frame, (x1, y1), (x2, y2), (255, 220, 0), 2)
             label = str(det.get("label") or "Face")
             if label.lower() in ("person", "unknown", "face") or label.lower().startswith("unknown"):
-                label = "Face"
+                label = "Unknown"
             cv2.putText(frame, label, (x1, max(16, y1 - 6)), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 220, 0), 2, cv2.LINE_AA)
         ok, buf = cv2.imencode(".jpg", cv2.resize(frame, (640, 360)), [int(cv2.IMWRITE_JPEG_QUALITY), 70])
         if ok:

@@ -1096,8 +1096,18 @@ def _overlay_name(det: dict[str, Any]) -> str:
     return name
 
 
+_UNKNOWN_PERSON_TEXT = os.getenv("ML_OVERLAY_UNKNOWN_TEXT", "Unknown").strip() or "Unknown"
+
+
 def _overlay_text(det: dict[str, Any]) -> str:
-    """Format live box text as '{global_id} {actual_label}' when both exist."""
+    """Format live box text as '{global_id} {actual_label}' when both exist.
+
+    A person or face that is not recognised enrolled staff is shown only as "Unknown"
+    (ML_OVERLAY_UNKNOWN_TEXT), without a tracking code.
+    """
+    cls = str(det.get("class_name") or "").strip().lower()
+    if cls in ("person", "face") and det.get("is_unknown"):
+        return _UNKNOWN_PERSON_TEXT
     display_id = str(det.get("display_id") or det.get("global_object_id") or "").strip()
     name = _overlay_name(det)
     if display_id and name and display_id.lower() not in name.lower():
