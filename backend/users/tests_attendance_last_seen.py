@@ -7,7 +7,7 @@ from django.utils import timezone
 
 from cameras.models import Camera, Nvr, Site
 from person_journey.models import JourneyEvent, JourneyPerson
-from users.attendance_day import build_attendance_day, camera_premises, last_sighting_for_record
+from users.attendance_day import build_attendance_day, camera_premises, last_sighting_for_record, last_sightings_for
 from users.models import Attendance, AttendanceSighting, Staff
 
 
@@ -96,3 +96,20 @@ class AttendanceLastSeenTests(TestCase):
         self.assertEqual(last["source"], "access")
         self.assertEqual(last["camera"], "Facial access control")
         self.assertEqual(last["premises_label"], "Office entrance")
+
+    def test_a_page_of_records_uses_a_fixed_number_of_queries(self):
+        person = JourneyPerson.objects.create(code="PJ-TEST-2", staff=self.staff, display_name="Seen Staff")
+        records = [self.record]
+        for offset in range(1, 6):
+            day = self.day - timezone.timedelta(days=offset)
+            records.append(Attendance.objects.create(staff=self.staff, date=day, source=Attendance.SOURCE_ACCESS))
+            event = JourneyEvent.objects.create(journey_person=person, event_type="staff_recognized", camera=self.office)
+            at = timezone.make_aware(datetime.combine(day, datetime.min.time().replace(hour=10)))
+            JourneyEvent.objects.filter(pk=event.pk).update(created_at=at)
+        records = list(Attendance.objects.filter(pk__in=[r.pk for r in records]).select_related("staff", "user"))
+        with self.assertNumQueries(3):  # door scans, journey events, detections
+            found = last_sightings_for(records)
+        self.assertIsNone(found[self.record.pk])
+        older = [r for r in records if r.pk != self.record.pk]
+        for record in older:
+            self.assertEqual(found[record.pk]["camera"], "Office corridor · Ch 2")

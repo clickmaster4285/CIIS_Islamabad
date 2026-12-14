@@ -30,10 +30,16 @@ _PREMISES_LABELS = {
 }
 
 
+def access_fingerprint(device_pk, serial: str, when) -> str:
+    """Key of one face pass on one machine: its serial number, or its time when there is none."""
+    token = (serial or "").strip() or when.isoformat()
+    return f"access:{device_pk}:{token}"[:80]
+
+
 def remember_access_sighting(device, staff: Staff, when, photo: bytes | None, serial: str, *, kind: str) -> str:
     """Keep each face pass and its picture. Returns created, photo, or exists."""
     token = (serial or "").strip() or when.isoformat()
-    fingerprint = f"access:{device.pk}:{token}"[:80]
+    fingerprint = access_fingerprint(device.pk, serial, when)
     row, created = AttendanceSighting.objects.get_or_create(
         fingerprint=fingerprint,
         defaults={
@@ -307,13 +313,54 @@ def _detection_rows(staff: Staff, start, end) -> list[dict]:
     return rows
 
 
-def _candidates_for_staff(staff: Staff, start, end) -> list[dict]:
-    rows = []
-    access_rows = list(AttendanceSighting.objects.filter(staff=staff, seen_at__gte=start, seen_at__lt=end))
+def last_sighting_for_record(record: Attendance) -> dict | None:
+    return last_sightings_for([record]).get(record.pk)
+
+
+def last_sightings_for(records) -> dict:
+    """Last sighting of each record's employee on that record's day.
+
+    One query per source for the whole page (door scans, journey events, detections),
+    not one set of queries per row.
+    """
+    from django.db.models import F, Q
+    from django.db.models.functions import Lower, TruncDate
+
+    from cameras.models import DetectionEvent
+    from person_journey.models import JourneyEvent
+
+    records = list(records)
+    found: dict = {record.pk: None for record in records}
+    wanted: dict = {}
+    for record in records:
+        staff = _staff_for(record)
+        if staff is not None and record.date:
+            wanted[record.pk] = (staff, record.date)
+    if not wanted:
+        return found
+    staff_by_id = {staff.pk: staff for staff, _day in wanted.values()}
+    days = {day for _staff, day in wanted.values()}
+    start, _ = _day_bounds(min(days))
+    _, end = _day_bounds(max(days))
+    tz = timezone.get_current_timezone()
+    latest: dict = {}
+
+    def offer(staff_id: int, row: dict) -> None:
+        # Later sources win a tie, as when every row was sorted by time.
+        key = (staff_id, timezone.localdate(row["at"]))
+        current = latest.get(key)
+        if current is None or row["at"] >= current["at"]:
+            latest[key] = row
+
+    # Door scans: few per person per day, so all of them are read.
+    access_rows = list(
+        AttendanceSighting.objects.filter(staff_id__in=list(staff_by_id), seen_at__gte=start, seen_at__lt=end)
+    )
     uses = _device_use_for_sightings(access_rows)
     for row in access_rows:
         premises, premises_text = _access_premises(row.kind or AttendanceSighting.KIND_ENTRANCE, _sighting_use(row, uses))
-        rows.append(
+        offer(
+            row.staff_id,
             {
                 "at": row.seen_at,
                 "source": row.source or "access",
@@ -321,53 +368,92 @@ def _candidates_for_staff(staff: Staff, start, end) -> list[dict]:
                 "image": _image_url(row.image),
                 "premises": premises,
                 "premises_label": premises_text,
-            }
+            },
         )
-    for item in _camera_rows(staff, start, end):
-        rows.append(
+
+    # Journey events: only the latest one per employee per day.
+    events = list(
+        JourneyEvent.objects.filter(
+            journey_person__staff_id__in=list(staff_by_id),
+            created_at__gte=start,
+            created_at__lt=end,
+            event_type__in=_CAMERA_TYPES,
+        )
+        .annotate(sid=F("journey_person__staff_id"), day=TruncDate("created_at", tzinfo=tz))
+        .order_by("sid", "day", "-created_at", "-id")
+        .distinct("sid", "day")
+        .select_related("camera")
+    )
+    clip_ids = [e.detection_event_id for e in events if not (e.snapshot_path or "").strip() and e.detection_event_id]
+    clips: dict = {}
+    if clip_ids:
+        for det in DetectionEvent.objects.filter(pk__in=clip_ids).only("clip"):
+            clips[det.pk] = _image_url(det.clip)
+    for event in events:
+        camera = event.camera if event.camera_id else None
+        if camera is not None:
+            place = camera_place(camera)
+        elif event.zone:
+            place = event.zone
+        else:
+            place = "Camera"
+        image = (event.snapshot_path or "").strip() or clips.get(event.detection_event_id, "")
+        premises, premises_text = camera_premises(camera, event.zone or "")
+        offer(
+            event.sid,
             {
-                "at": item["at"],
+                "at": event.created_at,
                 "source": "cctv",
-                "camera": item["place"],
-                "image": item["image"],
-                "premises": item["premises"],
-                "premises_label": item["premises_label"],
-            }
+                "camera": place,
+                "image": _media_url(image),
+                "premises": premises,
+                "premises_label": premises_text,
+            },
         )
-    camera_passes = [item for item in rows if item["source"] == "cctv"]
-    for item in _detection_rows(staff, start, end):
-        if any(
-            prior["camera"] == item["place"] and abs(prior["at"] - item["at"]) < timedelta(minutes=2)
-            for prior in camera_passes
-        ):
-            continue
-        rows.append(
-            {
-                "at": item["at"],
+
+    # Named detections: only the latest one per name / personal number per day.
+    by_name: dict = {}
+    by_personal: dict = {}
+    for staff in staff_by_id.values():
+        name = (staff.full_name or "").strip().lower()
+        personal = (getattr(staff, "personal_number", "") or "").strip()
+        if name:
+            by_name.setdefault(name, []).append(staff.pk)
+        if personal:
+            by_personal.setdefault(personal, []).append(staff.pk)
+    if by_name or by_personal:
+        match = Q()
+        if by_name:
+            match |= Q(name_lower__in=list(by_name))
+        if by_personal:
+            match |= Q(personal_number__in=list(by_personal))
+        detections = (
+            DetectionEvent.objects.filter(created_at__gte=start, created_at__lt=end, is_deleted=False)
+            .annotate(name_lower=Lower("employee_name"), day=TruncDate("created_at", tzinfo=tz))
+            .filter(match)
+            .order_by("name_lower", "personal_number", "day", "-created_at", "-id")
+            .distinct("name_lower", "personal_number", "day")
+            .select_related("camera")
+        )
+        for event in detections:
+            staff_ids = set(by_name.get(event.name_lower or "", ())) | set(by_personal.get(event.personal_number or "", ()))
+            if not staff_ids:
+                continue
+            camera = event.camera if event.camera_id else None
+            premises, premises_text = camera_premises(camera)
+            row = {
+                "at": event.created_at,
                 "source": "cctv",
-                "camera": item["place"],
-                "image": item["image"],
-                "premises": item["premises"],
-                "premises_label": item["premises_label"],
+                "camera": camera_place(camera) if camera is not None else "Camera",
+                "image": _media_url(_image_url(event.clip)),
+                "premises": premises,
+                "premises_label": premises_text,
             }
-        )
-    rows.sort(key=lambda item: item["at"])
-    return rows
+            for staff_id in staff_ids:
+                offer(staff_id, row)
 
-
-def last_sighting_for_record(record: Attendance) -> dict | None:
-    staff = _staff_for(record)
-    if staff is None:
-        return None
-    start, end = _day_bounds(record.date)
-    rows = _candidates_for_staff(staff, start, end)
-    return _sighting_payload(rows[-1] if rows else None)
-
-
-def last_sightings_for(records) -> dict:
-    found = {}
-    for record in records:
-        found[record.pk] = last_sighting_for_record(record)
+    for pk, (staff, day) in wanted.items():
+        found[pk] = _sighting_payload(latest.get((staff.pk, day)))
     return found
 
 

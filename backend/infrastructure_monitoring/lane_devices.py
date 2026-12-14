@@ -984,6 +984,53 @@ def _download_event_picture(device: LaneDevice, base: str, picture_url: str) -> 
     return body if body.startswith(b"\xff\xd8") else b""
 
 
+# Scans whose picture the machine would not give. Not asked again until the worker restarts.
+_NO_PICTURE: set[str] = set()
+_NO_PICTURE_MAX = 5000
+
+
+def download_new_pictures(device: LaneDevice, pending: list) -> int:
+    """Download a scan's picture only when it is not stored yet and the person is an employee.
+
+    The entry log covers two days and is read every poll, so without this every picture
+    would be downloaded again each time. Returns how many pictures were requested.
+    """
+    from users.attendance_day import access_fingerprint
+    from users.models import AttendanceSighting
+
+    if not pending:
+        return 0
+    keyed = []
+    for row, base in pending:
+        when = _parse_when(str(row.get("time") or ""))
+        keyed.append((access_fingerprint(device.pk, str(row.get("serialNo") or ""), when), row, base))
+    stored = set(
+        AttendanceSighting.objects.filter(fingerprint__in=[item[0] for item in keyed])
+        .exclude(image="")
+        .exclude(image__isnull=True)
+        .values_list("fingerprint", flat=True)
+    )
+    known: dict[str, bool] = {}
+    requested = 0
+    for fingerprint, row, base in keyed:
+        if fingerprint in stored or fingerprint in _NO_PICTURE:
+            continue
+        employee_no = str(row.get("employeeNoString") or row.get("employeeNo") or "").strip()
+        if employee_no not in known:
+            known[employee_no] = _staff_for_device_number(employee_no) is not None
+        if not known[employee_no]:
+            continue
+        photo = _download_event_picture(device, base, str(row.get("pictureURL") or ""))
+        requested += 1
+        if photo:
+            row["_photo"] = photo
+        else:
+            if len(_NO_PICTURE) >= _NO_PICTURE_MAX:
+                _NO_PICTURE.clear()
+            _NO_PICTURE.add(fingerprint)
+    return requested
+
+
 def collect_face_attendance(device: LaneDevice) -> dict:
     """Read successful face scans. Every access control keeps the picture. Attendance is saved only when this machine is set for check-in or check-out."""
     if device.role == LaneRole.WALKTHROUGH:
@@ -996,6 +1043,7 @@ def collect_face_attendance(device: LaneDevice) -> dict:
     start = (timezone.localtime() - timedelta(days=2)).isoformat(timespec="seconds")
     end = (timezone.localtime() + timedelta(hours=6)).isoformat(timespec="seconds")
     events: list = []
+    with_picture: list = []
     reached = False
     last = "The machine did not open its entry log."
     for base in device_base_urls(device):
@@ -1040,7 +1088,7 @@ def collect_face_attendance(device: LaneDevice) -> dict:
                     rows = [rows]
                 for row in rows:
                     if isinstance(row, dict) and row.get("pictureURL"):
-                        row["_photo"] = _download_event_picture(device, base, str(row.get("pictureURL") or ""))
+                        with_picture.append((row, base))
                 events.extend(rows)
                 if body.get("responseStatusStrg") != "MORE" or not rows:
                     break
@@ -1052,6 +1100,7 @@ def collect_face_attendance(device: LaneDevice) -> dict:
             break
     if not reached:
         return {"ok": False, "marked": [], "message": last}
+    download_new_pictures(device, with_picture)
     applied = apply_hikvision_face_events(device, events)
     marked = applied["marked"]
     if device.attendance_use == LaneAttendanceUse.CHECK_OUT:

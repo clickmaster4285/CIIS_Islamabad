@@ -374,6 +374,44 @@ class AccessCheckInTests(TestCase):
         self.assertEqual(sighting.place, "Spare reader")
 
 
+class PicturePollTests(TestCase):
+    def test_a_stored_picture_is_not_downloaded_again(self):
+        from infrastructure_monitoring.lane_devices import download_new_pictures
+
+        staff = Staff.objects.create(full_name="Ali Khan")
+        device = LaneDevice.objects.create(
+            role=LaneRole.FACE_ENTRY,
+            name="Front door",
+            ip_address="10.0.0.30",
+            username="admin",
+            password="secret",
+            attendance_use=LaneAttendanceUse.CHECK_IN,
+        )
+        when = timezone.localtime().replace(hour=9, minute=30, second=0, microsecond=0)
+
+        def scan(serial):
+            return {
+                "time": when.isoformat(),
+                "employeeNoString": str(staff.pk),
+                "major": 5,
+                "minor": 75,
+                "serialNo": serial,
+                "pictureURL": f"/LOCALS/pic/{serial}.jpg",
+            }
+
+        stranger = {**scan(2), "employeeNoString": "99999"}
+        with patch(
+            "infrastructure_monitoring.lane_devices._download_event_picture", return_value=_tiny_jpeg()
+        ) as download:
+            first = [scan(1), stranger]
+            self.assertEqual(download_new_pictures(device, [(row, "http://x") for row in first]), 1)
+            apply_hikvision_face_events(device, first)
+            again = [scan(1), stranger]
+            self.assertEqual(download_new_pictures(device, [(row, "http://x") for row in again]), 0)
+        self.assertEqual(download.call_count, 1)
+        self.assertNotIn("_photo", again[0])
+
+
 def _tiny_jpeg() -> bytes:
     from io import BytesIO
 
