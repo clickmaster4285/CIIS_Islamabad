@@ -509,8 +509,13 @@ CROWD_ALERT_MIN_CONFIDENCE = float(os.getenv("CROWD_ALERT_MIN_CONFIDENCE", "0.25
 # save once + notify once per episode)
 ALERT_EPISODE_ENABLED = os.getenv("ALERT_EPISODE_ENABLED", "true").strip().lower() in ("true", "1", "yes")
 ALERT_EPISODE_MIN_CONFIDENCE = float(os.getenv("ALERT_EPISODE_MIN_CONFIDENCE", "0.25"))
-# Phone alerts use the ML phone detector's own floor (ScreenGuard phone_conf 0.20)
-PHONE_ALERT_MIN_CONFIDENCE = float(os.getenv("PHONE_ALERT_MIN_CONFIDENCE", "0.20"))
+# Phone alerts need at least this confidence. The ML detector keeps boxes from 0.20, but on these
+# cameras its 0.20-0.30 boxes were mostly other objects (a fire extinguisher, things on desks).
+PHONE_ALERT_MIN_CONFIDENCE = float(os.getenv("PHONE_ALERT_MIN_CONFIDENCE", "0.30"))
+# A phone alert needs a person holding it or right next to it: a phone-like object in an empty room
+# is never alerted. The person box is grown by this share of its size before the check.
+PHONE_ALERT_REQUIRE_PERSON = os.getenv("PHONE_ALERT_REQUIRE_PERSON", "true").strip().lower() in ("1", "true", "yes")
+PHONE_ALERT_PERSON_MARGIN = float(os.getenv("PHONE_ALERT_PERSON_MARGIN", "0.25"))
 # A phone alert at the same spot on a camera is raised once per this many hours (0 = off)
 ALERT_SAME_SPOT_HOURS = float(os.getenv("ALERT_SAME_SPOT_HOURS", "12"))
 

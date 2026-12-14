@@ -282,13 +282,16 @@ class AlertTests(MotionClipTestBase):
             "class_name": "cell phone", "label": "cell phone", "model": "phone", "confidence": 0.6,
             "bbox": [587, 303, 720, 434],
         }
-        self.assertEqual(maybe_emit_phone_alerts(camera, [phone]), 1)
-        self.assertEqual(maybe_emit_phone_alerts(camera, [phone]), 0)  # same episode
+        holder = {"class_name": "person", "confidence": 0.9, "bbox": [500, 200, 800, 900]}
+        self.assertEqual(maybe_emit_phone_alerts(camera, [phone, holder]), 1)
+        self.assertEqual(maybe_emit_phone_alerts(camera, [phone, holder]), 0)  # same episode
         self.assertEqual(maybe_emit_phone_alerts(camera, []), 0)  # flicker: gone one poll
-        self.assertEqual(maybe_emit_phone_alerts(camera, [dict(phone, bbox=[586, 307, 719, 435])]), 0)
+        self.assertEqual(maybe_emit_phone_alerts(camera, [dict(phone, bbox=[586, 307, 719, 435]), holder]), 0)
         moved = dict(phone, bbox=[100, 100, 200, 200])
         maybe_emit_phone_alerts(camera, [])
-        self.assertEqual(maybe_emit_phone_alerts(camera, [moved]), 1)
+        self.assertEqual(
+            maybe_emit_phone_alerts(camera, [moved, dict(holder, bbox=[50, 50, 300, 600])]), 1
+        )
         alerts = DetectionEvent.objects.filter(is_alert=True)
         self.assertEqual(alerts.count(), 2)
         ev = alerts.first()
@@ -305,10 +308,15 @@ class AlertTests(MotionClipTestBase):
         # A person alone is not a phone alert any more (no "using_phone" logic)
         person = {"class_name": "person", "confidence": 0.9, "using_phone": True, "bbox": FROM}
         self.assertEqual(maybe_emit_phone_alerts(camera, [person]), 0)
-        self.assertEqual(maybe_emit_phone_alerts(camera, [dict(phone, confidence=0.1)]), 0)  # below 0.20
+        holder = {"class_name": "person", "confidence": 0.9, "bbox": FROM}
+        self.assertEqual(maybe_emit_phone_alerts(camera, [dict(phone, confidence=0.24), holder]), 0)  # below 0.30
         # A stale (held-over) box never opens an alert
-        self.assertEqual(maybe_emit_phone_alerts(camera, [dict(phone, stale=True)]), 0)
-        self.assertEqual(maybe_emit_phone_alerts(camera, [dict(phone, confidence=0.22)]), 1)
+        self.assertEqual(maybe_emit_phone_alerts(camera, [dict(phone, stale=True), holder]), 0)
+        # A phone-like object with nobody near it (fire extinguisher, box on a desk) is not alerted
+        self.assertEqual(maybe_emit_phone_alerts(camera, [dict(phone, confidence=0.32)]), 0)
+        far = {"class_name": "person", "confidence": 0.9, "bbox": [5000, 5000, 5100, 5300]}
+        self.assertEqual(maybe_emit_phone_alerts(camera, [dict(phone, confidence=0.32), far]), 0)
+        self.assertEqual(maybe_emit_phone_alerts(camera, [dict(phone, confidence=0.32), holder]), 1)
 
     def test_filter_keeps_only_people_and_phones(self):
         from cameras.detection_utils import filter_detections_for_camera

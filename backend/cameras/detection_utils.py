@@ -285,9 +285,46 @@ def maybe_emit_crowd_alert(camera: Camera, detections: list[dict[str, Any]]) -> 
 
 def _phone_alert_min_confidence() -> float:
     try:
-        return float(getattr(settings, "PHONE_ALERT_MIN_CONFIDENCE", 0.20))
+        return float(getattr(settings, "PHONE_ALERT_MIN_CONFIDENCE", 0.30))
     except (TypeError, ValueError):
-        return 0.20
+        return 0.30
+
+
+_PHONE_PERSON_MIN_CONFIDENCE = 0.25
+
+
+def _person_boxes(detections: list[dict[str, Any]]) -> list[list[float]]:
+    boxes = []
+    for det in detections or []:
+        if not isinstance(det, dict) or str(det.get("class_name") or "").strip().lower() != "person":
+            continue
+        try:
+            if float(det.get("confidence") or 0.0) < _PHONE_PERSON_MIN_CONFIDENCE:
+                continue
+            x1, y1, x2, y2 = [float(v) for v in (det.get("bbox") or [])[:4]]
+        except (TypeError, ValueError):
+            continue
+        if x2 > x1 and y2 > y1:
+            boxes.append([x1, y1, x2, y2])
+    return boxes
+
+
+def phone_is_with_a_person(phone: dict[str, Any], people: list[list[float]]) -> bool:
+    """The phone's centre lies inside a person box grown by PHONE_ALERT_PERSON_MARGIN."""
+    try:
+        x1, y1, x2, y2 = [float(v) for v in (phone.get("bbox") or [])[:4]]
+    except (TypeError, ValueError):
+        return False
+    cx, cy = (x1 + x2) / 2.0, (y1 + y2) / 2.0
+    try:
+        margin = max(0.0, float(getattr(settings, "PHONE_ALERT_PERSON_MARGIN", 0.25)))
+    except (TypeError, ValueError):
+        margin = 0.25
+    for px1, py1, px2, py2 in people:
+        mx, my = (px2 - px1) * margin, (py2 - py1) * margin
+        if px1 - mx <= cx <= px2 + mx and py1 - my <= cy <= py2 + my:
+            return True
+    return False
 
 
 def _phone_conf(det: dict[str, Any]) -> float:
@@ -300,7 +337,8 @@ def _phone_conf(det: dict[str, Any]) -> float:
 def maybe_emit_phone_alerts(camera: Camera, detections: list[dict[str, Any]]) -> int:
     """One "phone_detected" alert per episode when a mobile phone is seen on camera.
 
-    Only on cameras with the phone_detection purpose. The ML node already confirms a phone over
+    Only on cameras with the phone_detection purpose, only at PHONE_ALERT_MIN_CONFIDENCE or more,
+    and only when a person is holding the phone or is right next to it (PHONE_ALERT_REQUIRE_PERSON). The ML node already confirms a phone over
     consecutive frames (ScreenGuard streak) and drops desk mice. Same episode technique as crowd
     (save + notify once while it lasts, re-arm once it clears) and the same-spot rule
     (ALERT_SAME_SPOT_HOURS), so a phone lying on a desk is not re-alerted every poll.
@@ -316,6 +354,8 @@ def maybe_emit_phone_alerts(camera: Camera, detections: list[dict[str, Any]]) ->
     state_key = (cam_id, key)
 
     # Best phone this frame (fresh hits before stale re-published boxes).
+    need_person = bool(getattr(settings, "PHONE_ALERT_REQUIRE_PERSON", True))
+    people = _person_boxes(detections) if need_person else []
     best: dict[str, Any] | None = None
     count = 0
     for det in detections or []:
@@ -323,6 +363,8 @@ def maybe_emit_phone_alerts(camera: Camera, detections: list[dict[str, Any]]) ->
             continue
         confidence = _phone_conf(det)
         if confidence < conf_floor:
+            continue
+        if need_person and not phone_is_with_a_person(det, people):
             continue
         if not det.get("stale"):
             count += 1
