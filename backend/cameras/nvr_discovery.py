@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import Any
+from typing import Any, Callable
 from urllib.parse import quote
 from xml.sax.saxutils import escape as xml_escape
 
@@ -137,24 +137,89 @@ def duplicate_message(ip: str, existing: Camera) -> str:
     )
 
 
+def logical_channel(channel: Any) -> int:
+    """Saved channels may be Hikvision stream IDs (101 = channel 1 main stream)."""
+    ch = int(channel or 0)
+    return ch // 100 if ch >= 100 else ch
+
+
+ChannelReader = Callable[[Nvr], "list[dict[str, Any]] | None"]
+
+
+def cached_channel_reader() -> ChannelReader:
+    """Reads each NVR's channels at most once (None = the NVR could not be read)."""
+    cache: dict[int, list[dict[str, Any]] | None] = {}
+
+    def read(nvr: Nvr) -> list[dict[str, Any]] | None:
+        if nvr.pk not in cache:
+            try:
+                cache[nvr.pk] = discover_nvr_channels(nvr)
+            except NvrDiscoveryError as exc:
+                logger.info("NVR %s channels unavailable: %s", nvr.pk, exc)
+                cache[nvr.pk] = None
+        return cache[nvr.pk]
+
+    return read
+
+
+def _camera_moved_here(
+    other: Camera,
+    *,
+    nvr: Nvr,
+    ip: str,
+    online_here: bool,
+    channels_here: list[dict[str, Any]],
+    read_channels: ChannelReader,
+) -> bool:
+    """True when the saved camera ``other`` was moved to this NVR (or to another channel on it).
+
+    The same camera IP on two NVRs that both show it online is a backup NVR recording the
+    same camera: that stays a duplicate. Moved means its old channel no longer shows this
+    camera live and this NVR does.
+    """
+    if not online_here:
+        return False
+    old_ch = logical_channel(other.channel)
+    if other.nvr_id == nvr.pk:
+        old_rows = channels_here
+    else:
+        old_nvr = other.nvr
+        if old_nvr is None or not old_nvr.is_active:
+            return True
+        old_rows = read_channels(old_nvr)
+        if old_rows is None:
+            return False  # old NVR unreadable: cannot tell, leave the camera where it is
+    for row in old_rows:
+        if row["channel"] == old_ch and _clean_ip(row.get("ip")) == ip:
+            # Old channel still has this camera: moved only if it is dead there.
+            return not row.get("online")
+    return True
+
+
 def sync_nvr_cameras(
     nvr: Nvr,
     *,
     purposes: list[str] | None = None,
     zone: str = "",
     update_names: bool = False,
+    read_channels: ChannelReader | None = None,
 ) -> dict[str, Any]:
     """Create a Camera for every NVR channel not already saved. Returns a summary.
 
-    A channel whose camera IP is already saved (on this or another NVR, e.g. a backup NVR
-    that records the same cameras) is skipped and listed in ``duplicate_channels``.
+    A camera that was moved to this NVR from another one (or to another channel) keeps its
+    saved record, history and settings: it is re-pointed here and listed in ``moved``.
+    A channel whose camera IP is still live elsewhere (e.g. a backup NVR that records the
+    same cameras) is skipped and listed in ``duplicate_channels``.
     """
-    channels = discover_nvr_channels(nvr)
+    read_channels = read_channels or cached_channel_reader()
+    channels = read_channels(nvr)
+    if channels is None:
+        channels = discover_nvr_channels(nvr)  # raises the reason for the caller
     # Fetched cameras run every AI service unless the caller asks for fewer.
     purposes = Camera.normalize_purposes(
         purposes or [c.value for c in CAMERA_PURPOSE_OPTIONS]
     )
-    existing = {c.channel: c for c in Camera.objects.filter(nvr=nvr)}
+    existing = {logical_channel(c.channel): c for c in Camera.objects.filter(nvr=nvr)}
 
     # Older cameras were saved before IPs were recorded: fill those in first so the
     # duplicate check below sees every camera already in the system.
@@ -167,6 +232,7 @@ def sync_nvr_cameras(
     backfill_device_ips(exclude_nvr_id=nvr.pk)
 
     created: list[Camera] = []
+    moved: list[dict[str, Any]] = []
     updated: list[int] = []
     skipped: list[int] = []
     duplicates: list[dict[str, Any]] = []
@@ -182,6 +248,27 @@ def sync_nvr_cameras(
             continue
         ip = _clean_ip(ch.get("ip"))
         other = find_camera_by_device_ip(ip)
+        if other is not None and _camera_moved_here(
+            other,
+            nvr=nvr,
+            ip=ip,
+            online_here=bool(ch.get("online")),
+            channels_here=channels,
+            read_channels=read_channels,
+        ):
+            old = f"{other.nvr.name if other.nvr else 'no NVR'} channel {other.channel}"
+            if other.nvr_id == nvr.pk:
+                existing.pop(logical_channel(other.channel), None)
+            other.nvr = nvr
+            other.channel = ch["channel"]
+            other.location = nvr.site.code
+            other.save(update_fields=["nvr", "channel", "location", "updated_at"])
+            existing[ch["channel"]] = other
+            moved.append(
+                {"camera_id": other.pk, "channel": ch["channel"], "ip": ip, "from": old}
+            )
+            logger.info("[nvr-sync] camera %s moved from %s to %s channel %s", other.pk, old, nvr.name, ch["channel"])
+            continue
         if other is not None:
             duplicates.append(
                 {
@@ -209,6 +296,7 @@ def sync_nvr_cameras(
     return {
         "discovered": channels,
         "created": created,
+        "moved": moved,
         "updated_channels": updated,
         "skipped_channels": skipped,
         "duplicate_channels": duplicates,

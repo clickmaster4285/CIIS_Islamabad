@@ -56,6 +56,10 @@ class Command(BaseCommand):
 
         start_camera_offline_monitor()
 
+        from cameras.nvr_auto_sync import start_nvr_auto_sync, stop_nvr_auto_sync
+
+        start_nvr_auto_sync()
+
         from infrastructure_monitoring.lane_attendance_worker import (
             start_lane_attendance_worker,
             stop_lane_attendance_worker,
@@ -85,6 +89,7 @@ class Command(BaseCommand):
             stop_mobile_monitor_thread()
             stop_motion_clip_worker()
             stop_camera_offline_monitor()
+            stop_nvr_auto_sync()
             stop_lane_attendance_worker()
             stop_gpu_guard()
             stop.set()
@@ -95,7 +100,7 @@ class Command(BaseCommand):
         self.stdout.write(
             self.style.SUCCESS(
                 "Background workers running (detection + journey + attendance + access-control check-in + CIIS mobile monitor + motion clips "
-                "+ camera offline alerts + GPU load guard). "
+                "+ camera offline alerts + NVR auto-sync + GPU load guard). "
                 "Ctrl+C to stop."
             )
         )

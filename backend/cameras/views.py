@@ -273,6 +273,7 @@ class NvrViewSet(viewsets.ModelViewSet):
                 "discovered_count": len(result["discovered"]),
                 "created": CameraSerializer(created, many=True).data,
                 "count": len(created),
+                "moved": result["moved"],
                 "updated_channels": result["updated_channels"],
                 "skipped_channels": result["skipped_channels"],
                 "duplicate_channels": result["duplicate_channels"],
@@ -308,9 +309,16 @@ class NvrViewSet(viewsets.ModelViewSet):
         created = []
         skipped = []
         duplicates = []
+        not_on_nvr = []
         for ch in range(1, count + 1):
             if Camera.objects.filter(nvr=nvr, channel=ch).exists():
                 skipped.append(ch)
+                continue
+            if device_ips and ch not in device_ips:
+                # The NVR answered and has no camera on this channel: adding it would make the
+                # app show more cameras than the NVR has. (NVR unreadable: add as asked; the
+                # NVR auto-sync switches off channels that turn out not to exist.)
+                not_on_nvr.append(ch)
                 continue
             ip = device_ips.get(ch, "")
             other = find_camera_by_device_ip(ip)
@@ -336,6 +344,7 @@ class NvrViewSet(viewsets.ModelViewSet):
                 "created": created,
                 "skipped_channels": skipped,
                 "duplicate_channels": duplicates,
+                "not_on_nvr_channels": not_on_nvr,
                 "count": len(created),
             },
             status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,

@@ -120,6 +120,9 @@ export function CameraManagementContent({
 
   const [filterSiteId, setFilterSiteId] = useState<string>("all")
   const [filterNvrId, setFilterNvrId] = useState<string>("all")
+  // Switched-off cameras (e.g. channels the NVR auto-sync found removed from the NVR) are
+  // hidden so the list matches what the NVRs really have.
+  const [showInactive, setShowInactive] = useState(false)
   const [cameraPage, setCameraPage] = useState(1)
   const [cameraPageSize, setCameraPageSize] = useState(10)
 
@@ -137,9 +140,12 @@ export function CameraManagementContent({
   const canPin = canManageGpuGuard(getStoredUser()?.role)
   const [pinningCameraId, setPinningCameraId] = useState<number | null>(null)
 
-  const load = useCallback(async () => {
-    setLoading(true)
-    setError(null)
+  /** `silent`: background refresh (live updates) — no spinner, keeps the current error/notice. */
+  const load = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true)
+      setError(null)
+    }
     try {
       const [siteRows, nvrRows, camRows, purposeOpts, brandOpts] = await Promise.all([
         fetchSites(),
@@ -154,14 +160,31 @@ export function CameraManagementContent({
       setPurposes(purposeOpts)
       setBrands(brandOpts)
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load surveillance data")
+      if (!silent) setError(err instanceof Error ? err.message : "Failed to load surveillance data")
     } finally {
-      setLoading(false)
+      if (!silent) setLoading(false)
     }
   }, [])
 
   useEffect(() => {
     void load()
+  }, [load])
+
+  // Live: the server adds/moves cameras from the NVRs and marks them offline on its own
+  // (cameras/nvr_auto_sync.py). Reload on its realtime push, and poll as a fallback because
+  // pushes from the background-worker process only arrive when Socket.IO shares Redis.
+  useEffect(() => {
+    const refresh = () => {
+      if (document.visibilityState === "visible") void load(true)
+    }
+    window.addEventListener("camera-integration-updated", refresh)
+    document.addEventListener("visibilitychange", refresh)
+    const poll = window.setInterval(refresh, 30000)
+    return () => {
+      window.removeEventListener("camera-integration-updated", refresh)
+      document.removeEventListener("visibilitychange", refresh)
+      window.clearInterval(poll)
+    }
   }, [load])
 
   const selectedSite = useMemo(() => {
@@ -174,8 +197,10 @@ export function CameraManagementContent({
     return nvrs.filter((n) => String(n.site) === filterSiteId)
   }, [nvrs, filterSiteId])
 
+  const inactiveCount = useMemo(() => cameras.filter((c) => !c.is_active).length, [cameras])
+
   const filteredCameras = useMemo(() => {
-    let rows = cameras
+    let rows = showInactive ? cameras : cameras.filter((c) => c.is_active)
     if (filterSiteId !== "all") {
       rows = rows.filter((c) => String(c.site_code) === selectedSite?.code || c.location === selectedSite?.code)
     }
@@ -183,7 +208,7 @@ export function CameraManagementContent({
       rows = rows.filter((c) => String(c.nvr) === filterNvrId)
     }
     return rows
-  }, [cameras, filterSiteId, filterNvrId, selectedSite])
+  }, [cameras, filterSiteId, filterNvrId, selectedSite, showInactive])
 
   const cameraTotalPages = Math.max(1, Math.ceil(filteredCameras.length / cameraPageSize))
   const cameraPageRows = useMemo(
@@ -193,7 +218,7 @@ export function CameraManagementContent({
 
   useEffect(() => {
     setCameraPage(1)
-  }, [filterSiteId, filterNvrId, cameraPageSize])
+  }, [filterSiteId, filterNvrId, cameraPageSize, showInactive])
 
   useEffect(() => {
     if (cameraPage > cameraTotalPages) setCameraPage(cameraTotalPages)
@@ -312,9 +337,11 @@ export function CameraManagementContent({
       const res = await syncNvrCameras(nvrId, { purposes: [...ALL_CAMERA_PURPOSES] })
       const already = res.skipped_channels.length
       const dups = res.duplicate_channels?.length ?? 0
+      const moved = res.moved?.length ?? 0
       setNotice(
         `${nvrName}: found ${res.discovered_count} camera${res.discovered_count === 1 ? "" : "s"} on the NVR — ` +
           `${res.count} added` +
+          (moved ? `, ${moved} moved here from another NVR/channel` : "") +
           (already ? `, ${already} already saved` : "") +
           (dups
             ? `, ${dups} skipped as duplicate${dups === 1 ? "" : "s"} (same camera already added from another channel or NVR)`
@@ -472,10 +499,19 @@ export function CameraManagementContent({
         purpose: cameraForm.purpose,
       })
       const dups = res.duplicate_channels?.length ?? 0
-      if (dups) {
+      const absent = res.not_on_nvr_channels ?? []
+      if (dups || absent.length) {
         setNotice(
-          `${res.count} added; ${dups} channel${dups === 1 ? "" : "s"} skipped because the same camera is already added ` +
-            `(channel${dups === 1 ? "" : "s"} ${res.duplicate_channels!.map((d) => d.channel).join(", ")}).`
+          `${res.count} added` +
+            (dups
+              ? `; ${dups} channel${dups === 1 ? "" : "s"} skipped because the same camera is already added ` +
+                `(channel${dups === 1 ? "" : "s"} ${res.duplicate_channels!.map((d) => d.channel).join(", ")})`
+              : "") +
+            (absent.length
+              ? `; ${absent.length} channel${absent.length === 1 ? "" : "s"} not added because the NVR has no camera there ` +
+                `(${absent.join(", ")})`
+              : "") +
+            "."
         )
       }
       await load()
@@ -567,6 +603,12 @@ export function CameraManagementContent({
               </SelectContent>
             </Select>
           </div>
+          {inactiveCount > 0 && (
+            <label className="flex basis-full cursor-pointer items-center gap-2 text-sm text-muted-foreground">
+              <Checkbox checked={showInactive} onCheckedChange={(v) => setShowInactive(v === true)} />
+              Show {inactiveCount} switched-off camera{inactiveCount === 1 ? "" : "s"} (removed from the NVR or turned off)
+            </label>
+          )}
         </CardContent>
       </Card>
 

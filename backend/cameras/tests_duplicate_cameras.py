@@ -71,5 +71,6 @@ class DuplicateCameraTests(TestCase):
         resp = client.post(f"/api/nvrs/{self.nvr2.pk}/bulk-cameras/", {"channel_count": 4}, format="json")
         self.assertEqual(resp.status_code, 201, resp.data)
         self.assertEqual(sorted(d["channel"] for d in resp.data["duplicate_channels"]), [1, 4])
-        # ch2 has no camera IP reported for NVR 2, so it is added as a plain channel
-        self.assertEqual(sorted(Camera.objects.filter(nvr=self.nvr2).values_list("channel", flat=True)), [2, 3])
+        # ch2 does not exist on NVR 2: not added (the app must never show more cameras than the NVR)
+        self.assertEqual(resp.data["not_on_nvr_channels"], [2])
+        self.assertEqual(sorted(Camera.objects.filter(nvr=self.nvr2).values_list("channel", flat=True)), [3])

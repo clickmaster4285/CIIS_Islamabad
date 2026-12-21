@@ -105,6 +105,7 @@ def _set_status(camera, status: str) -> None:
 def check_once() -> dict[str, int]:
     """One pass over all active cameras. Returns counts for logging/tests."""
     from cameras.models import Camera, CameraOfflineAlert, CameraStatus
+    from cameras.nvr_auto_sync import is_nvr_sync_reason
 
     now = timezone.now()
     mono = time.monotonic()
@@ -118,7 +119,8 @@ def check_once() -> dict[str, int]:
             _first_bad.pop(camera.pk, None)
             # No longer monitored (ML server unassigned): undo what this monitor set earlier,
             # otherwise the camera stays "Offline" forever because nothing re-checks it.
-            if open_alert:
+            # Alerts the NVR auto-sync opened (removed from NVR / NVR says offline) are its own.
+            if open_alert and not is_nvr_sync_reason(open_alert.reason):
                 if camera.status == CameraStatus.OFFLINE:
                     _set_status(camera, CameraStatus.ONLINE)
                 open_alert.is_open = False
@@ -152,7 +154,8 @@ def check_once() -> dict[str, int]:
             )
             went_offline += 1
             logger.warning("[camera-offline] %s is OFFLINE: %s", camera.name or camera.pk, reason)
-        elif open_alert.reason != reason:
+        # "Removed from NVR" says more than "no video": that reason is kept.
+        elif open_alert.reason != reason and not is_nvr_sync_reason(open_alert.reason):
             open_alert.reason = reason[:200]
             open_alert.save(update_fields=["reason"])
     if went_offline or came_back:

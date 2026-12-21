@@ -459,6 +459,8 @@ export async function bulkCreateCameras(
   created: CameraRecord[]
   skipped_channels: number[]
   duplicate_channels?: DuplicateChannel[]
+  /** Channels not added because the NVR has no camera on them. */
+  not_on_nvr_channels?: number[]
   count: number
 }> {
   const res = await fetch(`${API}/nvrs/${nvrId}/bulk-cameras/`, {
@@ -479,6 +481,8 @@ export async function syncNvrCameras(
   discovered_count: number
   created: CameraRecord[]
   count: number
+  /** Saved cameras that were moved to this NVR (or channel) and now point here. */
+  moved?: { camera_id: number; channel: number; ip: string; from: string }[]
   updated_channels: number[]
   skipped_channels: number[]
   duplicate_channels?: DuplicateChannel[]
