@@ -4,6 +4,7 @@ import { Bell, UserRound, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { fetchAccessPasses, type AccessPass, type AccessPassCursor } from "@/lib/access-pass-api"
 import { getStoredUser } from "@/lib/auth"
+import { beepOnce, prepareBeep } from "@/lib/beep"
 import { resolveMediaUrl } from "@/lib/cameras-api"
 import { isPathAllowedForRole } from "@/lib/role-access"
 import { cn } from "@/lib/utils"
@@ -28,12 +29,13 @@ function details(p: AccessPass): string {
   return `${p.place} · ${time}${late}`
 }
 
-function showOnDesktop(p: AccessPass, onOpen: () => void) {
+function showOnDesktop(p: AccessPass, silent: boolean, onOpen: () => void) {
   if (!canNotify() || Notification.permission !== "granted") return
   try {
     const n = new Notification(`${p.name}: ${EVENTS[p.event].title}`, {
       body: details(p),
       icon: p.image ? resolveMediaUrl(p.image) : "/custom-logo.PNG",
+      silent, // Windows plays its own sound only when our beep could not
       tag: p.key, // the same pass from a second open tab replaces this one
     })
     n.onclick = () => {
@@ -69,6 +71,7 @@ export function AccessPassNotifier() {
     let busy = false
     let stopped = false
     const timers = new Set<number>()
+    const stopBeep = prepareBeep()
     const worker = new Worker(new URL("../lib/ticker.worker.ts", import.meta.url), { type: "module" })
 
     const poll = async () => {
@@ -87,7 +90,8 @@ export function AccessPassNotifier() {
         }
         cursor = { last_pass: data.last_pass, last_log: data.last_log }
         if (!data.passes.length) return
-        data.passes.forEach((p) => showOnDesktop(p, () => openRef.current()))
+        const beeped = beepOnce(data.passes[data.passes.length - 1].key)
+        data.passes.forEach((p) => showOnDesktop(p, beeped, () => openRef.current()))
         setCards((old) => [...data.passes.slice().reverse(), ...old].slice(0, MAX_CARDS))
         const keys = new Set(data.passes.map((p) => p.key))
         const timer = window.setTimeout(() => {
@@ -106,6 +110,7 @@ export function AccessPassNotifier() {
     void poll()
     return () => {
       stopped = true
+      stopBeep()
       worker.terminate()
       timers.forEach((t) => window.clearTimeout(t))
     }
