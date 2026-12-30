@@ -46,7 +46,6 @@ class ReaderWatch:
         self.device = device
         self.base = device_base_urls(device)[0]
         self.session = requests.Session()
-        self.session.auth = _auth(device)
         self.session.verify = False
         # Times are the reader's own, exactly as it writes them: its clock may be wrong.
         self.since = (timezone.localtime() - timedelta(hours=3)).isoformat(timespec="seconds")
@@ -71,6 +70,7 @@ class ReaderWatch:
                         "endTime": end,
                     }
                 },
+                auth=_auth(self.device),  # a new login each time: the readers drop one after about 7 requests
                 timeout=_TIMEOUT,
                 allow_redirects=False,
             )
