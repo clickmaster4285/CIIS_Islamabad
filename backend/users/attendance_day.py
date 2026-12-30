@@ -6,6 +6,7 @@ from datetime import datetime, time, timedelta
 
 from django.conf import settings
 from django.core.files.base import ContentFile
+from django.db import transaction
 from django.utils import timezone
 
 from .models import Attendance, AttendanceSighting, Staff
@@ -36,6 +37,7 @@ def access_fingerprint(device_pk, serial: str, when) -> str:
     return f"access:{device_pk}:{token}"[:80]
 
 
+@transaction.atomic  # seen by the notification feed only together with its picture
 def remember_access_sighting(device, staff: Staff, when, photo: bytes | None, serial: str, *, kind: str) -> str:
     """Keep each face pass and its picture. Returns created, photo, or exists."""
     token = (serial or "").strip() or when.isoformat()

@@ -67,6 +67,10 @@ class Command(BaseCommand):
 
         start_lane_attendance_worker()
 
+        from cameras.phone_watch import start_phone_watch, stop_phone_watch
+
+        start_phone_watch()
+
         from ops_central.gpu_guard import start_gpu_guard, stop_gpu_guard
 
         start_gpu_guard()
@@ -91,6 +95,7 @@ class Command(BaseCommand):
             stop_camera_offline_monitor()
             stop_nvr_auto_sync()
             stop_lane_attendance_worker()
+            stop_phone_watch()
             stop_gpu_guard()
             stop.set()
 

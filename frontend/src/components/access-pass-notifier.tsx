@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { Bell, UserRound, X } from "lucide-react"
+import { Bell, Smartphone, UserRound, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { fetchAccessPasses, type AccessPass, type AccessPassCursor } from "@/lib/access-pass-api"
 import { getStoredUser } from "@/lib/auth"
@@ -20,20 +20,23 @@ const EVENTS: Record<AccessPass["event"], { title: string; tone: string }> = {
   passed: { title: "Passed access control", tone: "border-l-slate-400" },
   unknown: { title: "Not in Employees", tone: "border-l-red-500" },
   refused: { title: "Face not recognised", tone: "border-l-red-500" },
+  phone: { title: "Mobile phone detected", tone: "border-l-amber-500" },
 }
+/** A page opened before an update may be sent a kind it does not know yet. */
+const eventOf = (p: AccessPass) => EVENTS[p.event] ?? { title: "New alert", tone: "border-l-slate-400" }
 
 const canNotify = () => typeof Notification !== "undefined" && window.isSecureContext
 
 function details(p: AccessPass): string {
   const time = new Date(p.at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })
   const late = p.status.toLowerCase() === "late" ? " · Late" : ""
-  return `${p.place} · ${time}${late}`
+  return `${p.place ? `${p.place} · ` : ""}${time}${late}`
 }
 
-function showOnDesktop(p: AccessPass, silent: boolean, onOpen: () => void) {
+function showOnDesktop(p: AccessPass, silent: boolean, onOpen: (p: AccessPass) => void) {
   if (!canNotify() || Notification.permission !== "granted") return
   try {
-    const n = new Notification(`${p.name}: ${EVENTS[p.event].title}`, {
+    const n = new Notification(`${p.name}: ${eventOf(p).title}`, {
       body: details(p),
       icon: p.image ? resolveMediaUrl(p.image) : "/custom-logo.PNG",
       silent, // Windows plays its own sound only when our beep could not
@@ -41,7 +44,7 @@ function showOnDesktop(p: AccessPass, silent: boolean, onOpen: () => void) {
     })
     n.onclick = () => {
       window.focus()
-      onOpen()
+      onOpen(p)
       n.close()
     }
   } catch {
@@ -49,18 +52,19 @@ function showOnDesktop(p: AccessPass, silent: boolean, onOpen: () => void) {
   }
 }
 
-/** Shows every face pass at an access control: a card in the app and a desktop notification. */
+/** Shows every face pass at an access control and every phone seen on camera: a card in the app and a desktop notification. */
 export function AccessPassNotifier() {
   const navigate = useNavigate()
   const [cards, setCards] = useState<AccessPass[]>([])
   const [ask, setAsk] = useState(false)
 
-  const open = () => {
+  const open = (p: AccessPass) => {
     const user = getStoredUser()
-    const to = [ROUTES.ATTENDANCE, ROUTES.INFRASTRUCTURE_LANE_DEVICES].find((path) =>
+    const pages = p.event === "phone" ? [ROUTES.OBJECT_DETECTION] : [ROUTES.ATTENDANCE, ROUTES.INFRASTRUCTURE_LANE_DEVICES]
+    const to = pages.find((path) =>
       isPathAllowedForRole(path, user?.role, user?.allowed_modules)
     )
-    if (to) navigate(to)
+    if (to) navigate(p.event === "phone" ? `${to}?alert=1&q=phone_detected` : to)
   }
   const openRef = useRef(open)
   useEffect(() => {
@@ -78,6 +82,7 @@ export function AccessPassNotifier() {
     const poll = async () => {
       if (busy || stopped) return
       busy = true
+      let again = false
       try {
         const data = await fetchAccessPasses(cursor)
         if (stopped) return
@@ -89,10 +94,11 @@ export function AccessPassNotifier() {
         if (!cursor && canNotify() && Notification.permission === "default" && !localStorage.getItem(ASK_LATER_KEY)) {
           setAsk(true)
         }
-        cursor = { last_pass: data.last_pass, last_log: data.last_log }
+        cursor = { last_pass: data.last_pass, last_log: data.last_log, last_alert: data.last_alert }
+        again = data.live
         if (!data.passes.length) return
         const beeped = beepOnce(data.passes[data.passes.length - 1].key)
-        data.passes.forEach((p) => showOnDesktop(p, beeped, () => openRef.current()))
+        data.passes.forEach((p) => showOnDesktop(p, beeped, (it) => openRef.current(it)))
         setCards((old) => [...data.passes.slice().reverse(), ...old].slice(0, MAX_CARDS))
         const keys = new Set(data.passes.map((p) => p.key))
         const timer = window.setTimeout(() => {
@@ -104,6 +110,7 @@ export function AccessPassNotifier() {
         // Server not reachable: the next tick tries again from the same place.
       } finally {
         busy = false
+        if (again) void poll() // the server answers when something happens, so ask again at once
       }
     }
 
@@ -127,7 +134,7 @@ export function AccessPassNotifier() {
             Desktop notifications
           </p>
           <p className="mt-1 text-sm text-muted-foreground">
-            Show a notification on this computer when someone passes an access control?
+            Show a notification on this computer when someone passes an access control or a mobile phone is seen on camera?
           </p>
           <div className="mt-3 flex gap-2">
             <Button size="sm" onClick={() => void Notification.requestPermission().finally(() => setAsk(false))}>
@@ -147,18 +154,22 @@ export function AccessPassNotifier() {
         </div>
       )}
       {cards.map((p) => (
-        <div key={p.key} className={cn("pointer-events-auto flex items-center gap-3 rounded-lg border border-l-4 bg-card p-3 shadow-lg", EVENTS[p.event].tone)}>
-          <button type="button" onClick={open} className="flex min-w-0 flex-1 items-center gap-3 text-left">
+        <div key={p.key} className={cn("pointer-events-auto flex items-center gap-3 rounded-lg border border-l-4 bg-card p-3 shadow-lg", eventOf(p).tone)}>
+          <button type="button" onClick={() => open(p)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
             {p.image ? (
               <img src={resolveMediaUrl(p.image)} alt="" className="h-12 w-12 shrink-0 rounded-md object-cover" />
             ) : (
               <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-md bg-muted">
-                <UserRound className="h-6 w-6 text-muted-foreground" />
+                {p.event === "phone" ? (
+                  <Smartphone className="h-6 w-6 text-muted-foreground" />
+                ) : (
+                  <UserRound className="h-6 w-6 text-muted-foreground" />
+                )}
               </span>
             )}
             <span className="min-w-0">
               <span className="block truncate text-sm font-semibold">{p.name}</span>
-              <span className="block text-sm">{EVENTS[p.event].title}</span>
+              <span className="block text-sm">{eventOf(p).title}</span>
               <span className="block truncate text-xs text-muted-foreground">{details(p)}</span>
             </span>
           </button>

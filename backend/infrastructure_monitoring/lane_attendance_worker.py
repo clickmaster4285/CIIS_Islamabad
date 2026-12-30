@@ -39,6 +39,9 @@ def _loop() -> None:
     while not _stop.is_set():
         close_old_connections()
         try:
+            from infrastructure_monitoring.lane_live import ensure_watchers
+
+            ensure_watchers(_stop)
             _poll()
         except Exception:
             logger.exception("Lane attendance poll failed")

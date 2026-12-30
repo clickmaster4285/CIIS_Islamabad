@@ -516,6 +516,11 @@ PHONE_ALERT_MIN_CONFIDENCE = float(os.getenv("PHONE_ALERT_MIN_CONFIDENCE", "0.30
 # is never alerted. The person box is grown by this share of its size before the check.
 PHONE_ALERT_REQUIRE_PERSON = os.getenv("PHONE_ALERT_REQUIRE_PERSON", "true").strip().lower() in ("1", "true", "yes")
 PHONE_ALERT_PERSON_MARGIN = float(os.getenv("PHONE_ALERT_PERSON_MARGIN", "0.25"))
+# Every phone camera is looked at this often (seconds), apart from the slower detection worker.
+PHONE_WATCH_ENABLED = os.getenv("PHONE_WATCH_ENABLED", "true").strip().lower() in ("1", "true", "yes")
+PHONE_WATCH_INTERVAL_SEC = float(os.getenv("PHONE_WATCH_INTERVAL_SEC", "1"))
+# The phone must be out of view this long before the same camera alerts again (detections flicker).
+PHONE_ALERT_REARM_SEC = float(os.getenv("PHONE_ALERT_REARM_SEC", "60"))
 # A phone alert at the same spot on a camera is raised once per this many hours (0 = off)
 ALERT_SAME_SPOT_HOURS = float(os.getenv("ALERT_SAME_SPOT_HOURS", "12"))
 

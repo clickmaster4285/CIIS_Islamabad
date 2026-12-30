@@ -1,13 +1,20 @@
 """New face passes at the access controls, for the pop-ups and desktop notifications.
 
-The browser asks every few seconds with the last ids it has seen. Without them it gets only the
-current ids, so opening the app never replays old passes.
+Mobile phones seen on camera are announced the same way.
+
+The browser asks with the last ids it has seen. With wait=1 the answer is held back until something
+new is saved, so it arrives at once; the browser then asks again. Without ids it gets only the
+current ones, so opening the app never replays old passes.
 """
 
 from __future__ import annotations
 
+import logging
+import threading
+import time
 from datetime import timedelta
 
+from django.db import connection
 from django.db.models import Max
 from django.utils import timezone
 from rest_framework import permissions
@@ -24,6 +31,13 @@ from .models import LaneDeviceLog
 _OLDEST = timedelta(hours=2)
 _FRESH = timedelta(minutes=15)
 _LIMIT = 20
+_PHONE = "phone_detected"
+_WAIT_SEC = 20
+_LOOK_SEC = 0.2
+# Each waiting browser tab holds one of the server's threads; the rest ask every few seconds instead.
+_MAX_WAITING = 30
+
+logger = logging.getLogger(__name__)
 # One person trying again and again at a reader is one alert.
 _SAME_TRY = timedelta(seconds=30)
 
@@ -33,6 +47,67 @@ class CanSeeAccessPasses(permissions.BasePermission):
 
     def has_permission(self, request, view):
         return can_view_all_staff(request.user)
+
+
+def _newest() -> tuple[int, int, int]:
+    from cameras.models import DetectionEvent
+    from users.models import AttendanceSighting
+
+    return (
+        AttendanceSighting.objects.aggregate(m=Max("pk"))["m"] or 0,
+        LaneDeviceLog.objects.aggregate(m=Max("pk"))["m"] or 0,
+        DetectionEvent.objects.filter(is_alert=True, class_name=_PHONE).aggregate(m=Max("pk"))["m"] or 0,
+    )
+
+
+class _Bell:
+    """One thread looks for new rows while anyone is waiting, whatever the number of browsers."""
+
+    def __init__(self):
+        self._cond = threading.Condition()
+        self._waiting = 0
+        self._newest: tuple[int, int, int] | None = None
+        self._thread: threading.Thread | None = None
+
+    def wait_beyond(self, seen: tuple[int, int, int], seconds: float) -> bool:
+        """Block until there is something after `seen` or the time is up. False when too many wait."""
+        with self._cond:
+            if self._waiting >= _MAX_WAITING:
+                return False
+            self._waiting += 1
+            try:
+                if self._thread is None:
+                    self._newest = None
+                    self._thread = threading.Thread(target=self._look, name="access-pass-bell", daemon=True)
+                    self._thread.start()
+                self._cond.wait_for(
+                    lambda: self._newest is not None and any(n > s for n, s in zip(self._newest, seen)), seconds
+                )
+            finally:
+                self._waiting -= 1
+        return True
+
+    def _look(self) -> None:
+        while True:
+            with self._cond:
+                if not self._waiting:
+                    self._thread = None
+                    connection.close()
+                    return
+            try:
+                newest = _newest()
+            except Exception:
+                logger.warning("Could not look for new passes", exc_info=True)
+                connection.close()
+                time.sleep(2)
+                continue
+            with self._cond:
+                self._newest = newest
+                self._cond.notify_all()
+            time.sleep(_LOOK_SEC)
+
+
+_bell = _Bell()
 
 
 def _number(raw) -> int | None:
@@ -113,6 +188,38 @@ def _unknown_passes(after: int) -> list[dict]:
     return out
 
 
+def _phone_alerts(user, after: int) -> list[dict]:
+    from cameras.access import camera_location_scope, detection_scope_q
+    from cameras.models import DetectionEvent
+
+    rows = (
+        DetectionEvent.objects.filter(
+            pk__gt=after,
+            is_alert=True,
+            class_name=_PHONE,
+            is_deleted=False,
+            camera__isnull=False,
+            created_at__gte=timezone.now() - _FRESH,
+        )
+        .filter(detection_scope_q(camera_location_scope(user)))
+        .select_related("camera")
+        .distinct()
+    )
+    return [
+        {
+            "key": f"phone-{row.pk}",
+            "event": "phone",
+            "name": row.camera.name or row.camera.code or f"Camera {row.camera_id}",
+            "employee_id": "",
+            "place": (row.camera.zone or "").strip(),
+            "at": row.created_at,
+            "status": "",
+            "image": row.clip.url if row.clip else "",
+        }
+        for row in rows.order_by("-pk")[:_LIMIT]
+    ]
+
+
 def _recent_per_reader(passes: list[dict]) -> list[dict]:
     newest: dict = {}
     for p in passes:
@@ -121,18 +228,22 @@ def _recent_per_reader(passes: list[dict]) -> list[dict]:
 
 
 class AccessPassFeedView(APIView):
-    """GET /api/infra/access-passes/?after_pass=<id>&after_log=<id>"""
+    """GET /api/infra/access-passes/?after_pass=<id>&after_log=<id>&after_alert=<id>&wait=1"""
 
     permission_classes = [CanSeeAccessPasses]
 
     def get(self, request):
-        from users.models import AttendanceSighting
-
         after_pass = _number(request.query_params.get("after_pass"))
         after_log = _number(request.query_params.get("after_log"))
+        # Pages opened before phone alerts existed do not send this one and do not get them.
+        after_alert = _number(request.query_params.get("after_alert"))
+        live = False
+        if request.query_params.get("wait") == "1" and None not in (after_pass, after_log, after_alert):
+            if not connection.in_atomic_block:
+                connection.close()  # do not hold a database connection while waiting
+            live = _bell.wait_beyond((after_pass, after_log, after_alert), _WAIT_SEC)
         # Read before the rows: a pass saved in between is then sent next time instead of being lost.
-        last_pass = AttendanceSighting.objects.aggregate(m=Max("pk"))["m"] or 0
-        last_log = LaneDeviceLog.objects.aggregate(m=Max("pk"))["m"] or 0
+        last_pass, last_log, last_alert = _newest()
         passes: list[dict] = []
         if after_pass is not None and after_log is not None:
             if last_pass > after_pass:
@@ -140,4 +251,8 @@ class AccessPassFeedView(APIView):
             if last_log > after_log:
                 passes += [p for p in _unknown_passes(after_log) if int(p["key"][4:]) <= last_log]
             passes = _recent_per_reader(passes)
-        return Response({"last_pass": last_pass, "last_log": last_log, "passes": passes})
+        if after_alert is not None and last_alert > after_alert:
+            passes += [p for p in _phone_alerts(request.user, after_alert) if int(p["key"][6:]) <= last_alert]
+        return Response(
+            {"last_pass": last_pass, "last_log": last_log, "last_alert": last_alert, "live": live, "passes": passes}
+        )

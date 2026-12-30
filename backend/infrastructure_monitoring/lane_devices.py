@@ -12,6 +12,7 @@ import hashlib
 import json
 import logging
 import re
+import threading
 from datetime import datetime, timedelta
 
 import requests
@@ -988,12 +989,16 @@ def _download_event_picture(device: LaneDevice, base: str, picture_url: str) -> 
 _NO_PICTURE: set[str] = set()
 _NO_PICTURE_MAX = 5000
 
+# The full read and the live watch (lane_live) may hold the same scan: one saves at a time.
+_SAVE_LOCK = threading.Lock()
 
-def download_new_pictures(device: LaneDevice, pending: list) -> int:
+
+def download_new_pictures(device: LaneDevice, pending: list, *, give_up: bool = True) -> int:
     """Download a scan's picture only when it is not stored yet and the person is an employee.
 
     The entry log covers two days and is read every poll, so without this every picture
     would be downloaded again each time. Returns how many pictures were requested.
+    give_up=False: a missing picture is asked for again later (the scan is only just made).
     """
     from users.attendance_day import access_fingerprint
     from users.models import AttendanceSighting
@@ -1024,11 +1029,33 @@ def download_new_pictures(device: LaneDevice, pending: list) -> int:
         requested += 1
         if photo:
             row["_photo"] = photo
-        else:
+        elif give_up:
             if len(_NO_PICTURE) >= _NO_PICTURE_MAX:
                 _NO_PICTURE.clear()
             _NO_PICTURE.add(fingerprint)
     return requested
+
+
+def _log_refused(device: LaneDevice, rows: list) -> None:
+    for row in rows:
+        when = _parse_when(str(row.get("time") or ""))
+        record_lane_log(
+            device,
+            f"Face not recognised at {timezone.localtime(when).strftime('%H:%M')}.",
+            source="device",
+            level="warning",
+            logged_at=when,
+            detail=json.dumps({"refused": True, "serialNo": row.get("serialNo")}),
+        )
+
+
+def save_new_scans(device: LaneDevice, base: str, rows: list) -> None:
+    """Save scans the live watch has just seen: accepted faces and refused ones."""
+    accepted = [row for row in rows if row.get("minor") == 75]
+    download_new_pictures(device, [(row, base) for row in accepted if row.get("pictureURL")], give_up=False)
+    with _SAVE_LOCK:
+        apply_hikvision_face_events(device, accepted)
+        _log_refused(device, [row for row in rows if row.get("minor") == 76])
 
 
 def collect_refused_faces(device: LaneDevice, base: str) -> int:
@@ -1065,16 +1092,8 @@ def collect_refused_faces(device: LaneDevice, base: str) -> int:
         rows = body.get("InfoList") or []
         if isinstance(rows, dict):
             rows = [rows]
-        for row in rows:
-            when = _parse_when(str(row.get("time") or ""))
-            record_lane_log(
-                device,
-                f"Face not recognised at {timezone.localtime(when).strftime('%H:%M')}.",
-                source="device",
-                level="warning",
-                logged_at=when,
-                detail=json.dumps({"refused": True, "serialNo": row.get("serialNo")}),
-            )
+        with _SAVE_LOCK:
+            _log_refused(device, rows)
         seen += len(rows)
         if body.get("responseStatusStrg") != "MORE" or not rows:
             break
@@ -1151,7 +1170,8 @@ def collect_face_attendance(device: LaneDevice) -> dict:
     if not reached:
         return {"ok": False, "marked": [], "message": last}
     download_new_pictures(device, with_picture)
-    applied = apply_hikvision_face_events(device, events)
+    with _SAVE_LOCK:
+        applied = apply_hikvision_face_events(device, events)
     collect_refused_faces(device, base)
     marked = applied["marked"]
     if device.attendance_use == LaneAttendanceUse.CHECK_OUT:

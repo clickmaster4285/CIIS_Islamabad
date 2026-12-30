@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from datetime import timedelta
 from typing import Any
 
@@ -34,6 +35,7 @@ _crowd_lock = threading.Lock()
 
 # Episode alerts (phone detected): (camera_id, alert_key) → active.
 _alert_active: dict[tuple[int, str], bool] = {}
+_alert_last_seen: dict[tuple[int, str], float] = {}
 _alert_lock = threading.Lock()
 
 
@@ -379,13 +381,17 @@ def maybe_emit_phone_alerts(camera: Camera, detections: list[dict[str, Any]]) ->
     cam_name = (camera.name or camera.code or f"cam-{cam_id}").strip()
 
     if best is None:
+        rearm = float(getattr(settings, "PHONE_ALERT_REARM_SEC", 60) or 0)
         with _alert_lock:
+            if time.monotonic() - _alert_last_seen.get(state_key, float("-inf")) < rearm:
+                return 0
             was_active = _alert_active.pop(state_key, False)
         if was_active:
             logger.info("Alert cleared key=%s camera=%s name=%s zone=%s", key, cam_id, cam_name, zone)
         return 0
 
     with _alert_lock:
+        _alert_last_seen[state_key] = time.monotonic()
         # A stale box may keep an episode alive but never opens a new one.
         if _alert_active.get(state_key, False) or best.get("stale"):
             return 0
