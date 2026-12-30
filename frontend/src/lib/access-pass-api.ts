@@ -2,7 +2,7 @@ import { API_BASE_URL, getAuthHeaders } from "@/lib/api"
 
 export type AccessPass = {
   key: string
-  event: "check_in" | "check_out" | "passed" | "unknown"
+  event: "check_in" | "check_out" | "passed" | "unknown" | "refused"
   name: string
   employee_id: string
   place: string

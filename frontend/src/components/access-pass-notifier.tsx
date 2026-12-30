@@ -19,6 +19,7 @@ const EVENTS: Record<AccessPass["event"], { title: string; tone: string }> = {
   check_out: { title: "Checked out", tone: "border-l-blue-500" },
   passed: { title: "Passed access control", tone: "border-l-slate-400" },
   unknown: { title: "Not in Employees", tone: "border-l-red-500" },
+  refused: { title: "Face not recognised", tone: "border-l-red-500" },
 }
 
 const canNotify = () => typeof Notification !== "undefined" && window.isSecureContext

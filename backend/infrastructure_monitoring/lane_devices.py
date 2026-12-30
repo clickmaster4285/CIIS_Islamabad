@@ -1031,6 +1031,56 @@ def download_new_pictures(device: LaneDevice, pending: list) -> int:
     return requested
 
 
+def collect_refused_faces(device: LaneDevice, base: str) -> int:
+    """Log each face the machine did not recognise, for the alerts. It never touches attendance.
+
+    Only the last hours are read: older refusals are not news. Returns how many the machine listed.
+    """
+    now = timezone.localtime()
+    seen = 0
+    for _page in range(8):
+        payload = {
+            "AcsEventCond": {
+                "searchID": "lane-refused",
+                "searchResultPosition": seen,
+                "maxResults": 30,
+                "major": 5,
+                "minor": 76,
+                "startTime": (now - timedelta(hours=3)).isoformat(timespec="seconds"),
+                "endTime": (now + timedelta(hours=6)).isoformat(timespec="seconds"),
+            }
+        }
+        try:
+            response = _request(
+                "POST",
+                base + "/ISAPI/AccessControl/AcsEvent?format=json",
+                device,
+                json=payload,
+                headers={"Content-Type": "application/json"},
+                timeout=_FACE_TIMEOUT,
+            )
+            body = (response.json().get("AcsEvent") or {}) if response.status_code < 400 else {}
+        except (requests.RequestException, ValueError):
+            break
+        rows = body.get("InfoList") or []
+        if isinstance(rows, dict):
+            rows = [rows]
+        for row in rows:
+            when = _parse_when(str(row.get("time") or ""))
+            record_lane_log(
+                device,
+                f"Face not recognised at {timezone.localtime(when).strftime('%H:%M')}.",
+                source="device",
+                level="warning",
+                logged_at=when,
+                detail=json.dumps({"refused": True, "serialNo": row.get("serialNo")}),
+            )
+        seen += len(rows)
+        if body.get("responseStatusStrg") != "MORE" or not rows:
+            break
+    return seen
+
+
 def collect_face_attendance(device: LaneDevice) -> dict:
     """Read successful face scans. Every access control keeps the picture. Attendance is saved only when this machine is set for check-in or check-out."""
     if device.role == LaneRole.WALKTHROUGH:
@@ -1102,6 +1152,7 @@ def collect_face_attendance(device: LaneDevice) -> dict:
         return {"ok": False, "marked": [], "message": last}
     download_new_pictures(device, with_picture)
     applied = apply_hikvision_face_events(device, events)
+    collect_refused_faces(device, base)
     marked = applied["marked"]
     if device.attendance_use == LaneAttendanceUse.CHECK_OUT:
         kind = "check-out"

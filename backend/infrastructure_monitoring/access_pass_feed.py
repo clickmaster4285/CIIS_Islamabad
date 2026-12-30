@@ -24,6 +24,8 @@ from .models import LaneDeviceLog
 _OLDEST = timedelta(hours=2)
 _FRESH = timedelta(minutes=15)
 _LIMIT = 20
+# One person trying again and again at a reader is one alert.
+_SAME_TRY = timedelta(seconds=30)
 
 
 class CanSeeAccessPasses(permissions.BasePermission):
@@ -82,23 +84,33 @@ def _employee_passes(user, after: int) -> list[dict]:
 
 
 def _unknown_passes(after: int) -> list[dict]:
-    """Faces the machine let through that are not in Employees (written by apply_hikvision_face_events)."""
+    """Faces the machine refused (collect_refused_faces), and faces it let through that are not in
+    Employees (apply_hikvision_face_events)."""
     rows = LaneDeviceLog.objects.filter(
         pk__gt=after, source="device", level="warning", logged_at__gte=timezone.now() - _OLDEST
     ).select_related("device")
-    return [
-        {
-            "key": f"log-{row.pk}",
-            "event": "unknown",
-            "name": row.message.split(" passed at ")[0],
-            "employee_id": "",
-            "place": row.device.name,
-            "at": row.logged_at,
-            "status": "",
-            "image": "",
-        }
-        for row in rows.order_by("-pk")[:_LIMIT]
-    ]
+    out = []
+    last_try: dict = {}
+    for row in sorted(rows.order_by("-pk")[:_LIMIT], key=lambda r: (r.logged_at, r.pk)):
+        refused = '"refused": true' in row.detail
+        if refused:
+            before = last_try.get(row.device_id)
+            last_try[row.device_id] = row.logged_at
+            if before is not None and row.logged_at - before <= _SAME_TRY:
+                continue
+        out.append(
+            {
+                "key": f"log-{row.pk}",
+                "event": "refused" if refused else "unknown",
+                "name": "Unknown person" if refused else row.message.split(" passed at ")[0],
+                "employee_id": "",
+                "place": row.device.name,
+                "at": row.logged_at,
+                "status": "",
+                "image": "",
+            }
+        )
+    return out
 
 
 def _recent_per_reader(passes: list[dict]) -> list[dict]:

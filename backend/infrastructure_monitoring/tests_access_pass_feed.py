@@ -1,11 +1,12 @@
 from datetime import timedelta
+from unittest.mock import Mock, patch
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from infrastructure_monitoring.lane_devices import apply_hikvision_face_events
+from infrastructure_monitoring.lane_devices import apply_hikvision_face_events, collect_refused_faces
 from infrastructure_monitoring.models import LaneAttendanceUse, LaneDevice, LaneRole
 from users.models import Staff
 
@@ -84,6 +85,23 @@ class AccessPassFeedTests(TestCase):
         self.scan(1, ago=timedelta(minutes=90))
         self.scan(2, ago=timedelta(minutes=34))
         self.assertEqual(len(self.poll(start)["passes"]), 1)
+
+    def test_refused_faces(self):
+        def refused(*seconds_ago):
+            rows = [
+                {"major": 5, "minor": 76, "serialNo": 100 + s, "time": (self.now - timedelta(minutes=34, seconds=s)).isoformat()}
+                for s in seconds_ago
+            ]
+            answer = Mock(status_code=200, json=lambda: {"AcsEvent": {"responseStatusStrg": "OK", "InfoList": rows}})
+            with patch("infrastructure_monitoring.lane_devices._request", return_value=answer):
+                collect_refused_faces(self.device, "http://x")
+
+        start = self.poll()
+        refused(200, 60, 55)  # the last two are the same person trying again
+        second = self.poll(start)
+        self.assertEqual([(p["event"], p["place"]) for p in second["passes"]], [("refused", "Front door")] * 2)
+        refused(200, 60, 55)  # the reader's log is read again every time
+        self.assertEqual(self.poll(second)["passes"], [])
 
     def test_who_may_see_it(self):
         self.assertEqual(APIClient().get(URL).status_code, 401)
