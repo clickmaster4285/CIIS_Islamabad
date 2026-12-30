@@ -7,8 +7,6 @@ are offered to the model, and every tool re-checks them when it executes.
 
 from __future__ import annotations
 
-from django.db.models import Q
-
 from users.permissions import (
     GLOBAL_ADMIN_ROLE,
     IT_SUPERADMIN_ROLE,
@@ -121,19 +119,6 @@ def has_capability(user, capability: str) -> bool:
 def location_scope(user) -> str | None:
     """None = all sites; otherwise the site code this officer is restricted to."""
     return get_location_scope(user)
-
-
-def camera_scope_q(user, prefix: str = "") -> Q:
-    """Q filter restricting Camera rows (optionally via a relation prefix) to the user's site."""
-    scope = location_scope(user)
-    if not scope:
-        return Q()
-    pretty = scope.replace("_", " ")
-    return (
-        Q(**{f"{prefix}location__iexact": scope})
-        | Q(**{f"{prefix}nvr__site__code__iexact": scope})
-        | Q(**{f"{prefix}nvr__site__name__icontains": pretty})
-    )
 
 
 def location_allowed(user, location: str) -> bool:

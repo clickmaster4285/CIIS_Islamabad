@@ -16,6 +16,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import { formatShortDateTime } from "@/lib/format-datetime"
 
 const VEHICLE_TYPES = ["car", "motorcycle", "van", "truck", "contractor", "other"]
 
@@ -73,14 +74,6 @@ export default function VehicleContractorPage() {
 
   const currentUser = getStoredUser()
   const viewOnly = isViewOnlyForVehicleModule(currentUser?.role)
-
-  function formatDate(s: string) {
-    try {
-      return new Date(s).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })
-    } catch {
-      return s
-    }
-  }
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
@@ -190,7 +183,7 @@ export default function VehicleContractorPage() {
               <li key={v.id} className="p-4 flex justify-between items-center">
                 <div>
                   <p className="font-medium">{v.plate_number} · {v.vehicle_type}</p>
-                  <p className="text-sm text-muted-foreground">{v.visitor_name} · {formatDate(v.created_at)}</p>
+                  <p className="text-sm text-muted-foreground">{v.visitor_name} · {formatShortDateTime(v.created_at)}</p>
                 </div>
               </li>
             ))}

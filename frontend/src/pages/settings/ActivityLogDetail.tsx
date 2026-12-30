@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { ROUTES } from "@/routes/config"
 import { fetchActivityLogs, type ActivityLogRecord } from "@/lib/logs-api"
+import { describeActivity } from "@/lib/activity-label"
 
 type GroupedLogs = {
   key: string
@@ -47,13 +48,9 @@ function parseJourneyLabel(action: string): string | null {
   const cleaned = (action || "").trim()
   if (!cleaned) return null
   if (/^GET\s+\/api\/activity-logs/i.test(cleaned)) return null
-  const viewedMatch = cleaned.match(/^Viewed\s+(.+)$/i)
-  if (viewedMatch?.[1]) return viewedMatch[1].trim()
-  const postMatch = cleaned.match(/^POST\s+(.+)$/i)
-  if (postMatch?.[1]) return `POST ${postMatch[1].trim()}`
-  const getMatch = cleaned.match(/^GET\s+(.+)$/i)
-  if (getMatch?.[1]) return `GET ${getMatch[1].trim()}`
-  return cleaned
+  if (/^GET\s+/i.test(cleaned)) return cleaned
+  const { label, detail } = describeActivity(cleaned)
+  return detail ? `${label} ${detail}` : label
 }
 
 function buildJourneyFlow(logs: ActivityLogRecord[]): JourneyStep[] {
@@ -163,7 +160,7 @@ export default function ActivityLogDetailPage() {
       title="Log Details"
       description="User activity journey grouped by day and date."
       breadcrumbs={[
-        { label: "System configuration" },
+        { label: "System Configuration" },
         { label: "Logs", href: ROUTES.LOGS },
         { label: "Detail" },
       ]}
@@ -179,7 +176,7 @@ export default function ActivityLogDetailPage() {
         {isLoading && (
           <Card>
             <CardContent className="flex justify-center py-12">
-              <Loader2 className="h-8 w-8 animate-spin text-[#3b82f6]" />
+              <Loader2 className="h-8 w-8 animate-spin text-primary" />
             </CardContent>
           </Card>
         )}
@@ -199,7 +196,7 @@ export default function ActivityLogDetailPage() {
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
-                  <User className="h-5 w-5 text-[#3b82f6]" />
+                  <User className="h-5 w-5 text-primary" />
                   {selectedUsername}
                 </CardTitle>
                 <CardDescription>Selected activity and user context.</CardDescription>
@@ -219,7 +216,7 @@ export default function ActivityLogDetailPage() {
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
-                  <Route className="h-5 w-5 text-[#3b82f6]" />
+                  <Route className="h-5 w-5 text-primary" />
                   Journey Flow Map
                 </CardTitle>
                 <CardDescription>
@@ -263,7 +260,7 @@ export default function ActivityLogDetailPage() {
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
-                  <FileText className="h-5 w-5 text-[#3b82f6]" />
+                  <FileText className="h-5 w-5 text-primary" />
                   User Journey
                 </CardTitle>
                 <CardDescription>

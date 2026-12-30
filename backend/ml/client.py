@@ -303,11 +303,6 @@ def _post_multipart(
 # ——— Health / faces / single-image endpoints ———
 
 
-def ml_health() -> dict[str, Any]:
-    """Health of the first reachable ML node (hub preference order)."""
-    return ml_health_any()
-
-
 def ml_health_any() -> dict[str, Any]:
     """Return health from the first reachable known ML node."""
     last_exc: Exception | None = None

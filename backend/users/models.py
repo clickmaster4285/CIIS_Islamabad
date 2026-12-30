@@ -84,6 +84,33 @@ class User(AbstractUser):
         return f"{self.username} - {self.role}"
 
 
+class ListOption(models.Model):
+    """One choice in a central dropdown list, managed by the Super Admin (users/list_options.py)."""
+
+    class Kind(models.TextChoices):
+        ROLE = "role", "Role"
+        LOCATION = "location", "Location"
+        BPS = "bps", "BPS"
+        TRANSFER_FROM = "transfer_from", "Transferred from"
+        TRANSFER_TO = "transfer_to", "Transferred to"
+
+    kind = models.CharField(max_length=20, choices=Kind.choices)
+    value = models.CharField(max_length=300)  # what is stored on users / employees
+    label = models.CharField(max_length=300)
+    is_active = models.BooleanField(default=True)  # off = no longer offered, old records keep it
+    is_builtin = models.BooleanField(default=False)  # the program refers to it: cannot be deleted
+    modules = models.JSONField(default=list, blank=True)  # own roles only: sidebar modules it opens
+    sort_order = models.PositiveIntegerField(default=0)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["kind", "sort_order", "id"]
+        constraints = [models.UniqueConstraint(fields=["kind", "value"], name="uniq_list_option")]
+
+    def __str__(self):
+        return f"{self.kind}: {self.label}"
+
+
 class Staff(models.Model):
     """Full HR staff template. Only full_name is required; all other fields are optional."""
     user = models.OneToOneField(

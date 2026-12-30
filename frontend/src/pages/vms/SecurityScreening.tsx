@@ -4,15 +4,7 @@ import { Button } from "@/components/ui/button"
 import { ShieldCheck, Loader2, AlertTriangle, User } from "lucide-react"
 import { Link } from "react-router-dom"
 import { ROUTES } from "@/routes/config"
-
-function formatDate(s: string) {
-  if (!s) return "—"
-  try {
-    return new Date(s).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })
-  } catch {
-    return s
-  }
-}
+import { formatShortDateTime } from "@/lib/format-datetime"
 
 export default function SecurityScreeningPage() {
   const { data, isLoading, isError, error } = useQuery({
@@ -93,7 +85,7 @@ export default function SecurityScreeningPage() {
                           </>
                         )}
                         {" · "}
-                        {formatDate(a.created_at)}
+                        {formatShortDateTime(a.created_at)}
                       </p>
                     </div>
                   </li>

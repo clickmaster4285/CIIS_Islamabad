@@ -25,7 +25,7 @@ import {
   STAFF_DEPARTMENT_OPTIONS,
   STAFF_EMPLOYMENT_TYPE_OPTIONS,
   STAFF_QUALIFICATION_OPTIONS,
-  STAFF_ROLE_OPTIONS,
+  staffRoleOptions,
 } from "@/lib/staff-form-options"
 
 const emptyForm: CreateStaffPayload = {
@@ -487,7 +487,7 @@ export default function AddStaffPage() {
               onCancel={() => navigate(ROUTES.EMPLOYEES)}
               onReset={resetAll}
               onSaveAndContinue={nextStep}
-              roleOptions={STAFF_ROLE_OPTIONS}
+              roleOptions={staffRoleOptions()}
               departmentOptions={STAFF_DEPARTMENT_OPTIONS}
               employmentTypeOptions={STAFF_EMPLOYMENT_TYPE_OPTIONS}
               bpsOptions={STAFF_BPS_OPTIONS}

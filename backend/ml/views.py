@@ -9,7 +9,7 @@ from django.conf import settings
 from .client import (
     MLServiceError,
     ml_detect_image,
-    ml_health,
+    ml_health_any,
     ml_reload_faces,
     ml_service_enabled,
     ml_validate_human_face,
@@ -58,7 +58,7 @@ class MLHealthAPIView(APIView):
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
         try:
-            data = ml_health()
+            data = ml_health_any()
         except MLServiceError as exc:
             # Keep technical detail in logs; UI gets a short professional message.
             logger.warning("ML health check failed: %s", exc)

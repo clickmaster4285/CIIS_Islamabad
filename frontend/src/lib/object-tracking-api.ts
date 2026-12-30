@@ -301,8 +301,3 @@ export function objectTypeLabel(type: string): string {
   return "Object"
 }
 
-export function unwrapList<T>(payload: T[] | { results: T[] } | undefined | null): T[] {
-  if (!payload) return []
-  if (Array.isArray(payload)) return payload
-  return payload.results ?? []
-}

@@ -17,10 +17,9 @@ import {
   Trash2,
   XCircle,
 } from "lucide-react"
-import { ModulePageLayout } from "@/components/dashboard/module-page-layout"
+import { SettingsLayout, StatTile, StatusPill, type Tone } from "@/components/settings/settings-ui"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
-import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import {
@@ -66,6 +65,7 @@ import {
 import { toast } from "@/components/ui/use-toast"
 import { getStoredUser } from "@/lib/auth"
 import { normalizeRole } from "@/lib/role-access"
+import { formatShortDateTime } from "@/lib/format-datetime"
 import {
   addSyncSite,
   fetchSyncSites,
@@ -81,13 +81,13 @@ import {
 const NEW_LOCATION = "__new__"
 const QUERY_KEY = ["sync-sites"]
 
-const STATE_STYLE: Record<SyncSiteState, { label: string; className: string }> = {
-  ONLINE: { label: "Online", className: "bg-emerald-600 text-white hover:bg-emerald-600" },
-  DEGRADED: { label: "Delayed", className: "bg-amber-500 text-white hover:bg-amber-500" },
-  OFFLINE: { label: "Offline", className: "bg-red-600 text-white hover:bg-red-600" },
-  LONG_OFFLINE: { label: "Offline (30m+)", className: "bg-red-700 text-white hover:bg-red-700" },
-  PAUSED: { label: "Paused", className: "bg-slate-500 text-white hover:bg-slate-500" },
-  UNKNOWN: { label: "Not connected yet", className: "bg-muted text-muted-foreground hover:bg-muted" },
+const STATE_STYLE: Record<SyncSiteState, { label: string; tone: Tone }> = {
+  ONLINE: { label: "Online", tone: "green" },
+  DEGRADED: { label: "Delayed", tone: "amber" },
+  OFFLINE: { label: "Offline", tone: "red" },
+  LONG_OFFLINE: { label: "Offline", tone: "red" },
+  PAUSED: { label: "Paused", tone: "gray" },
+  UNKNOWN: { label: "Not connected yet", tone: "gray" },
 }
 
 function formatAge(sec: number | null): string {
@@ -96,15 +96,6 @@ function formatAge(sec: number | null): string {
   if (sec < 3600) return `${Math.floor(sec / 60)}m ago`
   if (sec < 86400) return `${Math.floor(sec / 3600)}h ago`
   return `${Math.floor(sec / 86400)}d ago`
-}
-
-function formatTime(s: string | null | undefined) {
-  if (!s) return "—"
-  try {
-    return new Date(s).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })
-  } catch {
-    return s
-  }
 }
 
 function showError(err: unknown) {
@@ -382,6 +373,8 @@ export default function LocationsSyncPage() {
   })
 
   const existing = useMemo(() => new Set((data?.sites ?? []).map((s) => s.location_code)), [data])
+  const online = (data?.sites ?? []).filter((s) => s.state === "ONLINE").length
+  const sum = (pick: (s: SyncSite) => number) => (data?.sites ?? []).reduce((n, s) => n + pick(s), 0)
   const refresh = () => queryClient.invalidateQueries({ queryKey: QUERY_KEY })
 
   const run = async (key: string, action: () => Promise<unknown>, success?: string) => {
@@ -432,25 +425,23 @@ export default function LocationsSyncPage() {
 
   if (!isAdmin) {
     return (
-      <ModulePageLayout
+      <SettingsLayout
         title="Locations & Sync"
         description="Connect city servers to the head office."
-        breadcrumbs={[{ label: "System configuration" }, { label: "Locations & Sync" }]}
       >
         <Card>
           <CardContent className="py-10 text-center text-muted-foreground">
             Only the Super Admin can manage locations.
           </CardContent>
         </Card>
-      </ModulePageLayout>
+      </SettingsLayout>
     )
   }
 
   return (
-    <ModulePageLayout
+    <SettingsLayout
       title="Locations & Sync"
       description="Connect city servers to the head office and copy their records and images here."
-      breadcrumbs={[{ label: "System configuration" }, { label: "Locations & Sync" }]}
       actions={
         <Button onClick={() => setAddOpen(true)} disabled={!data}>
           <Plus className="mr-2 h-4 w-4" /> Add location
@@ -459,34 +450,53 @@ export default function LocationsSyncPage() {
     >
       <div className="space-y-6">
         {data && (
-          <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="flex items-center gap-2 text-base">
-                <Server className="h-5 w-5 text-[#3b82f6]" />
-                This server: {data.hq.location_code} (head office)
-              </CardTitle>
-              <CardDescription>
-                City servers send their data to <code>{data.hq.public_url}</code>. Status refreshes every 15 seconds.
-              </CardDescription>
-            </CardHeader>
+          <>
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              <StatTile icon={Server} label="This server" value={data.hq.location_code} hint="Head office" />
+              <StatTile
+                icon={Plug}
+                label="Cities online"
+                value={`${online} of ${data.sites.length}`}
+                tone={!data.sites.length ? "gray" : online === data.sites.length ? "green" : online ? "amber" : "red"}
+              />
+              <StatTile
+                icon={History}
+                label="Waiting at cities"
+                value={`${sum((s) => s.pending_outbox)} records`}
+                hint={`${sum((s) => s.pending_media)} images`}
+              />
+              <StatTile
+                icon={AlertTriangle}
+                label="Failed to send"
+                value={`${sum((s) => s.dead_outbox)} records`}
+                hint={`${sum((s) => s.failed_media)} images`}
+                tone={sum((s) => s.dead_outbox + s.failed_media) ? "red" : "green"}
+              />
+            </div>
             {data.unregistered.length > 0 && (
-              <CardContent className="pt-0">
-                <div className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200">
-                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-                  <span>
-                    Sending with an old .env key but not added here: <b>{data.unregistered.join(", ")}</b>. Add them
-                    below to manage them from this page.
-                  </span>
-                </div>
-              </CardContent>
+            <div className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>
+                Sending with an old .env key but not added here: <b>{data.unregistered.join(", ")}</b>. Add them
+                below to manage them from this page.
+              </span>
+            </div>
             )}
-          </Card>
+          </>
         )}
 
         <Card>
           <CardHeader>
             <CardTitle>Locations</CardTitle>
-            <CardDescription>Every city server that sends data to this head office.</CardDescription>
+            <CardDescription>
+              {data ? (
+                <>
+                  City servers send their data to <code>{data.hq.public_url}</code>. Status refreshes every 15 seconds.
+                </>
+              ) : (
+                "Every city server that sends data to this head office."
+              )}
+            </CardDescription>
           </CardHeader>
           <CardContent>
             {isLoading ? (
@@ -507,13 +517,10 @@ export default function LocationsSyncPage() {
                   <TableHeader>
                     <TableRow>
                       <TableHead>Location</TableHead>
-                      <TableHead>Server</TableHead>
                       <TableHead>Status</TableHead>
-                      <TableHead>Last heartbeat</TableHead>
                       <TableHead className="text-right">Waiting at city</TableHead>
                       <TableHead className="text-right">Received here</TableHead>
                       <TableHead className="text-right">Sent to city</TableHead>
-                      <TableHead>Full history</TableHead>
                       <TableHead>Last test</TableHead>
                       <TableHead className="w-12" />
                     </TableRow>
@@ -526,18 +533,19 @@ export default function LocationsSyncPage() {
                         <TableRow key={site.location_code}>
                           <TableCell>
                             <div className="font-medium">{site.name}</div>
-                            <div className="text-xs text-muted-foreground">{site.location_code}</div>
+                            <div className="font-mono text-xs text-muted-foreground">{site.base_url}</div>
                           </TableCell>
-                          <TableCell className="font-mono text-xs">{site.base_url}</TableCell>
                           <TableCell>
-                            <Badge className={style.className}>{style.label}</Badge>
+                            <StatusPill tone={style.tone}>{style.label}</StatusPill>
+                            <div className="mt-1 text-xs text-muted-foreground">
+                              {site.heartbeat_age_sec == null ? "Never seen" : `Seen ${formatAge(site.heartbeat_age_sec)}`}
+                            </div>
                             {(site.dead_outbox > 0 || site.failed_media > 0) && (
                               <div className="mt-1 text-xs text-destructive">
                                 {site.dead_outbox} failed records, {site.failed_media} failed images
                               </div>
                             )}
                           </TableCell>
-                          <TableCell className="text-sm">{formatAge(site.heartbeat_age_sec)}</TableCell>
                           <TableCell className="text-right text-sm">
                             {site.pending_outbox} records
                             <div className="text-xs text-muted-foreground">{site.pending_media} images</div>
@@ -559,19 +567,20 @@ export default function LocationsSyncPage() {
                                 {site.downlink_failed} failed
                               </div>
                             )}
+                            <div className="text-xs text-muted-foreground">
+                              Full history:{" "}
+                              {site.full_history === "DONE" ? (
+                                <span title={formatShortDateTime(site.full_history_done_at)}>sent</span>
+                              ) : site.full_history === "REQUESTED" ? (
+                                <span className="text-amber-600" title={formatShortDateTime(site.full_history_requested_at)}>
+                                  requested…
+                                </span>
+                              ) : (
+                                "not requested"
+                              )}
+                            </div>
                           </TableCell>
-                          <TableCell className="text-sm">
-                            {site.full_history === "DONE" ? (
-                              <span title={formatTime(site.full_history_done_at)}>Sent</span>
-                            ) : site.full_history === "REQUESTED" ? (
-                              <span className="text-amber-600" title={formatTime(site.full_history_requested_at)}>
-                                Requested…
-                              </span>
-                            ) : (
-                              <span className="text-muted-foreground">Not requested</span>
-                            )}
-                          </TableCell>
-                          <TableCell className="max-w-[16rem] text-xs">
+                          <TableCell className="max-w-[16rem] whitespace-normal text-xs">
                             {site.last_test_ok == null ? (
                               <span className="text-muted-foreground">Never</span>
                             ) : (
@@ -678,6 +687,6 @@ export default function LocationsSyncPage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </ModulePageLayout>
+    </SettingsLayout>
   )
 }

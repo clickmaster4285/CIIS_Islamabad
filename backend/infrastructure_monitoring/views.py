@@ -64,6 +64,8 @@ DESTRUCTIVE_NVR_ACTIONS = frozenset(
         "factory_reset",
         "start_recording",
         "stop_recording",
+        "enable_recording",
+        "disable_recording",
     }
 )
 
@@ -323,7 +325,14 @@ class InfraDeviceViewSet(viewsets.ModelViewSet):
         # Persist refreshed metrics after diagnostics-style actions. The diagnostics
         # action already enriched the NVR and hands the metrics back — reuse them.
         metrics = result.pop("_metrics", None)
-        if metrics is None and normalized in ("test_storage", "test_network"):
+        if metrics is None and normalized in (
+            "test_storage",
+            "test_network",
+            "enable_recording",
+            "disable_recording",
+            "start_recording",
+            "stop_recording",
+        ):
             try:
                 from .nvr_health import enrich_nvr_metrics
 
@@ -373,6 +382,50 @@ class InfraDeviceViewSet(viewsets.ModelViewSet):
         if not content:
             return Response({"detail": err or "Snapshot failed"}, status=status.HTTP_502_BAD_GATEWAY)
         return HttpResponse(content, content_type="image/jpeg")
+
+    @action(detail=True, methods=["get"], url_path="nvr_config")
+    def nvr_config(self, request, pk=None):
+        """Download the NVR configuration file when the appliance allows it."""
+        from django.http import HttpResponse
+
+        from .models import DeviceType
+        from .nvr_health import _http_get, _nvr_http_creds
+
+        device = self.get_object()
+        if device.device_type != DeviceType.NVR:
+            return Response(
+                {"detail": "This endpoint is only for NVR devices."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        ip, username, password, http_port = _nvr_http_creds(device)
+        if not ip or not username:
+            return Response(
+                {"detail": "NVR IP and login are required"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        code, body = _http_get(
+            ip,
+            "/ISAPI/System/configurationData",
+            username=username,
+            password=password,
+            port=http_port,
+            timeout=20,
+        )
+        if code != 200 or not body:
+            return Response(
+                {
+                    "detail": (
+                        "This NVR login cannot download the configuration file"
+                        if code == 403
+                        else f"Configuration download failed (HTTP {code})"
+                    )
+                },
+                status=status.HTTP_502_BAD_GATEWAY,
+            )
+        safe = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in device.name)[:40]
+        response = HttpResponse(body, content_type="application/octet-stream")
+        response["Content-Disposition"] = f'attachment; filename="{safe or "nvr"}-config.bin"'
+        return response
 
     @action(detail=True, methods=["get", "post", "delete"])
     def nvr_logs(self, request, pk=None):
@@ -601,6 +654,17 @@ class InfraEventViewSet(viewsets.ReadOnlyModelViewSet):
     filterset_fields = ["event_type", "device"]
     search_fields = ["title", "message", "actor"]
     ordering_fields = ["created_at"]
+
+
+class InfraHealthDashboardView(APIView):
+    """Annex-A board for IT Super Admin. Reads stored health; it does not poll devices."""
+
+    permission_classes = [IsInfraAdmin]
+
+    def get(self, request):
+        from .health_dashboard import build_health_dashboard
+
+        return Response(build_health_dashboard())
 
 
 class InfraOverviewView(APIView):

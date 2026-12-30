@@ -127,6 +127,7 @@ const EXPLICIT_SUBMENU_ICONS: Record<string, SidebarIconComponent> = {
   "Attendance Reports": BarChart3,
   Notifications: Bell,
   "Locations & Sync": Network,
+  "Lists & Options": List,
   // Table of Contents & AI Analytics sub-modules
   "Table of Contents": List,
   "Live View": Monitor,
@@ -155,7 +156,7 @@ const EXPLICIT_SUBMENU_ICONS: Record<string, SidebarIconComponent> = {
   Administration: UserCog,
   "Mobile App": Smartphone,
   "Integrations & API": Link2,
-  "Roles & Permissions": Shield,
+  "Users & Roles": Shield,
   "Database Tables": Database,
   Logs: FileText,
 }

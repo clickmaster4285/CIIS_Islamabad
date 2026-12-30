@@ -145,6 +145,7 @@ export const DASHBOARD_ROUTES: { index?: true; path?: string; page: string }[] =
   { path: toChildPath(ROUTES.VIDEO_AI_TEST), page: "VideoAiTest" },
   { path: "object-tracking/:uuid", page: "ObjectTrackingDetail" },
   { path: toChildPath(ROUTES.OPS_CENTRAL), page: "OpsCentral" },
+  { path: "ops-central/health-dashboard", page: "HealthDashboard" },
   { path: "ops-central/ml-servers", page: "OpsMlServers" },
   { path: "ops-central/ml-servers/:id", page: "OpsMlServerDetail" },
   { path: "ops-central/distribution", page: "OpsCameraDistribution" },
@@ -197,6 +198,7 @@ export const DASHBOARD_ROUTES: { index?: true; path?: string; page: string }[] =
   { path: toChildPath(ROUTES.SECURITY_ACCESS), page: "SecurityAccess" },
   { path: toChildPath(ROUTES.LOGS), page: "ActivityLogs" },
   { path: toChildPath(ROUTES.LOCATIONS_SYNC), page: "LocationsSync" },
+  { path: toChildPath(ROUTES.LISTS_OPTIONS), page: "ListsOptions" },
   { path: "settings/logs/:id", page: "ActivityLogDetail" },
   // Additional modules
   { path: toChildPath(ROUTES.TABLE_OF_CONTENTS), page: "TableOfContents" },

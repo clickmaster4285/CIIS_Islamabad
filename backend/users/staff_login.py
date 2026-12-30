@@ -4,10 +4,8 @@ from __future__ import annotations
 
 import re
 
+from users import list_options
 from users.models import Staff, User
-
-_VALID_ROLES = {code for code, _label in User.ROLE_CHOICES}
-_VALID_LOCATIONS = {code for code, _label in User.LOCATION_CHOICES}
 
 _DESIGNATION_TO_ROLE = {
     "INSPECTOR": "INSPECTOR",
@@ -46,12 +44,13 @@ def normalize_login_id(raw: str | None) -> str:
 
 
 def infer_staff_role(staff: Staff) -> str | None:
+    valid_roles = list_options.labels("role")
     for raw in (staff.role_access_level, staff.system_permissions):
         value = (raw or "").strip().upper().replace(" ", "_").replace("-", "_")
-        if value in _VALID_ROLES:
+        if value in valid_roles:
             return value
     designation = (staff.designation or "").strip().upper()
-    if designation in _VALID_ROLES:
+    if designation in valid_roles:
         return designation
     mapped = _DESIGNATION_TO_ROLE.get(designation)
     if mapped:
@@ -71,7 +70,7 @@ def infer_staff_location(staff: Staff) -> str | None:
             ],
         )
     ).upper()
-    for code, label in User.LOCATION_CHOICES:
+    for code, label in list_options.labels("location").items():
         if code in blobs.replace(" ", "_") or label.upper() in blobs:
             return code
     return None

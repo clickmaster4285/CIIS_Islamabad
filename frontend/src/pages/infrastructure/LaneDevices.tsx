@@ -40,6 +40,7 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { useToast } from "@/hooks/use-toast"
+import { formatWhen } from "@/lib/format-datetime"
 import { ROUTES, getInfrastructureLaneDevicePath } from "@/routes/config"
 import {
   LANE_ROLE_OPTIONS,
@@ -50,12 +51,6 @@ import {
   type LaneDevice,
   type LaneRole,
 } from "@/lib/lane-devices-api"
-
-function when(iso: string | null) {
-  if (!iso) return "—"
-  const date = new Date(iso)
-  return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString()
-}
 
 function statusLabel(device: LaneDevice) {
   if (!device.is_active) return "Inactive"
@@ -284,7 +279,7 @@ export default function LaneDevicesPage() {
                         </p>
                       </div>
                       <p className="flex items-center justify-between text-xs text-muted-foreground">
-                        <span>Last check {when(device.last_test_at)}</span>
+                        <span>Last check {formatWhen(device.last_test_at)}</span>
                         <span className="inline-flex items-center gap-1 text-foreground group-hover:text-primary">
                           Open <ArrowRight className="h-3.5 w-3.5" />
                         </span>
@@ -340,7 +335,7 @@ export default function LaneDevicesPage() {
                           <TableCell>
                             <StatusBadge device={device} />
                           </TableCell>
-                          <TableCell className="whitespace-nowrap text-xs">{when(device.last_test_at)}</TableCell>
+                          <TableCell className="whitespace-nowrap text-xs">{formatWhen(device.last_test_at)}</TableCell>
                           <TableCell className="text-right">
                             <div className="flex justify-end gap-2">
                               <Button asChild size="sm" variant="outline">
@@ -391,7 +386,7 @@ export default function LaneDevicesPage() {
                   ) : (
                     alarms.map((alarm) => (
                       <TableRow key={alarm.id}>
-                        <TableCell className="whitespace-nowrap">{when(alarm.alarmed_at)}</TableCell>
+                        <TableCell className="whitespace-nowrap">{formatWhen(alarm.alarmed_at)}</TableCell>
                         <TableCell>
                           <Link className="font-medium hover:underline" to={getInfrastructureLaneDevicePath(alarm.device_id)}>
                             {alarm.device_name}

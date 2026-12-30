@@ -2,6 +2,7 @@
  * Infrastructure Monitoring API — sites, devices, alerts, events, reports.
  */
 import { API_BASE_URL, getAuthHeaders, getStoredToken } from "@/lib/api"
+import { parseApiList } from "@/lib/parse-api-list"
 
 const BASE = `${API_BASE_URL}/api`
 
@@ -225,14 +226,6 @@ export type InfraReport = {
   snmp_devices: number
 }
 
-function parseList<T>(data: unknown): T[] {
-  if (Array.isArray(data)) return data as T[]
-  if (data && typeof data === "object" && Array.isArray((data as { results?: unknown }).results)) {
-    return (data as { results: T[] }).results
-  }
-  return []
-}
-
 async function apiJson<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${BASE}${path}`, {
     ...init,
@@ -256,6 +249,37 @@ async function apiJson<T>(path: string, init?: RequestInit): Promise<T> {
 
 export async function fetchInfraOverview(): Promise<InfraOverview> {
   return apiJson("/infra/overview/")
+}
+
+export type HealthMetricState = "ok" | "warning" | "down" | "not_connected"
+export type HealthPanelStatus = "healthy" | "warning" | "down" | "not_connected"
+
+export type HealthMetric = {
+  label: string
+  value: string
+  state: HealthMetricState
+  note: string
+}
+
+export type HealthPanel = {
+  id: string
+  sr: number
+  title: string
+  status: HealthPanelStatus
+  summary: string
+  href: string
+  metrics: HealthMetric[]
+}
+
+export type HealthDashboard = {
+  generated_at: string
+  title: string
+  counts: Record<HealthPanelStatus, number>
+  panels: HealthPanel[]
+}
+
+export async function fetchHealthDashboard(): Promise<HealthDashboard> {
+  return apiJson("/infra/health-dashboard/")
 }
 
 export async function fetchInfraReport(): Promise<InfraReport> {
@@ -302,7 +326,7 @@ export async function downloadNvrReport(opts?: {
 }
 
 export async function fetchInfraSites(): Promise<InfraSite[]> {
-  return parseList(await apiJson("/infra/sites/"))
+  return parseApiList(await apiJson("/infra/sites/"))
 }
 
 export async function createInfraSite(
@@ -328,6 +352,10 @@ export async function deleteInfraSite(id: number): Promise<void> {
   await apiJson(`/infra/sites/${id}/`, { method: "DELETE" })
 }
 
+export async function fetchInfraDevice(id: number): Promise<InfraDevice> {
+  return apiJson(`/infra/devices/${id}/`)
+}
+
 export async function fetchInfraDevices(params?: {
   device_type?: DeviceType
   site?: number
@@ -340,7 +368,7 @@ export async function fetchInfraDevices(params?: {
   if (params?.status) q.set("status", params.status)
   if (params?.search) q.set("search", params.search)
   const qs = q.toString()
-  return parseList(await apiJson(`/infra/devices/${qs ? `?${qs}` : ""}`))
+  return parseApiList(await apiJson(`/infra/devices/${qs ? `?${qs}` : ""}`))
 }
 
 export async function createInfraDevice(payload: InfraDeviceWrite): Promise<InfraDevice> {
@@ -453,11 +481,72 @@ export type NvrDetailPayload = {
     network_errors: string | number
     duplex?: string
     addressing?: string
+    management_ip?: string
+    reported_ip?: string
+    mac_address?: string
   }
   recording: {
     recording_status: string
     recording_alarms: string | number
+    enabled?: number
+    schedule?: Array<{
+      channel: number | string
+      track_id: string
+      enabled: boolean
+      mode: string
+      days: Array<{
+        day: string
+        start: string
+        end: string
+        end_day?: string
+        record: boolean
+        mode: string
+      }>
+    }>
   }
+  power?: {
+    status: string
+    label: string
+  }
+  device?: {
+    username: string
+    password_set: boolean
+    site: number | null
+    site_name: string
+    install_location: string
+    notes: string
+    poll_interval_sec: number
+    is_active: boolean
+    asset_tag: string
+  }
+  alarm_items?: Array<{
+    id: string
+    time: string
+    severity: string
+    type: string
+    camera: string
+    description: string
+    status: string
+    alert_id: number | null
+    acknowledged?: boolean
+  }>
+  events?: Array<{
+    id: number
+    time: string
+    actor: string
+    action: string
+    message: string
+    event_type: string
+  }>
+  alerts?: Array<{
+    id: number
+    title: string
+    message: string
+    alert_type: string
+    severity: string
+    acknowledged: boolean
+    last_detected: string
+  }>
   camera_channels: {
     total: number
     online: number
@@ -475,6 +564,10 @@ export type NvrDetailPayload = {
       recording: boolean
       last_polled_at: string | null
       connection_state?: string
+      camera_id?: number
+      camera_type?: string
+      ciis_code?: string
+      location?: string
     }>
   }
   nvr_logs: Array<{
@@ -519,6 +612,9 @@ export type NvrCommandAction =
   | "test_storage"
   | "start_recording"
   | "stop_recording"
+  | "enable_recording"
+  | "disable_recording"
+  | "backup_config"
   | "refresh_status"
 
 export type NvrCommandResult = {
@@ -637,6 +733,30 @@ export async function fetchCameraDetail(
 
 export async function refreshNvrLogs(id: number): Promise<{ count: number; results: NvrDetailPayload["nvr_logs"] }> {
   return apiJson(`/infra/devices/${id}/nvr_logs/`, { method: "POST", body: "{}" })
+}
+
+export async function downloadNvrConfig(id: number, filename: string): Promise<void> {
+  const res = await fetch(`${API_BASE_URL.replace(/\/$/, "")}/api/infra/devices/${id}/nvr_config/`, {
+    headers: getAuthHeaders(),
+    cache: "no-store",
+  })
+  if (!res.ok) {
+    let detail = `Configuration download failed (${res.status})`
+    try {
+      const body = await res.json()
+      if (typeof body?.detail === "string") detail = body.detail
+    } catch {
+      /* ignore */
+    }
+    throw new Error(detail)
+  }
+  const blob = await res.blob()
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement("a")
+  a.href = url
+  a.download = filename
+  a.click()
+  URL.revokeObjectURL(url)
 }
 
 export type ServerLogEntry = {
@@ -822,12 +942,14 @@ export async function refreshInfraMonitoring(): Promise<{
 export async function fetchInfraAlerts(params?: {
   resolved?: boolean
   severity?: string
+  device?: number
 }): Promise<InfraAlert[]> {
   const q = new URLSearchParams()
   if (params?.resolved != null) q.set("resolved", String(params.resolved))
   if (params?.severity) q.set("severity", params.severity)
+  if (params?.device != null) q.set("device", String(params.device))
   const qs = q.toString()
-  return parseList(await apiJson(`/infra/alerts/${qs ? `?${qs}` : ""}`))
+  return parseApiList(await apiJson(`/infra/alerts/${qs ? `?${qs}` : ""}`))
 }
 
 export async function createInfraAlert(
@@ -848,7 +970,7 @@ export async function resolveInfraAlert(id: number): Promise<InfraAlert> {
 }
 
 export async function fetchInfraAlertRules(): Promise<InfraAlertRule[]> {
-  return parseList(await apiJson("/infra/alert-rules/"))
+  return parseApiList(await apiJson("/infra/alert-rules/"))
 }
 
 export async function createInfraAlertRule(
@@ -875,7 +997,7 @@ export async function deleteInfraAlertRule(id: number): Promise<void> {
 }
 
 export async function fetchInfraEvents(): Promise<InfraEvent[]> {
-  return parseList(await apiJson("/infra/events/"))
+  return parseApiList(await apiJson("/infra/events/"))
 }
 
 export const DEVICE_TYPE_LABELS: Record<DeviceType, string> = {

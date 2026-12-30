@@ -5,6 +5,7 @@ import { ROUTES } from "@/routes/config"
 import { fetchVisitors, type VisitorRecord } from "@/lib/visitor-api"
 import { markVisitorScreening, rescreenVisitors } from "@/lib/vms-api"
 import { getVisitorPhotoUrl } from "@/lib/image-match"
+import { formatShortDate } from "@/lib/format-datetime"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -70,15 +71,6 @@ type WatchlistRow = {
   photoUrl: string | null
 }
 
-function formatDate(s: string) {
-  if (!s) return "—"
-  try {
-    return new Date(s).toLocaleDateString(undefined, { dateStyle: "short" })
-  } catch {
-    return s
-  }
-}
-
 async function fetchAllVisitors(): Promise<VisitorWithScreening[]> {
   const [walkIn, preReg] = await Promise.all([
     fetchVisitors("walk-in"),
@@ -131,7 +123,7 @@ function visitorToWatchlistRow(v: VisitorWithScreening): WatchlistRow {
     visitor: v.full_name || "Unknown",
     phone,
     location,
-    lastVisit: formatDate(lastVisitRaw),
+    lastVisit: formatShortDate(lastVisitRaw),
     documentType,
     documentNumber,
     match: mapMatchStatus(v),

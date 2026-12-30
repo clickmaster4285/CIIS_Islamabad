@@ -29,6 +29,7 @@ import {
 } from "@/components/ui/table"
 import { useToast } from "@/hooks/use-toast"
 import { resolveMediaUrl } from "@/lib/cameras-api"
+import { formatWhen } from "@/lib/format-datetime"
 import { ROUTES } from "@/routes/config"
 import {
   checkLaneAlarm,
@@ -44,12 +45,6 @@ import {
   type LaneDeviceLog,
   type LaneDevicePass,
 } from "@/lib/lane-devices-api"
-
-function when(iso: string | null) {
-  if (!iso) return "—"
-  const date = new Date(iso)
-  return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString()
-}
 
 function clock(iso: string | null) {
   if (!iso) return "—"
@@ -258,7 +253,7 @@ export default function LaneDeviceDetailPage() {
               </div>
               <div className="text-sm text-muted-foreground sm:text-right">
                 <p>Last check</p>
-                <p className="font-medium text-foreground">{when(device.last_test_at)}</p>
+                <p className="font-medium text-foreground">{formatWhen(device.last_test_at)}</p>
               </div>
             </CardContent>
           </Card>
@@ -424,7 +419,7 @@ export default function LaneDeviceDetailPage() {
                         )}
                         <div className="min-w-0 space-y-1">
                           <p className="truncate font-medium">{pass.staff_name || "Unknown"}</p>
-                          <p className="text-sm">{when(pass.seen_at)}</p>
+                          <p className="text-sm">{formatWhen(pass.seen_at)}</p>
                           <Badge variant="outline">{pass.label}</Badge>
                           <p className="text-xs text-muted-foreground">
                             Check-in {clock(pass.check_in)} · Check-out {clock(pass.check_out)}
@@ -472,7 +467,7 @@ export default function LaneDeviceDetailPage() {
                     ) : (
                       logs.map((row) => (
                         <TableRow key={row.id}>
-                          <TableCell className="whitespace-nowrap align-top text-xs">{when(row.logged_at)}</TableCell>
+                          <TableCell className="whitespace-nowrap align-top text-xs">{formatWhen(row.logged_at)}</TableCell>
                           <TableCell className="align-top">
                             <Badge variant="outline">{row.source === "device" ? "Machine" : "Panel"}</Badge>
                           </TableCell>
@@ -512,7 +507,7 @@ export default function LaneDeviceDetailPage() {
                     ) : (
                       alarms.map((alarm) => (
                         <TableRow key={alarm.id}>
-                          <TableCell className="whitespace-nowrap">{when(alarm.alarmed_at)}</TableCell>
+                          <TableCell className="whitespace-nowrap">{formatWhen(alarm.alarmed_at)}</TableCell>
                           <TableCell>{alarm.reason}</TableCell>
                         </TableRow>
                       ))

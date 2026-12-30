@@ -14,16 +14,11 @@ import {
 } from "@/lib/mobile-admin-api"
 import { ROUTES, getEmployeeDetailPath } from "@/routes/config"
 import { useToast } from "@/hooks/use-toast"
+import { formatWhen } from "@/lib/format-datetime"
 
 function fmt(value: string | number | null | undefined) {
   if (value === null || value === undefined || value === "") return "—"
   return String(value)
-}
-
-function when(iso: string | null) {
-  if (!iso) return "—"
-  const d = new Date(iso)
-  return Number.isNaN(d.getTime()) ? "—" : d.toLocaleString()
 }
 
 export default function EmployeeDevicePage() {
@@ -116,9 +111,9 @@ export default function EmployeeDevicePage() {
                 <p><span className="text-muted-foreground">OS:</span> {fmt(device.os_version)}</p>
                 <p><span className="text-muted-foreground">Browser:</span> {fmt(device.browser)}</p>
                 <p><span className="text-muted-foreground">CIIS app version:</span> {fmt(device.app_version || device.pwa_version)}</p>
-                <p><span className="text-muted-foreground">Registered at:</span> {when(device.registered_at)}</p>
-                <p><span className="text-muted-foreground">Last seen:</span> {when(device.last_seen_at)}</p>
-                <p><span className="text-muted-foreground">Last GPS:</span> {when(device.last_gps_at)}</p>
+                <p><span className="text-muted-foreground">Registered at:</span> {formatWhen(device.registered_at)}</p>
+                <p><span className="text-muted-foreground">Last seen:</span> {formatWhen(device.last_seen_at)}</p>
+                <p><span className="text-muted-foreground">Last GPS:</span> {formatWhen(device.last_gps_at)}</p>
                 <p><span className="text-muted-foreground">Battery:</span> {device.battery_level ?? "—"}%</p>
                 <p><span className="text-muted-foreground">GPS status:</span> {fmt(device.last_gps_status)}</p>
                 <p><span className="text-muted-foreground">Session status:</span> {fmt(device.session_status)}</p>

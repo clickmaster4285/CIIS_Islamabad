@@ -15,15 +15,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { useToast } from "@/hooks/use-toast"
-
-function formatDate(s: string) {
-  if (!s) return "—"
-  try {
-    return new Date(s).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })
-  } catch {
-    return s
-  }
-}
+import { formatShortDateTime } from "@/lib/format-datetime"
 
 export default function VisitorNotifications() {
   const queryClient = useQueryClient()
@@ -139,7 +131,7 @@ export default function VisitorNotifications() {
                     <p className="text-sm text-muted-foreground">
                       Visitor: {n.visitor_name ?? n.visitor} · To: {n.recipient || "—"}
                     </p>
-                    <p className="text-xs text-muted-foreground">{formatDate(n.sent_at)} {n.success ? "· Sent" : "· Failed"}</p>
+                    <p className="text-xs text-muted-foreground">{formatShortDateTime(n.sent_at)} {n.success ? "· Sent" : "· Failed"}</p>
                   </div>
                 </div>
                 <Button size="sm" variant="outline" asChild>

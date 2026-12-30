@@ -25,11 +25,10 @@ from city_sync.audit import audit
 from city_sync.identity import location_code as hq_location_code
 from city_sync.models import HqCityStatus, HqDownlink, HqMediaObject, HqReplicaRow, SyncCredential, SyncSite
 from city_sync.views import IsHqRole, city_health_state
-from users.models import User
+from users.list_options import labels
 from users.permissions import IsGlobalAdmin
 
 LOCATION_CODE_RE = re.compile(r"^[A-Z][A-Z0-9_]{1,63}$")
-LOCATION_LABELS = dict(User.LOCATION_CHOICES)
 TEST_TIMEOUT_SECONDS = 5
 
 
@@ -213,7 +212,7 @@ class SyncSitesView(_SitesAdminView):
                 "unregistered": sorted(code for code in statuses if code not in registered),
                 "location_options": [
                     {"code": code, "label": label}
-                    for code, label in User.LOCATION_CHOICES
+                    for code, label in labels("location").items()
                     if code != hq_location_code()
                 ],
             }
@@ -222,7 +221,7 @@ class SyncSitesView(_SitesAdminView):
     def post(self, request):
         body = request.data if isinstance(request.data, dict) else {}
         code = str(body.get("location_code") or "").strip().upper()
-        name = str(body.get("name") or "").strip() or LOCATION_LABELS.get(code, code.title())
+        name = str(body.get("name") or "").strip() or labels("location", include_hidden=True).get(code, code.title())
         base_url = normalize_base_url(str(body.get("base_url") or ""))
 
         if not LOCATION_CODE_RE.match(code):

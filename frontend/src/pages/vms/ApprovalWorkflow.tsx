@@ -14,6 +14,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { useToast } from "@/hooks/use-toast"
 import { FileCheck, Check, X, Loader2, User } from "lucide-react"
 import { ROUTES } from "@/routes/config"
+import { formatShortDateTime } from "@/lib/format-datetime"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -25,14 +26,6 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 
-function formatDate(s: string) {
-  if (!s) return "—"
-  try {
-    return new Date(s).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })
-  } catch {
-    return s
-  }
-}
 
 export default function ApprovalWorkflowPage() {
   const queryClient = useQueryClient()
@@ -148,7 +141,7 @@ export default function ApprovalWorkflowPage() {
                   <div className="min-w-0">
                     <p className="font-medium text-foreground truncate">{v.full_name}</p>
                     <p className="text-xs text-muted-foreground">
-                      Host: {v.host_full_name || "—"} · {v.host_department || "—"} · {formatDate(v.created_at)}
+                      Host: {v.host_full_name || "—"} · {v.host_department || "—"} · {formatShortDateTime(v.created_at)}
                     </p>
                   </div>
                 </div>

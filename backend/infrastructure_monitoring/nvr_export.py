@@ -48,6 +48,7 @@ from .nvr_health import (
     _truthy,
     compute_nvr_health,
     normalize_hdd_list,
+    parse_hikvision_frame_rate,
     resolve_cameras_nvr_id,
 )
 
@@ -138,14 +139,6 @@ def _num(raw) -> float | None:
         return float(raw)
     except (TypeError, ValueError):
         return None
-
-
-def _fps(raw) -> float | str:
-    """Hikvision maxFrameRate is hundredths of fps (1200 → 12.0)."""
-    v = _num(raw)
-    if v is None or v < 0:
-        return ""
-    return round(v / 100.0, 1) if v > 120 else round(v, 1)
 
 
 def _uptime(raw) -> str:
@@ -305,12 +298,13 @@ def _parse_stream(sc) -> dict[str, Any]:
         _txt(video, "constantBitRate") if mode.upper() == "CBR" else _txt(video, "vbrUpperCap")
     ) or _txt(video, "constantBitRate")
     smart = _child(video, "SmartCodec") if video is not None else None
+    fps = parse_hikvision_frame_rate(_txt(video, "maxFrameRate"))
     return {
         "enabled": _yes_no(_find_direct(sc, "enabled")),
         "resolution": f"{w}x{h}" if w and h else "",
         "codec": _txt(video, "videoCodecType"),
         "profile": _txt(video, "H265Profile") or _txt(video, "H264Profile"),
-        "fps": _fps(_txt(video, "maxFrameRate")),
+        "fps": "" if fps is None else fps,
         "bitrate_mode": mode,
         "bitrate": bitrate,
         "avg_bitrate": _txt(video, "vbrAverageCap"),

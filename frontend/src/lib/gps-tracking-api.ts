@@ -1,4 +1,5 @@
 import { API_BASE_URL, getAuthHeaders } from "@/lib/api"
+import { gpsCoordKey } from "@/lib/gps-utils"
 
 const API = `${API_BASE_URL}/api/gps`
 
@@ -171,11 +172,6 @@ export async function fetchGpsHistory(
 }
 
 /** Round key matching backend gps_tracking.geocode.coord_key */
-export function gpsCoordKey(lat: number, lng: number): string {
-  const r = (n: number) => (Math.round(n * 1e4) / 1e4).toFixed(4)
-  return `${r(lat)},${r(lng)}`
-}
-
 export type GpsReverseGeocodeResult = {
   key: string
   latitude: number

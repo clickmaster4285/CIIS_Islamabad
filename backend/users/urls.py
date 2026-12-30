@@ -2,6 +2,7 @@ from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 from logs.device_views import LogoutView
 from .alpha_integration import AlphaEmployeeExportView, AlphaFaceExportView, AlphaFaceImageView
+from .list_views import ListsView, ManageListOptionView, ManageListsView
 from .views import (
     WebLogoutView,
     StaffViewSet,
@@ -29,6 +30,9 @@ urlpatterns = [
     path("auth/login", LoginView.as_view(), name="login-no-slash"),
     path("auth/logout/", LogoutView.as_view(), name="logout"),
     path("auth/web-logout/", WebLogoutView.as_view(), name="web-logout"),
+    path("lists/", ListsView.as_view(), name="lists"),
+    path("lists/manage/", ManageListsView.as_view(), name="lists-manage"),
+    path("lists/manage/<int:pk>/", ManageListOptionView.as_view(), name="lists-manage-option"),
     path("auth/logout", LogoutView.as_view(), name="logout-no-slash"),
     path("", include(router.urls)),
 ]

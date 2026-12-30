@@ -74,6 +74,7 @@ export const PAGE_LOADERS = {
   AnalyticsDashboard: () => import("@/pages/operations/AnalyticsDashboard").then((m) => ({ default: m.default })),
   LiveCameraGrid: () => import("@/pages/operations/LiveCameraGrid").then((m) => ({ default: m.default })),
   OpsCentral: () => import("@/pages/operations/OpsCentral").then((m) => ({ default: m.default })),
+  HealthDashboard: () => import("@/pages/operations/HealthDashboard").then((m) => ({ default: m.default })),
   OpsMlServers: () => import("@/pages/operations/OpsMlServers").then((m) => ({ default: m.default })),
   OpsMlServerDetail: () =>
     import("@/pages/operations/OpsMlServerDetail").then((m) => ({ default: m.default })),
@@ -194,6 +195,7 @@ export const PAGE_LOADERS = {
   Notifications: () => import("@/pages/settings/Notifications").then((m) => ({ default: m.default })),
   SecurityAccess: () => import("@/pages/settings/SecurityAccess").then((m) => ({ default: m.default })),
   ActivityLogs: () => import("@/pages/settings/ActivityLogs").then((m) => ({ default: m.default })),
+  ListsOptions: () => import("@/pages/settings/ListsOptions").then((m) => ({ default: m.default })),
   LocationsSync: () => import("@/pages/settings/LocationsSync").then((m) => ({ default: m.default })),
   ActivityLogDetail: () => import("@/pages/settings/ActivityLogDetail").then((m) => ({ default: m.default })),
   TableOfContents: () => import("@/pages/TableOfContents").then((m) => ({ default: m.default })),

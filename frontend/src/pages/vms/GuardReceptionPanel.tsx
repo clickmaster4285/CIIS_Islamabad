@@ -36,19 +36,11 @@ import {
 } from "@/components/ui/alert-dialog"
 import { AccessZoneSelect } from "@/components/vms/access-zone-select"
 import { useAccessZones } from "@/hooks/use-access-zones"
+import { formatShortDateTime } from "@/lib/format-datetime"
 
 const GATES = ["main-gate", "gate-1", "gate-2", "vip-gate"]
 /** Radix Select does not allow value=""; use for optional gate and treat as empty when submitting */
 const GATE_PLACEHOLDER = "__none__"
-
-function formatDate(s: string | undefined) {
-  if (!s) return "—"
-  try {
-    return new Date(s).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })
-  } catch {
-    return s
-  }
-}
 
 export default function GuardReceptionPanel() {
   const queryClient = useQueryClient()
@@ -241,7 +233,7 @@ export default function GuardReceptionPanel() {
                       </div>
                       <div className="min-w-0">
                         <p className="font-medium text-foreground truncate text-sm">{v.full_name}</p>
-                        <p className="text-xs text-muted-foreground">{v.access_zone || "—"} · {formatDate(v.updated_at)}</p>
+                        <p className="text-xs text-muted-foreground">{v.access_zone || "—"} · {formatShortDateTime(v.updated_at)}</p>
                       </div>
                     </div>
                     <Button size="sm" variant="outline" asChild className="shrink-0">
@@ -280,7 +272,7 @@ export default function GuardReceptionPanel() {
                   <li key={v.id} className="p-3 flex items-center justify-between gap-2">
                     <div className="min-w-0">
                       <p className="font-medium text-foreground truncate text-sm">{v.full_name}</p>
-                      <p className="text-xs text-muted-foreground">{v.host_full_name || "—"} · {formatDate(v.created_at)}</p>
+                      <p className="text-xs text-muted-foreground">{v.host_full_name || "—"} · {formatShortDateTime(v.created_at)}</p>
                     </div>
                     <div className="flex items-center gap-1 shrink-0">
                       <Button

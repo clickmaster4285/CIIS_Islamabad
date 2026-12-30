@@ -13,15 +13,8 @@ import { toast } from "@/components/ui/use-toast"
 import { AlertTriangle, Bell, Loader2, CheckCircle2 } from "lucide-react"
 import { SourceLocationSelect } from "@/components/sync/source-location-select"
 import { ALL_SOURCE_LOCATIONS, useSourceLocations } from "@/lib/source-location"
+import { formatShortDateTime } from "@/lib/format-datetime"
 
-function formatDate(s: string) {
-  if (!s) return "—"
-  try {
-    return new Date(s).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })
-  } catch {
-    return s
-  }
-}
 
 function severityClass(severity: string) {
   if (severity === "critical") return "bg-destructive/10 text-destructive"
@@ -165,9 +158,9 @@ export default function FlaggedVisitorAlertsPage() {
                             {a.visitor_name && ` · Visitor: ${a.visitor_name}`}
                           </p>
                           <p className="text-xs text-muted-foreground">
-                            {formatDate(a.created_at)}
+                            {formatShortDateTime(a.created_at)}
                             {a.acknowledged && a.acknowledged_at && (
-                              <> · Acknowledged {formatDate(a.acknowledged_at)}</>
+                              <> · Acknowledged {formatShortDateTime(a.acknowledged_at)}</>
                             )}
                           </p>
                         </div>

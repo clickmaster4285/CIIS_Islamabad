@@ -23,6 +23,8 @@ from django.db.models.functions import Greatest
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
+from cameras.access import user_camera_scope_q
+
 from . import actions as agent_actions
 from . import policy
 from .records import (
@@ -130,7 +132,7 @@ def _scoped_cameras(user):
     return (
         Camera.objects.filter(is_active=True)
         .select_related("nvr__site")
-        .filter(policy.camera_scope_q(user))
+        .filter(user_camera_scope_q(user))
     )
 
 
@@ -296,7 +298,7 @@ def search_detections(ctx: ToolContext, args: dict) -> dict:
     from cameras.models import DetectionEvent
 
     qs = DetectionEvent.objects.select_related("camera").filter(
-        policy.camera_scope_q(ctx.user, prefix="camera__"), camera__is_active=True
+        user_camera_scope_q(ctx.user, prefix="camera__"), camera__is_active=True
     )
     camera_ids = [c for c in (args.get("camera_ids") or []) if str(c).strip()]
     if camera_ids:
@@ -371,7 +373,7 @@ def search_people(ctx: ToolContext, args: dict) -> dict:
 
     qs = JourneyPerson.objects.filter(merged_into__isnull=True).select_related("latest_camera", "staff")
     if policy.location_scope(ctx.user):
-        qs = qs.filter(policy.camera_scope_q(ctx.user, prefix="latest_camera__"))
+        qs = qs.filter(user_camera_scope_q(ctx.user, prefix="latest_camera__"))
     q = (args.get("query") or "").strip()
     fuzzy = False
     if q:
@@ -431,17 +433,17 @@ def person_journey(ctx: ToolContext, args: dict) -> dict:
     if scoped:
         # Only people seen on this officer's cameras (last seen here, or with an event here).
         seen_here = JourneyEvent.objects.filter(
-            policy.camera_scope_q(ctx.user, prefix="camera__"), journey_person=OuterRef("pk")
+            user_camera_scope_q(ctx.user, prefix="camera__"), journey_person=OuterRef("pk")
         )
         people = people.annotate(_seen_here=Exists(seen_here)).filter(
-            policy.camera_scope_q(ctx.user, prefix="latest_camera__") | Q(_seen_here=True)
+            user_camera_scope_q(ctx.user, prefix="latest_camera__") | Q(_seen_here=True)
         )
     person = people.first()
     if person is None:
         raise ToolError(f"No person with code '{key}' in your authorised location. Use search_people first.")
     events = JourneyEvent.objects.filter(journey_person=person).select_related("camera")
     if scoped:
-        events = events.filter(policy.camera_scope_q(ctx.user, prefix="camera__"))
+        events = events.filter(user_camera_scope_q(ctx.user, prefix="camera__"))
     start = _parse_time(args.get("start_time", ""))
     if start:
         events = events.filter(created_at__gte=start)
@@ -542,7 +544,7 @@ def create_incident(ctx: ToolContext, args: dict) -> dict:
             raise ToolError("detection_event_id must be a number returned by a search tool.") from exc
         event = (
             DetectionEvent.objects.select_related("camera")
-            .filter(policy.camera_scope_q(ctx.user, prefix="camera__"), pk=event_pk)
+            .filter(user_camera_scope_q(ctx.user, prefix="camera__"), pk=event_pk)
             .first()
         )
         if event is None:

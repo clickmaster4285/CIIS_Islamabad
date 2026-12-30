@@ -57,6 +57,97 @@ def _find_direct(parent: Element, *names: str) -> str:
     return ""
 
 
+def logical_channel_id(raw: str | int | None) -> str:
+    """Map a Hikvision track/channel id to the camera channel.
+
+    Track 101 and Channel 101 both mean camera 1. Channel 1 stays 1.
+    """
+    text = str(raw or "").strip()
+    if not text.isdigit():
+        return text
+    value = int(text)
+    if value >= 100:
+        return str(max(1, value // 100))
+    return str(value)
+
+
+def parse_hikvision_record_tracks(body: str) -> dict[str, Any]:
+    """Read recording enable flags and the weekly schedule from ISAPI tracks."""
+    recording_ids: set[str] = set()
+    schedule: list[dict[str, Any]] = []
+    if not body:
+        return {"recording_ids": recording_ids, "schedule": schedule, "enabled": 0, "total": 0}
+    try:
+        root = ET.fromstring(body)
+    except ET.ParseError:
+        return {"recording_ids": recording_ids, "schedule": schedule, "enabled": 0, "total": 0}
+
+    total = 0
+    for track in root.iter():
+        if _tag(track).lower() != "track":
+            continue
+        total += 1
+        tid = _find_direct(track, "id")
+        enabled_raw = _find_direct(track, "Enable", "enable", "enabled")
+        enabled = _truthy(enabled_raw) if enabled_raw else False
+        channel_raw = _find_direct(track, "Channel", "channel", "channelID") or tid
+        channel = logical_channel_id(channel_raw)
+        mode = _find_direct(track, "DefaultRecordingMode") or ""
+        is_main = (not tid.isdigit()) or tid.endswith("01") or int(tid) < 100
+        days: list[dict[str, Any]] = []
+        if is_main:
+            for action in track.iter():
+                if _tag(action) != "ScheduleAction":
+                    continue
+                start_day = ""
+                start_time = ""
+                end_day = ""
+                end_time = ""
+                record = False
+                action_mode = mode
+                for child in action.iter():
+                    tag = _tag(child)
+                    if tag == "ScheduleActionStartTime":
+                        start_day = _find_text(child, "DayOfWeek")
+                        start_time = _find_text(child, "TimeOfDay")
+                    elif tag == "ScheduleActionEndTime":
+                        end_day = _find_text(child, "DayOfWeek")
+                        end_time = _find_text(child, "TimeOfDay")
+                    elif tag == "Record":
+                        record = _truthy(child.text or "")
+                    elif tag == "ActionRecordingMode" and (child.text or "").strip():
+                        action_mode = child.text.strip()
+                if start_day:
+                    days.append(
+                        {
+                            "day": start_day,
+                            "start": start_time or "00:00:00",
+                            "end": end_time or "00:00:00",
+                            "end_day": end_day,
+                            "record": record,
+                            "mode": action_mode,
+                        }
+                    )
+            schedule.append(
+                {
+                    "channel": int(channel) if channel.isdigit() else channel,
+                    "track_id": tid,
+                    "enabled": enabled,
+                    "mode": mode,
+                    "days": days,
+                }
+            )
+        if enabled and channel:
+            recording_ids.add(channel)
+    schedule.sort(key=lambda row: int(row["channel"]) if str(row["channel"]).isdigit() else 0)
+    return {
+        "recording_ids": recording_ids,
+        "schedule": schedule,
+        "enabled": len(recording_ids),
+        "total": total,
+    }
+
+
 def _http_request(
     method: str,
     ip: str,
@@ -396,6 +487,71 @@ def execute_nvr_command(
             "disk_id": did,
         }
 
+    # —— Enable / disable scheduled recording on one channel ——
+    if action in ("enable_recording", "disable_recording"):
+        if channel in (None, ""):
+            return {"ok": False, "action": action, "message": "channel is required"}
+        try:
+            ch = int(str(channel).strip())
+        except ValueError:
+            return {"ok": False, "action": action, "message": "Invalid channel"}
+        logical = int(logical_channel_id(ch))
+        track_id = logical * 100 + 1
+        want_on = action == "enable_recording"
+        code, body = _http_get(
+            ip,
+            f"/ISAPI/ContentMgmt/record/tracks/{track_id}",
+            username=username,
+            password=password,
+            port=http_port,
+            timeout=12,
+        )
+        if code != 200 or not body:
+            return {
+                "ok": False,
+                "action": action,
+                "message": f"Could not read recording track {track_id} (HTTP {code})",
+                "http_status": code,
+                "channel": logical,
+            }
+        current_on = "<Enable>true</Enable>" in body or "<enable>true</enable>" in body
+        if current_on == want_on:
+            return {
+                "ok": True,
+                "action": action,
+                "message": f"Recording on channel {logical} is already {'on' if want_on else 'off'}",
+                "channel": logical,
+                "track_id": track_id,
+            }
+        updated = body.replace(
+            "<Enable>true</Enable>" if current_on else "<Enable>false</Enable>",
+            "<Enable>true</Enable>" if want_on else "<Enable>false</Enable>",
+            1,
+        )
+        put_code, put_body = _http_put(
+            ip,
+            f"/ISAPI/ContentMgmt/record/tracks/{track_id}",
+            updated,
+            username=username,
+            password=password,
+            port=http_port,
+            timeout=15,
+        )
+        ok = put_code in (200, 201, 204)
+        return {
+            "ok": ok,
+            "action": action,
+            "message": (
+                f"Recording {'enabled' if want_on else 'disabled'} on channel {logical}"
+                if ok
+                else f"Could not change recording on channel {logical} (HTTP {put_code})"
+            ),
+            "http_status": put_code,
+            "detail": (put_body or "")[:300],
+            "channel": logical,
+            "track_id": track_id,
+        }
+
     # —— Manual recording start/stop ——
     if action in ("start_recording", "stop_recording"):
         if channel in (None, ""):
@@ -404,7 +560,9 @@ def execute_nvr_command(
             ch = int(str(channel).strip())
         except ValueError:
             return {"ok": False, "action": action, "message": "Invalid channel"}
-        track_id = ch if ch >= 100 else ch * 100 + 1
+        logical = int(logical_channel_id(ch))
+        track_id = logical * 100 + 1
+        ch = logical
         verb = "start" if action == "start_recording" else "stop"
         paths = [
             f"/ISAPI/ContentMgmt/record/control/manual/{verb}/tracks/{track_id}",
@@ -436,6 +594,38 @@ def execute_nvr_command(
             "detail": (body or "")[:300],
             "channel": ch,
             "track_id": track_id,
+        }
+
+    if action in ("backup_config", "export_config"):
+        code, body = _http_get(
+            ip,
+            "/ISAPI/System/configurationData",
+            username=username,
+            password=password,
+            port=http_port,
+            timeout=20,
+        )
+        if code == 200 and body:
+            return {
+                "ok": True,
+                "action": "backup_config",
+                "message": "NVR configuration is available to download",
+                "http_status": code,
+                "bytes": len(body),
+            }
+        if code == 403:
+            return {
+                "ok": False,
+                "action": "backup_config",
+                "message": "This NVR login cannot download the configuration file",
+                "http_status": code,
+            }
+        return {
+            "ok": False,
+            "action": "backup_config",
+            "message": f"Configuration backup failed (HTTP {code})",
+            "http_status": code,
+            "detail": (body or "")[:300],
         }
 
     return {
@@ -584,6 +774,16 @@ def _safe_float(raw: Any) -> float | None:
         return float(str(raw).replace("%", "").strip())
     except (TypeError, ValueError):
         return None
+
+
+def parse_hikvision_frame_rate(raw: Any) -> float | None:
+    """Hikvision maxFrameRate is usually hundredths of fps (1200 → 12.0)."""
+    v = _safe_float(raw)
+    if v is None or v < 0:
+        return None
+    if v > 120:
+        return round(v / 100.0, 1)
+    return round(v, 1)
 
 
 def _parse_kv(body: str) -> dict[str, str]:
@@ -1595,28 +1795,10 @@ def fetch_hikvision_channels(
         port=http_port,
         timeout=10,
     )
-    # Exact mapping: track 101/102 -> channel 1, 1601 -> channel 16 (tid // 100).
-    # Only ENABLED tracks count; this says recording is configured, not that a file
-    # is being written right now.
+    # Track 101 / Channel 101 both mean camera 1. Only enabled tracks count.
     recording_ids: set[str] = set()
     if code == 200 and body:
-        try:
-            root = ET.fromstring(body)
-            for tr in root.iter():
-                if _tag(tr).lower() != "track":
-                    continue
-                tid = _find_direct(tr, "id")
-                enabled = _find_direct(tr, "Enable", "enable", "enabled")
-                if enabled and not _truthy(enabled):
-                    continue
-                ch_direct = _find_direct(tr, "Channel", "channel", "channelID")
-                if ch_direct.isdigit():
-                    recording_ids.add(str(int(ch_direct)))
-                elif tid.isdigit():
-                    n = int(tid)
-                    recording_ids.add(str(n // 100) if n >= 100 else str(n))
-        except ET.ParseError:
-            pass
+        recording_ids = set(parse_hikvision_record_tracks(body).get("recording_ids") or [])
 
     for cid, entry in by_id.items():
         key = str(int(cid)) if cid.isdigit() else cid
@@ -2792,8 +2974,13 @@ def probe_hikvision_isapi(
         port=http_port,
     )
     if code == 200:
-        metrics["recording_status"] = "available"
+        parsed_tracks = parse_hikvision_record_tracks(body or "")
+        metrics["recording_schedule"] = parsed_tracks.get("schedule") or []
+        metrics["recording_enabled"] = parsed_tracks.get("enabled") or 0
         metrics["recording_ok"] = True
+        metrics["recording_status"] = (
+            "recording" if parsed_tracks.get("enabled") else "stopped"
+        )
     elif code is not None:
         metrics["recording_status"] = "unknown"
         metrics["recording_ok"] = False
@@ -3378,17 +3565,38 @@ def build_nvr_detail_payload(device) -> dict[str, Any]:
             hdd_status = "ok"
 
     cameras_nvr_id = resolve_cameras_nvr_id(device)
+    ciis_cameras = {}
+    if cameras_nvr_id:
+        try:
+            from cameras.models import Camera
+
+            for cam in Camera.objects.filter(nvr_id=cameras_nvr_id, is_active=True):
+                ciis_cameras[int(cam.channel)] = cam
+                if int(cam.channel) >= 100:
+                    ciis_cameras[max(1, int(cam.channel) // 100)] = cam
+        except Exception:
+            ciis_cameras = {}
     # Enrich channel rows with logical channel for live preview / snapshot
     ch_items = list(channels.get("items") or [])
+    generic_names = {"", "camera", "camera 01", "ipcamera", "ip camera", "ipc"}
     for it in ch_items:
         raw_ch = it.get("channel") if it.get("channel") not in (None, "") else it.get("id")
-        try:
-            logical = int(str(raw_ch).strip())
-        except (TypeError, ValueError):
-            logical = None
+        logical_text = logical_channel_id(raw_ch)
+        logical = int(logical_text) if str(logical_text).isdigit() else None
         if logical is not None:
             it["channel"] = logical
-            it["preview_channel"] = logical if logical < 100 else max(1, logical // 100)
+            it["preview_channel"] = logical
+        cam = ciis_cameras.get(logical) if logical is not None else None
+        nvr_name = str(it.get("name") or "").strip()
+        if cam:
+            it["camera_id"] = cam.id
+            it["camera_type"] = cam.camera_type
+            it["ciis_code"] = cam.code
+            it["location"] = cam.location or cam.zone or ""
+            if nvr_name.lower() in generic_names and (cam.name or "").strip():
+                it["name"] = cam.name
+        elif nvr_name.lower() in generic_names and logical is not None:
+            it["name"] = f"Channel {logical}"
 
     return {
         "id": device.id,
@@ -3454,6 +3662,34 @@ def build_nvr_detail_payload(device) -> dict[str, Any]:
             "hdd_count": len(hdd_list),
             "hdd_list": hdd_list,
         },
+        "recording": {
+            "recording_status": (
+                "recording"
+                if int(channels.get("recording") or 0) > 0
+                else (m.get("recording_status") or "stopped")
+            ),
+            "recording_alarms": m.get("recording_alarms") or m.get("alarms") or "—",
+            "enabled": int(channels.get("recording") or m.get("recording_enabled") or 0),
+            "schedule": m.get("recording_schedule") if isinstance(m.get("recording_schedule"), list) else [],
+        },
+        "camera_channels": {**channels, "items": ch_items},
+        "nvr_logs": logs,
+        "nvr_logs_count": len(logs),
+        "power": {
+            "status": m.get("power_status") or "not_reported",
+            "label": m.get("power_label") or "Not reported by NVR",
+        },
+        "device": {
+            "username": device.username or "",
+            "password_set": bool(device.password),
+            "site": device.site_id,
+            "site_name": device.site.name if device.site_id else "",
+            "install_location": device.install_location or "",
+            "notes": device.notes or "",
+            "poll_interval_sec": device.poll_interval_sec,
+            "is_active": device.is_active,
+            "asset_tag": device.asset_tag or "",
+        },
         "network_health": {
             "interface_status": iface or "not measured",
             "link_speed": (
@@ -3468,19 +3704,138 @@ def build_nvr_detail_payload(device) -> dict[str, Any]:
             else "—",
             "duplex": m.get("network_duplex") or "—",
             "addressing": m.get("network_addressing") or "—",
+            "management_ip": device.ip_address or m.get("network_ip") or "—",
+            "reported_ip": m.get("network_ip") or "—",
+            "mac_address": m.get("network_mac") or m.get("mac_address") or device.mac_address or "—",
         },
-        "recording": {
-            "recording_status": m.get("recording_status") or "—",
-            "recording_alarms": m.get("recording_alarms") or m.get("alarms") or "—",
-        },
-        "camera_channels": {**channels, "items": ch_items},
-        "nvr_logs": logs,
-        "nvr_logs_count": len(logs),
         "alarms": {
             "storage": m.get("alarm_storage") or "—",
             "network": m.get("alarm_network") or "—",
             "hardware": m.get("alarm_hardware") or "—",
             "other": m.get("alarms") or "—",
         },
+        "alarm_items": _nvr_alarm_items(device, channels, hdd_list, m),
+        "events": _nvr_recent_events(device),
+        "alerts": _nvr_open_alerts(device),
         "raw_metrics": m,
     }
+
+
+def _nvr_alarm_items(device, channels, hdd_list, metrics) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
+    polled = device.last_polled_at.isoformat() if device.last_polled_at else ""
+    online = int(channels.get("online") or 0)
+    recording = int(channels.get("recording") or 0)
+    if online > 0 and recording == 0:
+        items.append(
+            {
+                "id": "recording-stopped",
+                "time": polled,
+                "severity": "CRITICAL",
+                "type": "Recording stopped",
+                "camera": "—",
+                "description": f"0/{online} online cameras are recording",
+                "status": "Open",
+                "alert_id": None,
+            }
+        )
+    for disk in hdd_list or []:
+        level = str(disk.get("level") or "")
+        label = disk.get("health_label") or disk.get("status") or "Unknown"
+        if level in ("critical", "warning") or str(label).lower() in ("full", "error", "abnormal"):
+            items.append(
+                {
+                    "id": f"hdd-{disk.get('disk_number')}",
+                    "time": polled,
+                    "severity": "CRITICAL" if level == "critical" else "WARNING",
+                    "type": "HDD " + str(label),
+                    "camera": "—",
+                    "description": f"{disk.get('name') or 'Disk'} is {label}",
+                    "status": "Open",
+                    "alert_id": None,
+                }
+            )
+    for ch in channels.get("items") or []:
+        state = str(ch.get("status") or "")
+        if state in ("offline", "video_loss"):
+            items.append(
+                {
+                    "id": f"ch-{ch.get('channel') or ch.get('id')}",
+                    "time": ch.get("last_polled_at") or polled,
+                    "severity": "CRITICAL" if state == "offline" else "WARNING",
+                    "type": "Camera offline" if state == "offline" else "Video loss",
+                    "camera": ch.get("name") or ch.get("code") or "—",
+                    "description": f"{ch.get('name') or 'Channel'} is {state.replace('_', ' ')}",
+                    "status": "Open",
+                    "alert_id": None,
+                }
+            )
+    if str(device.status) in ("offline", "fault"):
+        items.append(
+            {
+                "id": "nvr-offline",
+                "time": polled,
+                "severity": "CRITICAL",
+                "type": "NVR offline",
+                "camera": "—",
+                "description": device.last_error or "NVR is not reachable",
+                "status": "Open",
+                "alert_id": None,
+            }
+        )
+    for alert in _nvr_open_alerts(device):
+        items.append(
+            {
+                "id": f"alert-{alert['id']}",
+                "time": alert.get("last_detected") or polled,
+                "severity": str(alert.get("severity") or "WARNING").upper(),
+                "type": alert.get("title") or alert.get("alert_type") or "Alert",
+                "camera": "—",
+                "description": alert.get("message") or "",
+                "status": "Acknowledged" if alert.get("acknowledged") else "Open",
+                "alert_id": alert["id"],
+                "acknowledged": alert.get("acknowledged"),
+            }
+        )
+    return items
+
+
+def _nvr_open_alerts(device) -> list[dict[str, Any]]:
+    try:
+        from .models import InfraAlert
+
+        rows = InfraAlert.objects.filter(device=device, resolved=False).order_by("-last_detected")[:50]
+        return [
+            {
+                "id": row.id,
+                "title": row.title,
+                "message": row.message,
+                "alert_type": row.alert_type,
+                "severity": row.severity,
+                "acknowledged": row.acknowledged,
+                "last_detected": row.last_detected.isoformat() if row.last_detected else "",
+            }
+            for row in rows
+        ]
+    except Exception:
+        return []
+
+
+def _nvr_recent_events(device) -> list[dict[str, Any]]:
+    try:
+        from .models import InfraEvent
+
+        rows = InfraEvent.objects.filter(device=device).order_by("-created_at")[:30]
+        return [
+            {
+                "id": row.id,
+                "time": row.created_at.isoformat() if row.created_at else "",
+                "actor": row.actor or "CIIS",
+                "action": row.title,
+                "message": row.message,
+                "event_type": row.event_type,
+            }
+            for row in rows
+        ]
+    except Exception:
+        return []

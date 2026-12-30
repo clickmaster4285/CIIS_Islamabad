@@ -14,14 +14,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-
-function formatDate(s: string) {
-  try {
-    return new Date(s).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })
-  } catch {
-    return s
-  }
-}
+import { formatShortDateTime } from "@/lib/format-datetime"
 
 export default function CommunicationPage() {
   const queryClient = useQueryClient()
@@ -127,7 +120,7 @@ export default function CommunicationPage() {
                 <p className="text-sm text-muted-foreground">
                   {n.visitor_name} → {n.recipient || "—"}
                 </p>
-                <p className="text-xs text-muted-foreground mt-1">{formatDate(n.sent_at)} · {n.success ? "Sent" : "Failed"}</p>
+                <p className="text-xs text-muted-foreground mt-1">{formatShortDateTime(n.sent_at)} · {n.success ? "Sent" : "Failed"}</p>
               </li>
             ))}
           </ul>

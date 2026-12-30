@@ -9,6 +9,7 @@ import {
   type ScreeningSummary,
 } from "@/lib/vms-api"
 import { getVisitorPhotoUrl } from "@/lib/image-match"
+import { formatShortDate } from "@/lib/format-datetime"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -29,14 +30,6 @@ type VisitorWithScreening = VisitorRecord & {
   _source?: string
 }
 
-function formatDate(s: string) {
-  if (!s) return "—"
-  try {
-    return new Date(s).toLocaleDateString(undefined, { dateStyle: "short" })
-  } catch {
-    return s
-  }
-}
 
 async function fetchAllVisitors(): Promise<VisitorWithScreening[]> {
   const [walkIn, preReg] = await Promise.all([
@@ -299,7 +292,7 @@ export default function SecurityScreeningPage() {
                               {v.cnic_number && v.passport_number && <span> · </span>}
                               {v.passport_number && <span>Passport: {v.passport_number}</span>}
                               {!v.cnic_number && !v.passport_number && "No ID documents"}
-                              {v.created_at && <span> · Added: {formatDate(v.created_at)}</span>}
+                              {v.created_at && <span> · Added: {formatShortDate(v.created_at)}</span>}
                             </p>
                             {screening && (screening.remarks || screening.score !== undefined) && (
                               <p className="text-xs text-muted-foreground mt-1">

@@ -4,15 +4,7 @@ import { fetchSecurityAlerts, type SecurityAlertRecord } from "@/lib/vms-api"
 import { Button } from "@/components/ui/button"
 import { Link } from "react-router-dom"
 import { AlertTriangle, Loader2, Bell } from "lucide-react"
-
-function formatDate(s: string) {
-  if (!s) return "—"
-  try {
-    return new Date(s).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })
-  } catch {
-    return s
-  }
-}
+import { formatShortDateTime } from "@/lib/format-datetime"
 
 export default function FlaggedVisitorAlerts() {
   const [filterAck, setFilterAck] = useState<boolean | undefined>(undefined)
@@ -105,8 +97,8 @@ export default function FlaggedVisitorAlerts() {
                         {a.visitor_name && ` · Visitor: ${a.visitor_name}`}
                       </p>
                       <p className="text-xs text-muted-foreground">
-                        {formatDate(a.created_at)}
-                        {a.acknowledged && a.acknowledged_at && ` · Acknowledged ${formatDate(a.acknowledged_at)}`}
+                        {formatShortDateTime(a.created_at)}
+                        {a.acknowledged && a.acknowledged_at && ` · Acknowledged ${formatShortDateTime(a.acknowledged_at)}`}
                       </p>
                     </div>
                   </div>

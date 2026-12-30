@@ -2,6 +2,7 @@
  * Seizure Management API — Note Sheet, Assessment, Recovery Memo, Seizure Report.
  */
 import { API_BASE_URL, getAuthHeaders, getAuthHeadersFormData } from "@/lib/api"
+import { normalizeRole } from "@/lib/role-access"
 
 const BASE = `${API_BASE_URL}/api/seizure-management`
 
@@ -46,10 +47,6 @@ const NOTE_SHEET_HIGHER_OFFICIAL_ROLES = new Set([
 /** Super Admin + Location Admin may edit note sheets / assessments regardless of status. */
 export const FULL_EDIT_ROLES = new Set(["ADMIN", "LOCATION_ADMIN"])
 
-export function normalizeAppRole(role?: string | null): string {
-  return (role ?? "").trim().replace(/[\s-]+/g, "_").toUpperCase()
-}
-
 /**
  * Whether the logged-in user may Approve/Reject a submitted note sheet.
  * Prefer server `canApprove` when present; otherwise match backend location rules
@@ -68,7 +65,7 @@ export function canUserApproveNoteSheet(
   if (row.status !== "Submitted" || !user) return false
   if (typeof row.canApprove === "boolean") return row.canApprove
 
-  const role = normalizeAppRole(user.role)
+  const role = normalizeRole(user.role)
   if (!NOTE_SHEET_HIGHER_OFFICIAL_ROLES.has(role)) return false
   if (role === "ADMIN") return true
 
@@ -80,7 +77,7 @@ export function canUserApproveNoteSheet(
 }
 
 export function canUserFullyEditSeizureDocs(role?: string | null): boolean {
-  return FULL_EDIT_ROLES.has(normalizeAppRole(role))
+  return FULL_EDIT_ROLES.has(normalizeRole(role))
 }
 
 /** Draft/Rejected for everyone; ADMIN + LOCATION_ADMIN for any status. */
@@ -108,7 +105,7 @@ export function canUserDeleteNoteSheet(
 ): boolean {
   if (row.detentionMemoId) return false
   if (row.status !== "Approved") return true
-  return NOTE_SHEET_HIGHER_OFFICIAL_ROLES.has(normalizeAppRole(role))
+  return NOTE_SHEET_HIGHER_OFFICIAL_ROLES.has(normalizeRole(role))
 }
 
 export const EVIDENCE_OPTIONS = [

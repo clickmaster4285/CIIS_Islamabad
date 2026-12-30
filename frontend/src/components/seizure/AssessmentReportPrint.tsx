@@ -9,9 +9,9 @@ import {
   ReportInfoRow,
   ReportSignBox,
   dash,
-  formatDate,
   getQrCodeUrl,
 } from "@/components/seizure/official-report-print"
+import { formatReportDateTime } from "@/lib/format-datetime"
 
 export default function AssessmentReportPrint({
   row,
@@ -33,7 +33,7 @@ export default function AssessmentReportPrint({
   const sheetNo = row.referenceNumber || row.caseNo || "—"
   const qrNumber = sheetNo === "—" ? row.id : sheetNo
   const generatedAt = new Date().toLocaleString()
-  const createdAt = formatDate(row.createdAt)
+  const createdAt = formatReportDateTime(row.createdAt)
   const totalPages = 2
   const pdfFilename = pdfFilenameFromCaseNo(row.caseNo || row.referenceNumber, row.id)
 

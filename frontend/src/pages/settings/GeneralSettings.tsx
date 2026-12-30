@@ -1,100 +1,76 @@
-
-import { Settings, Building2, Globe } from "lucide-react"
-import { ModulePageLayout } from "@/components/dashboard/module-page-layout"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
-import { Switch } from "@/components/ui/switch"
+import { useEffect, useState } from "react"
+import { Archive, Building2, Clock, Info } from "lucide-react"
+import { InfoRow, LoadState, SettingsLayout, SettingsSection, StatusPill } from "@/components/settings/settings-ui"
+import { useSystemInfo } from "@/lib/system-info-api"
+import { locationLabel } from "@/lib/users-api"
 
 export default function GeneralSettingsPage() {
+  const { data, isLoading, error } = useSystemInfo()
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(t)
+  }, [])
+
+  // Server clock minus this PC's clock, from the last answer.
+  const drift = data ? new Date(data.server.time).getTime() - data.receivedAt : 0
+  const driftMin = Math.round(Math.abs(drift) / 60_000)
+
   return (
-    <ModulePageLayout
-      title="General Settings"
-      description="Organization name, timezone, language, and global preferences."
-      breadcrumbs={[{ label: "System configuration" }, { label: "General Settings" }]}
-    >
-      <div className="grid gap-6 max-w-2xl">
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Building2 className="h-5 w-5 text-[#3b82f6]" />
-              Organization
-            </CardTitle>
-            <CardDescription>Organization name and contact details</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="org-name">Organization Name</Label>
-              <Input id="org-name" defaultValue="Pakistan Customs" className="max-w-md" />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="org-address">Address</Label>
-              <Input id="org-address" defaultValue="Customs House, Islamabad" className="max-w-md" />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="org-email">Contact Email</Label>
-              <Input id="org-email" type="email" defaultValue="support@customs.gov.pk" className="max-w-md" />
-            </div>
-          </CardContent>
-        </Card>
+    <SettingsLayout title="General Settings" description="This server, its clock, and how long records are kept.">
+      <LoadState loading={isLoading} error={error} />
+      {data && (
+        <div className="grid items-start gap-6 lg:grid-cols-2">
+          <SettingsSection icon={Building2} title="This server" description="Which office this CIIS installation runs for">
+            <InfoRow label="Organization">Pakistan Customs</InfoRow>
+            <InfoRow label="Location">{locationLabel(data.server.location_code) || data.server.location_code}</InfoRow>
+            <InfoRow label="Type" hint="City servers send their records to the head office">
+              <StatusPill tone="blue">{data.server.is_head_office ? "Head office" : "City server"}</StatusPill>
+            </InfoRow>
+          </SettingsSection>
 
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Globe className="h-5 w-5 text-[#3b82f6]" />
-              Regional
-            </CardTitle>
-            <CardDescription>Timezone, language, and date format</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="timezone">Timezone</Label>
-              <Input id="timezone" defaultValue="Asia/Karachi (PKT)" className="max-w-md" />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="language">Language</Label>
-              <Input id="language" defaultValue="English" className="max-w-md" />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="date-format">Date Format</Label>
-              <Input id="date-format" defaultValue="DD/MM/YYYY" className="max-w-md" />
-            </div>
-          </CardContent>
-        </Card>
+          <SettingsSection icon={Clock} title="Date & time" description="Used for attendance and logs">
+            <InfoRow label="Server time" hint={data.server.timezone}>
+              <span className="font-medium tabular-nums">
+                {new Date(now + drift).toLocaleString("en-GB", {
+                  timeZone: data.server.timezone,
+                  dateStyle: "medium",
+                  timeStyle: "medium",
+                })}
+              </span>
+            </InfoRow>
+            <InfoRow label="Compared with this PC" hint="A wrong server clock gives wrong attendance times">
+              {driftMin < 1 ? (
+                <StatusPill tone="green">Same time</StatusPill>
+              ) : (
+                <StatusPill tone="red">
+                  {driftMin} min {drift > 0 ? "ahead" : "behind"}
+                </StatusPill>
+              )}
+            </InfoRow>
+          </SettingsSection>
 
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Settings className="h-5 w-5 text-[#3b82f6]" />
-              Preferences
-            </CardTitle>
-            <CardDescription>System-wide behavior and notifications</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="flex items-center justify-between rounded-lg border border-border p-4">
-              <div>
-                <Label htmlFor="maintenance">Maintenance Mode</Label>
-                <p className="text-sm text-muted-foreground">Disable login during maintenance</p>
-              </div>
-              <Switch id="maintenance" />
-            </div>
-            <div className="flex items-center justify-between rounded-lg border border-border p-4">
-              <div>
-                <Label htmlFor="audit">Audit Logging</Label>
-                <p className="text-sm text-muted-foreground">Log all user actions for compliance</p>
-              </div>
-              <Switch id="audit" defaultChecked />
-            </div>
-          </CardContent>
-        </Card>
+          <SettingsSection
+            icon={Archive}
+            title="How long records are kept"
+            description="Older ones may be removed by the clean-up jobs"
+            className="lg:col-span-2"
+          >
+            <InfoRow label="Activity logs" hint="Sign-ins, page views and changes">
+              {data.retention.activity_log_days} days
+            </InfoRow>
+            <InfoRow label="Movement clips">{data.retention.motion_clip_days} days</InfoRow>
+            <InfoRow label="Danger clips" hint="Weapon, fire and similar alerts">
+              {data.retention.danger_clip_days} days
+            </InfoRow>
+          </SettingsSection>
 
-        <div className="flex justify-end">
-          <Button className="bg-[#3b82f6] hover:bg-[#2563eb] text-white">
-            Save Changes
-          </Button>
+          <p className="flex items-start gap-2 text-xs text-muted-foreground lg:col-span-2">
+            <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            These values are set on the server (backend/.env) by IT and take effect after a restart.
+          </p>
         </div>
-      </div>
-    </ModulePageLayout>
+      )}
+    </SettingsLayout>
   )
 }

@@ -49,17 +49,9 @@ import {
 } from "@/components/ui/table"
 import { Textarea } from "@/components/ui/textarea"
 import { Switch } from "@/components/ui/switch"
-import { NvrHddStatusList } from "@/components/infrastructure/nvr-hdd-status"
-import { ROUTES, getInfrastructureNvrDetailPath } from "@/routes/config"
-import type { NvrHddDisk, NvrHealthScorecard } from "@/lib/infrastructure-api"
-
-function healthDotClass(level: string | undefined) {
-  const lv = (level || "").toLowerCase()
-  if (lv === "healthy" || lv === "ok" || lv === "normal") return "bg-emerald-500"
-  if (lv === "warning") return "bg-amber-500"
-  if (lv === "critical" || lv === "error" || lv === "abnormal") return "bg-red-500"
-  return "bg-slate-400"
-}
+import NetworkDevicesPage from "@/pages/infrastructure/NetworkDevices"
+import DeviceHealthPage from "@/pages/infrastructure/DeviceHealth"
+import { ROUTES } from "@/routes/config"
 import {
   acknowledgeInfraAlert,
   createInfraAlertRule,
@@ -557,13 +549,7 @@ export function InfrastructureInverters() {
 }
 
 export function InfrastructureNetwork() {
-  return (
-    <InfrastructureDeviceManager
-      deviceType="network"
-      title="Network Devices"
-      description="Configure switches, routers, and access points (usually SNMP + ICMP)."
-    />
-  )
+  return <NetworkDevicesPage />
 }
 
 export function InfrastructureServers() {
@@ -577,179 +563,7 @@ export function InfrastructureServers() {
 }
 
 export function InfrastructureDeviceHealth() {
-  const [devices, setDevices] = useState<InfraDevice[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-
-  const load = useCallback(async () => {
-    setLoading(true)
-    setError(null)
-    try {
-      setDevices(await fetchInfraDevices())
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to load")
-    } finally {
-      setLoading(false)
-    }
-  }, [])
-
-  useEffect(() => {
-    void load()
-    const id = window.setInterval(() => void load(), 20000)
-    return () => window.clearInterval(id)
-  }, [load])
-
-  return (
-    <ModulePageLayout
-      title="Device Health"
-      description="Live status board — polled from devices automatically (not user-selected)."
-      breadcrumbs={[
-        { label: "Infrastructure Monitoring", href: ROUTES.INFRASTRUCTURE_OVERVIEW },
-        { label: "Device Health" },
-      ]}
-      actions={
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() =>
-            void refreshInfraMonitoring()
-              .then(load)
-              .catch((e) => setError(e instanceof Error ? e.message : "Refresh failed"))
-          }
-        >
-          <RefreshCw className="mr-1.5 h-4 w-4" />
-          Sync &amp; poll
-        </Button>
-      }
-    >
-      {error ? (
-        <Alert variant="destructive" className="mb-4">
-          <AlertCircle className="h-4 w-4" />
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
-      ) : null}
-      <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="text-base">Live status board</CardTitle>
-          <CardDescription>
-            Device connectivity and NVR storage health from the last successful poll.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="pt-2">
-          {loading ? (
-            <div className="flex justify-center py-12">
-              <Loader2 className="h-5 w-5 animate-spin" />
-            </div>
-          ) : (
-            <div className="overflow-x-auto rounded-lg border">
-              <Table>
-                <TableHeader>
-                  <TableRow className="bg-muted/50 hover:bg-muted/50">
-                    <TableHead className="h-11 px-4 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                      Device
-                    </TableHead>
-                    <TableHead className="h-11 px-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                      Type
-                    </TableHead>
-                    <TableHead className="h-11 px-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                      Network
-                    </TableHead>
-                    <TableHead className="h-11 px-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                      Status
-                    </TableHead>
-                    <TableHead className="h-11 px-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                      Health
-                    </TableHead>
-                    <TableHead className="h-11 px-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground min-w-[22rem]">
-                      Hard drives
-                    </TableHead>
-                    <TableHead className="h-11 px-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                      Last polled
-                    </TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {devices.map((d) => {
-                    const health =
-                      d.device_type === "nvr" && d.last_metrics?.health
-                        ? (d.last_metrics.health as NvrHealthScorecard)
-                        : null
-                    const disks =
-                      d.device_type === "nvr" && Array.isArray(d.last_metrics?.hdd_list)
-                        ? (d.last_metrics.hdd_list as NvrHddDisk[])
-                        : []
-                    return (
-                      <TableRow key={d.id} className="align-top">
-                        <TableCell className="px-4 py-3 font-medium">
-                          {d.device_type === "nvr" ? (
-                            <Link
-                              to={getInfrastructureNvrDetailPath(d.id)}
-                              className="font-semibold underline-offset-2 hover:underline"
-                            >
-                              {d.name}
-                            </Link>
-                          ) : (
-                            d.name
-                          )}
-                          {d.site_name ? (
-                            <p className="mt-0.5 text-xs text-muted-foreground">{d.site_name}</p>
-                          ) : null}
-                        </TableCell>
-                        <TableCell className="px-3 py-3 text-sm">{d.device_type_label}</TableCell>
-                        <TableCell className="px-3 py-3">
-                          <p className="font-mono text-sm tabular-nums">{d.ip_address || "—"}</p>
-                          <p className="text-xs text-muted-foreground">{d.primary_protocol_label}</p>
-                        </TableCell>
-                        <TableCell className="px-3 py-3">
-                          <Badge variant="outline">{d.status_label}</Badge>
-                          {d.last_error ? (
-                            <p
-                              className="mt-1 max-w-[10rem] truncate text-[11px] text-amber-700"
-                              title={d.last_error}
-                            >
-                              {d.last_error}
-                            </p>
-                          ) : null}
-                        </TableCell>
-                        <TableCell className="px-3 py-3">
-                          {d.device_type !== "nvr" ? (
-                            <span className="text-xs text-muted-foreground">—</span>
-                          ) : health ? (
-                            <div className="inline-flex items-center gap-1.5 text-sm font-medium">
-                              <span
-                                className={`inline-block h-2 w-2 rounded-full ${healthDotClass(health.overall)}`}
-                              />
-                              {health.overall_label}
-                            </div>
-                          ) : (
-                            <span className="text-xs text-muted-foreground">Poll NVR</span>
-                          )}
-                        </TableCell>
-                        <TableCell className="px-3 py-3">
-                          {d.device_type === "nvr" ? (
-                            <NvrHddStatusList disks={disks} />
-                          ) : (
-                            <span className="text-xs text-muted-foreground">—</span>
-                          )}
-                        </TableCell>
-                        <TableCell className="px-3 py-3 text-xs text-muted-foreground whitespace-nowrap">
-                          {d.last_polled_at
-                            ? new Date(d.last_polled_at).toLocaleString()
-                            : d.last_seen_at
-                              ? new Date(d.last_seen_at).toLocaleString()
-                              : "—"}
-                        </TableCell>
-                      </TableRow>
-                    )
-                  })}
-                </TableBody>
-              </Table>
-            </div>
-          )}
-        </CardContent>
-      </Card>
-    </ModulePageLayout>
-  )
+  return <DeviceHealthPage />
 }
 
 export function InfrastructurePower() {

@@ -87,7 +87,7 @@ def memo_in_scope(user, memo) -> bool:
 
 def cameras_in_scope(user, camera_ids) -> bool:
     from cameras.models import Camera
-    from voice_agent.policy import camera_scope_q
+    from cameras.access import user_camera_scope_q
 
     ids = {int(c) for c in camera_ids}
     if not ids:
@@ -95,7 +95,7 @@ def cameras_in_scope(user, camera_ids) -> bool:
     if not get_location_scope(user):
         return True
     allowed = set(
-        Camera.objects.filter(camera_scope_q(user), pk__in=ids).values_list("pk", flat=True).distinct()
+        Camera.objects.filter(user_camera_scope_q(user), pk__in=ids).values_list("pk", flat=True).distinct()
     )
     return ids <= allowed
 

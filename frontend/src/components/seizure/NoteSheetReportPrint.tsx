@@ -12,17 +12,11 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { CUSTOMS_LOGO_SRC } from "@/lib/brand"
+import { formatReportDateTime } from "@/lib/format-datetime"
 import { qrImageUrl } from "@/lib/offline-qr"
 
 function getQrCodeUrl(data: string, size = 120) {
   return qrImageUrl(data, size)
-}
-
-function formatDate(value?: string): string {
-  if (!value?.trim()) return "—"
-  const parsed = new Date(value)
-  if (Number.isNaN(parsed.getTime())) return value
-  return parsed.toLocaleString()
 }
 
 function dash(value?: string | null): string {
@@ -148,7 +142,7 @@ export default function NoteSheetReportPrint({
   const qrNumber = row.noteSheetNo || row.referenceNumber || row.id
   const sheetNo = row.noteSheetNo || row.referenceNumber || "—"
   const generatedAt = new Date().toLocaleString()
-  const createdAt = formatDate(row.createdAt)
+  const createdAt = formatReportDateTime(row.createdAt)
   const totalPages = 2
   const pdfFilename = pdfFilenameFromCaseNo(row.caseNo || row.noteSheetNo || row.referenceNumber, row.id)
 

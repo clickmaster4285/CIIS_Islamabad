@@ -1,8 +1,8 @@
-from django.db.models import Q
 from rest_framework import permissions, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from cameras.access import user_camera_scope_q
 from cameras.models import Camera
 from users.permissions import CAMERA_ADMIN_ROLES, get_location_scope
 
@@ -15,23 +15,6 @@ from .serializers import (
 from .services import analyze_and_store, latest_summaries, start_background_scan
 
 MAX_ID = 2**63 - 1
-
-
-def camera_scope_q(user, prefix: str = "") -> Q:
-    """
-    Restrict Camera rows (optionally through a relation prefix) to the user's site.
-    Global admins (no location scope) see everything; everyone else sees cameras whose
-    location / NVR site matches their assigned location.
-    """
-    scope = get_location_scope(user)
-    if not scope:
-        return Q()
-    pretty = scope.replace("_", " ")
-    return (
-        Q(**{f"{prefix}location__iexact": scope})
-        | Q(**{f"{prefix}nvr__site__code__iexact": scope})
-        | Q(**{f"{prefix}nvr__site__name__icontains": pretty})
-    )
 
 
 class IsCameraHealthAdmin(permissions.BasePermission):
@@ -49,7 +32,7 @@ class IsCameraHealthAdmin(permissions.BasePermission):
 
 
 def _scoped_cameras(user):
-    return Camera.objects.filter(camera_scope_q(user))
+    return Camera.objects.filter(user_camera_scope_q(user))
 
 
 def _parse_int(raw, *, name: str, default: int | None = None, minimum: int = 1, maximum: int = MAX_ID):
@@ -89,7 +72,7 @@ class CameraHealthSnapshotListAPIView(APIView):
         if err:
             return err
         qs = CameraHealthSnapshot.objects.select_related("camera").filter(
-            camera_scope_q(request.user, "camera__")
+            user_camera_scope_q(request.user, "camera__")
         )
         if camera_id:
             qs = qs.filter(camera_id=camera_id)
@@ -107,7 +90,7 @@ class CameraHealthAlertListAPIView(APIView):
         if err:
             return err
         qs = CameraHealthAlert.objects.select_related("camera").filter(
-            camera_scope_q(request.user, "camera__")
+            user_camera_scope_q(request.user, "camera__")
         )
         if request.query_params.get("open") in {"1", "true", "yes"}:
             qs = qs.filter(resolved=False)
@@ -123,7 +106,7 @@ class CameraHealthAlertResolveAPIView(APIView):
         from django.utils import timezone
 
         alert = (
-            CameraHealthAlert.objects.filter(camera_scope_q(request.user, "camera__"), pk=alert_id)
+            CameraHealthAlert.objects.filter(user_camera_scope_q(request.user, "camera__"), pk=alert_id)
             .select_related("camera")
             .first()
         )
@@ -193,7 +176,7 @@ class CameraHealthDashboardAPIView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def get(self, request):
-        scope_q = camera_scope_q(request.user, "camera__")
+        scope_q = user_camera_scope_q(request.user, "camera__")
         summaries = latest_summaries(_scoped_cameras(request.user))
         open_alerts = CameraHealthAlert.objects.filter(scope_q, resolved=False).count()
         by_status = {"healthy": 0, "degraded": 0, "critical": 0, "offline": 0, "unknown": 0}

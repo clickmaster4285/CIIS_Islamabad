@@ -85,6 +85,8 @@ export const ROUTES = {
   OBJECT_TRACKING_DETAIL: "/object-tracking/:uuid",
   /** Super Admin only — remote location servers + live detection streams */
   OPS_CENTRAL: "/ops-central",
+  /** IT Super Admin — Annex-A integrated health dashboard */
+  OPS_HEALTH_DASHBOARD: "/ops-central/health-dashboard",
   /** IT Super Admin — ML server capacity registry */
   OPS_ML_SERVERS: "/ops-central/ml-servers",
   OPS_ML_SERVER_DETAIL: "/ops-central/ml-servers/:id",
@@ -210,6 +212,7 @@ export const ROUTES = {
   SECURITY_ACCESS: "/security-access",
   LOGS: "/settings/logs",
   LOCATIONS_SYNC: "/settings/locations-sync",
+  LISTS_OPTIONS: "/settings/lists",
 
   // Additional modules (from full module spec)
   TABLE_OF_CONTENTS: "/table-of-contents",
@@ -728,7 +731,8 @@ const ALL_NAV_ITEMS: (NavItem | NavGroup)[] = [
     label: "System Configuration",
     children: [
       { label: "General Settings", href: ROUTES.GENERAL_SETTINGS },
-      { label: "Roles & Permissions", href: ROUTES.USER_ROLE_MANAGEMENT },
+      { label: "Users & Roles", href: ROUTES.USER_ROLE_MANAGEMENT },
+      { label: "Lists & Options", href: ROUTES.LISTS_OPTIONS },
       { label: "Locations & Sync", href: ROUTES.LOCATIONS_SYNC },
       { label: "Integrations", href: ROUTES.INTEGRATIONS },
       { label: "Notifications", href: ROUTES.NOTIFICATIONS },
@@ -999,7 +1003,7 @@ export const IT_ADMIN_NAV_SECTIONS: NavSection[] = [
   {
     title: "System Configuration",
     items: [
-      { label: "Roles & Permissions", href: ROUTES.USER_ROLE_MANAGEMENT },
+      { label: "Users & Roles", href: ROUTES.USER_ROLE_MANAGEMENT },
       { label: "Logs", href: ROUTES.LOGS },
     ],
   },
@@ -1092,6 +1096,7 @@ export function getNavSectionsForRole(
       {
         title: "Central Ops",
         items: [
+          { label: "Health Dashboard", href: ROUTES.OPS_HEALTH_DASHBOARD },
           { label: "City Control Grid", href: ROUTES.CITY_CONTROL_GRID },
           { label: "ML Servers", href: ROUTES.OPS_ML_SERVERS },
           { label: "Camera Distribution", href: ROUTES.OPS_CAMERA_DISTRIBUTION },

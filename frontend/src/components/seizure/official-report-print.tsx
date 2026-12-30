@@ -16,13 +16,6 @@ export function getQrCodeUrl(data: string, size = 120) {
   return qrImageUrl(data, size)
 }
 
-export function formatDate(value?: string): string {
-  if (!value?.trim()) return "—"
-  const parsed = new Date(value)
-  if (Number.isNaN(parsed.getTime())) return value
-  return parsed.toLocaleString()
-}
-
 export function dash(value?: string | null): string {
   const text = (value || "").trim()
   return text || "—"

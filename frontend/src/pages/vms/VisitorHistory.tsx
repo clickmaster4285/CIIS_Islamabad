@@ -6,15 +6,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Link } from "react-router-dom"
 import { History, Loader2, User, Search } from "lucide-react"
-
-function formatDate(s: string | null | undefined) {
-  if (!s) return "—"
-  try {
-    return new Date(s).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })
-  } catch {
-    return s
-  }
-}
+import { formatShortDateTime } from "@/lib/format-datetime"
 
 export default function VisitorHistory() {
   const [search, setSearch] = useState("")
@@ -105,7 +97,7 @@ export default function VisitorHistory() {
                         Department: {v.department_to_visit || "—"}
                       </p>
                       <p className="text-xs text-muted-foreground">
-                        Registered {formatDate(v.created_at)}
+                        Registered {formatShortDateTime(v.created_at)}
                         {v.flow_stage && ` · ${v.flow_stage}`}
                         {v.approval_status && ` · ${v.approval_status}`}
                       </p>

@@ -47,6 +47,23 @@ def camera_scope_q(scope: str | None, prefix: str = "") -> Q:
     return Q(**{f"{prefix}location__iexact": scope}) | site_scope_q(scope, f"{prefix}nvr__site__")
 
 
+def user_camera_scope_q(user, prefix: str = "") -> Q:
+    """Restrict Camera rows (optionally through a relation prefix) to the user's site.
+
+    Global admins (no location scope) see everything; everyone else sees cameras whose
+    location / NVR site matches their assigned location.
+    """
+    scope = get_location_scope(user)
+    if not scope:
+        return Q()
+    pretty = scope.replace("_", " ")
+    return (
+        Q(**{f"{prefix}location__iexact": scope})
+        | Q(**{f"{prefix}nvr__site__code__iexact": scope})
+        | Q(**{f"{prefix}nvr__site__name__icontains": pretty})
+    )
+
+
 def detection_scope_q(scope: str | None) -> Q:
     """Local events by their camera's site; HQ copies of city events by location_code."""
     if not scope:

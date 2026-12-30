@@ -4,15 +4,7 @@ import { Button } from "@/components/ui/button"
 import { Link } from "react-router-dom"
 import { ROUTES } from "@/routes/config"
 import { Users, Loader2, User } from "lucide-react"
-
-function formatDate(s: string | undefined) {
-  if (!s) return "—"
-  try {
-    return new Date(s).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })
-  } catch {
-    return s
-  }
-}
+import { formatShortDateTime } from "@/lib/format-datetime"
 
 export default function ActiveVisitorsPage() {
   const { data: active, isLoading, isError, error } = useQuery({
@@ -69,7 +61,7 @@ export default function ActiveVisitorsPage() {
                   <div className="min-w-0">
                     <p className="font-medium text-foreground truncate">{v.full_name}</p>
                     <p className="text-xs text-muted-foreground">
-                      Host: {v.host_full_name || "—"} · Zone: {v.access_zone || "—"} · Updated {formatDate(v.updated_at)}
+                      Host: {v.host_full_name || "—"} · Zone: {v.access_zone || "—"} · Updated {formatShortDateTime(v.updated_at)}
                     </p>
                   </div>
                 </div>

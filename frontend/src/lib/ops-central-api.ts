@@ -473,21 +473,12 @@ export async function probeMlGpus(mlBaseUrl?: string): Promise<{
   const body: Record<string, unknown> = {}
   if (trimmed) body.ml_base_url = normalizeMlUrl(trimmed)
 
-  const tryFetch = async (path: string) => {
-    const res = await fetch(`${API}${path}`, {
-      method: "POST",
-      headers: getAuthHeaders(),
-      body: JSON.stringify(body),
-    })
-    const data = await res.json().catch(() => ({}))
-    return { res, data }
-  }
-
-  // Prefer probe-gpus; fall back to host-gpus alias if an old server returns 404.
-  let { res, data } = await tryFetch("/ops/probe-gpus/")
-  if (res.status === 404) {
-    ;({ res, data } = await tryFetch("/ops/host-gpus/"))
-  }
+  const res = await fetch(`${API}/ops/probe-gpus/`, {
+    method: "POST",
+    headers: getAuthHeaders(),
+    body: JSON.stringify(body),
+  })
+  const data = await res.json().catch(() => ({}))
 
   const gpus = Array.isArray(data.gpus) ? data.gpus : []
   if (!res.ok && gpus.length === 0) {

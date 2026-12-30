@@ -1,4 +1,5 @@
 import { API_BASE_URL, getAuthHeaders, getAuthHeadersFormData, getStoredToken, withUrlToken } from "@/lib/api";
+import { parseApiList } from "@/lib/parse-api-list";
 
 export type CameraPurpose = "face_recognition" | "attendance" | "phone_detection";
 
@@ -318,14 +319,6 @@ export function getCameraMjpegUrl(streamPath: string): string {
   return withUrlToken(`${base}${path}`);
 }
 
-function parseList<T>(data: unknown): T[] {
-  if (Array.isArray(data)) return data as T[];
-  if (data && typeof data === "object" && Array.isArray((data as { results?: T[] }).results)) {
-    return (data as { results: T[] }).results;
-  }
-  return [];
-}
-
 function formatApiError(err: unknown, fallback: string): string {
   if (typeof err === "object" && err !== null) {
     if ("detail" in err && typeof (err as { detail: unknown }).detail === "string") {
@@ -368,7 +361,7 @@ export function resolveMediaUrl(url: string): string {
 export async function fetchSites(): Promise<SiteRecord[]> {
   const res = await fetch(`${API}/sites/`, { headers: getAuthHeaders(), cache: "no-store" });
   if (!res.ok) throw new Error(`Failed to load sites (${res.status})`);
-  return parseList<SiteRecord>(await res.json());
+  return parseApiList<SiteRecord>(await res.json());
 }
 
 export async function createSite(payload: SiteWritePayload): Promise<SiteRecord> {
@@ -403,7 +396,7 @@ export async function fetchNvrs(siteId?: number): Promise<NvrRecord[]> {
   const qs = siteId != null ? `?site=${siteId}` : "";
   const res = await fetch(`${API}/nvrs/${qs}`, { headers: getAuthHeaders(), cache: "no-store" });
   if (!res.ok) throw new Error(`Failed to load NVRs (${res.status})`);
-  return parseList<NvrRecord>(await res.json());
+  return parseApiList<NvrRecord>(await res.json());
 }
 
 export async function fetchNvrBrands(): Promise<NvrBrandOption[]> {
@@ -528,7 +521,7 @@ export async function fetchCameras(params?: {
   const res = await fetch(`${API}/cameras/${qs}`, { headers: getAuthHeaders(), cache: "no-store" });
   if (res.status === 401) throw new Error("Unauthorized");
   if (!res.ok) throw new Error(`Failed to load cameras (${res.status})`);
-  const rows = await parseList<CameraRecord>(await res.json());
+  const rows = await parseApiList<CameraRecord>(await res.json());
   return params?.allocatedOnly ? rows.filter(isCameraAllocated) : rows;
 }
 
@@ -807,16 +800,6 @@ export async function clearDetectionEvents(opts?: {
     );
   }
   return { deleted: Number(data.deleted) || 0 };
-}
-
-/** @deprecated Use fetchDetectionEventsPage for server-side pagination and filters. */
-export async function fetchDetectionEvents(limit = 50, cameraId?: number): Promise<DetectionEvent[]> {
-  const page = await fetchDetectionEventsPage({
-    page: 1,
-    page_size: limit,
-    camera: cameraId,
-  });
-  return page.results;
 }
 
 export async function fetchDetectionSummary(): Promise<DetectionSummary> {

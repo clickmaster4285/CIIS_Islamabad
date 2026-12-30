@@ -1,68 +1,94 @@
-
-import { Plug, Settings } from "lucide-react"
-import { ModulePageLayout } from "@/components/dashboard/module-page-layout"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Link } from "react-router-dom"
+import { ArrowRight, CircleSlash, Cpu, DoorOpen, MapPin, Smartphone, Video, type LucideIcon } from "lucide-react"
+import { LoadState, SettingsLayout, SettingsSection, StatusPill, type Tone } from "@/components/settings/settings-ui"
 import { Button } from "@/components/ui/button"
-import { Badge } from "@/components/ui/badge"
-import { Switch } from "@/components/ui/switch"
+import { getStoredUser } from "@/lib/auth"
+import { isPathAllowedForRole } from "@/lib/role-access"
+import { useSystemInfo, type ConnectionKey, type ConnectionState } from "@/lib/system-info-api"
+import { ROUTES } from "@/routes/config"
+
+const ITEMS: Record<ConnectionKey, { name: string; desc: string; icon: LucideIcon; href: string }> = {
+  nvr: { name: "Cameras & NVRs", desc: "Live video and recordings", icon: Video, href: ROUTES.INFRASTRUCTURE_NVRS },
+  ai: { name: "AI servers", desc: "Detection and face recognition", icon: Cpu, href: ROUTES.OPS_ML_SERVERS },
+  cities: { name: "City servers", desc: "Records and images from other cities", icon: MapPin, href: ROUTES.LOCATIONS_SYNC },
+  lane: {
+    name: "Gates & face readers",
+    desc: "Attendance and access control",
+    icon: DoorOpen,
+    href: ROUTES.INFRASTRUCTURE_LANE_DEVICES,
+  },
+  phones: { name: "Mobile app", desc: "Staff phones with the CIIS app", icon: Smartphone, href: ROUTES.MOBILE_ALERTS },
+}
+
+const STATE: Record<ConnectionState, { label: string; tone: Tone }> = {
+  ok: { label: "Working", tone: "green" },
+  partial: { label: "Partly working", tone: "amber" },
+  problem: { label: "Not reachable", tone: "red" },
+  idle: { label: "Not used today", tone: "gray" },
+  none: { label: "Not set up", tone: "gray" },
+}
+
+const NOT_AVAILABLE = [
+  { name: "ERP (SAP / Oracle)", desc: "Inventory sync" },
+  { name: "FBR / Customs portal", desc: "Clearance data" },
+  { name: "Email (SMTP)", desc: "Notification emails" },
+  { name: "SMS gateway", desc: "Text message alerts" },
+]
 
 export default function IntegrationsPage() {
-  const integrations = [
-    { name: "ERP System", desc: "SAP / Oracle integration for inventory sync", status: "Connected", enabled: true },
-    { name: "Customs Portal", desc: "FBR / Customs clearance API", status: "Connected", enabled: true },
-    { name: "Email (SMTP)", desc: "Transactional and notification emails", status: "Connected", enabled: true },
-    { name: "SMS Gateway", desc: "OTP and alerts via SMS", status: "Configured", enabled: false },
-    { name: "Biometric Devices", desc: "Attendance and access control", status: "Connected", enabled: true },
-    { name: "CCTV / NVR", desc: "Camera feeds for WMS", status: "Connected", enabled: true },
-  ]
-
+  const { data, isLoading, error } = useSystemInfo()
+  const user = getStoredUser()
   return (
-    <ModulePageLayout
-      title="Integrations"
-      description="Connect external systems, APIs, and third-party services."
-      breadcrumbs={[{ label: "System configuration" }, { label: "Integrations" }]}
-    >
-      <div className="grid gap-6">
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Plug className="h-5 w-5 text-[#3b82f6]" />
-              Connected Services
-            </CardTitle>
-            <CardDescription>Enable or disable integrations and view connection status</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-4">
-              {integrations.map((item) => (
-                <div
-                  key={item.name}
-                  className="flex items-center justify-between rounded-lg border border-border p-4"
-                >
-                  <div className="flex items-center gap-4">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-muted">
-                      <Plug className="h-5 w-5 text-muted-foreground" />
-                    </div>
-                    <div>
-                      <p className="font-medium">{item.name}</p>
-                      <p className="text-sm text-muted-foreground">{item.desc}</p>
-                    </div>
+    <SettingsLayout title="Integrations" description="Devices and servers connected to CIIS, with their real status.">
+      <LoadState loading={isLoading} error={error} />
+      {data && (
+        <div className="space-y-6">
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            {data.connections.map((c) => {
+              const item = ITEMS[c.key]
+              const state = STATE[c.state]
+              const Icon = item.icon
+              return (
+                <div key={c.key} className="flex flex-col rounded-xl border bg-card p-5 shadow-sm">
+                  <div className="flex items-start justify-between gap-3">
+                    <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                      <Icon className="h-5 w-5" />
+                    </span>
+                    <StatusPill tone={state.tone}>{state.label}</StatusPill>
                   </div>
-                  <div className="flex items-center gap-4">
-                    <Badge variant={item.status === "Connected" ? "default" : "secondary"}>
-                      {item.status}
-                    </Badge>
-                    <Switch defaultChecked={item.enabled} />
-                    <Button variant="ghost" size="sm" className="text-[#3b82f6]">
-                      <Settings className="h-4 w-4 mr-1" />
-                      Configure
-                    </Button>
-                  </div>
+                  <p className="mt-4 font-semibold">{item.name}</p>
+                  <p className="text-sm text-muted-foreground">{item.desc}</p>
+                  <p className="mt-3 text-sm">{c.summary}</p>
+                  {isPathAllowedForRole(item.href, user?.role, user?.allowed_modules) && (
+                    <div className="mt-auto pt-4">
+                      <Button asChild variant="outline" size="sm">
+                        <Link to={item.href}>
+                          Open
+                          <ArrowRight className="ml-1.5 h-4 w-4" />
+                        </Link>
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+          <SettingsSection
+            icon={CircleSlash}
+            title="Not available yet"
+            description="CIIS has no connection to these systems. They need to be developed first."
+          >
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              {NOT_AVAILABLE.map((n) => (
+                <div key={n.name} className="rounded-lg border border-dashed p-3">
+                  <p className="text-sm font-medium text-muted-foreground">{n.name}</p>
+                  <p className="text-xs text-muted-foreground">{n.desc}</p>
                 </div>
               ))}
             </div>
-          </CardContent>
-        </Card>
-      </div>
-    </ModulePageLayout>
+          </SettingsSection>
+        </div>
+      )}
+    </SettingsLayout>
   )
 }

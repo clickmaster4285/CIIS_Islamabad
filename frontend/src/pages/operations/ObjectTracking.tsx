@@ -26,6 +26,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import { parseApiList } from "@/lib/parse-api-list"
 import { ROUTES, getObjectTrackingDetailPath } from "@/routes/config"
 import { TrackingCaptureThumb } from "@/components/object-tracking/tracking-capture-thumb"
 import {
@@ -36,8 +37,9 @@ import {
   formatDuration,
   secondsSince,
   objectTypeLabel,
-  unwrapList,
+  type GlobalObjectRecord,
   type ObjectType,
+  type ObjectVisitRecord,
   type VisitStatus,
 } from "@/lib/object-tracking-api"
 
@@ -178,8 +180,8 @@ export default function ObjectTrackingPage() {
     placeholderData: (prev) => prev,
   })
 
-  const objects = useMemo(() => unwrapList(objectsQuery.data), [objectsQuery.data])
-  const visits = useMemo(() => unwrapList(visitsQuery.data), [visitsQuery.data])
+  const objects = useMemo(() => parseApiList<GlobalObjectRecord>(objectsQuery.data), [objectsQuery.data])
+  const visits = useMemo(() => parseApiList<ObjectVisitRecord>(visitsQuery.data), [visitsQuery.data])
   const live = liveQuery.data?.results ?? []
   const summary = summaryQuery.data
 

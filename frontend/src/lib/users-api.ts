@@ -1,4 +1,5 @@
 import { API_BASE_URL, getAuthHeaders, getStoredToken } from "@/lib/api";
+import { ROLE_LIST, listLabel } from "@/lib/lists";
 import { locationLabel, LOCATION_OPTIONS } from "@/lib/locations";
 
 export type ApiUser = {
@@ -137,37 +138,11 @@ function buildUserBody(payload: CreateUserPayload | UpdateUserPayload): Record<s
 }
 
 export function roleLabel(role: string): string {
-  const found = ROLE_OPTIONS.find((r) => r.value === role);
-  return found?.label ?? role.replace(/_/g, " ");
+  return listLabel("role", role) ?? role.replace(/_/g, " ");
 }
 
-export const ROLE_OPTIONS = [
-  { value: "ADMIN", label: "Super Admin (All Locations)" },
-  { value: "IT_SUPERADMIN", label: "IT Super Admin (Central Ops)" },
-  { value: "LOCATION_ADMIN", label: "Location Administrator" },
-  { value: "OPERATION_MANAGER", label: "Operation Manager" },
-  { value: "INSPECTOR", label: "Inspector" },
-  { value: "COLLECTOR", label: "Collector" },
-  { value: "DEPUTY_COLLECTOR", label: "Deputy Collector" },
-  { value: "ASSISTANT_COLLECTOR", label: "Assistant Collector" },
-  { value: "RECEPTIONIST", label: "Receptionist" },
-  { value: "GUARD", label: "Guard" },
-  { value: "HR", label: "Human Resource" },
-  { value: "WAREHOUSE_OFFICER", label: "Warehouse Officer" },
-  { value: "WAREHOUSE_SUPERINTENDENT", label: "Warehouse Superintendent" },
-  { value: "WAREHOUSE_IN_CHARGE", label: "Warehouse In-Charge" },
-  { value: "EXAMINATION_OFFICER", label: "Examination Officer" },
-  { value: "STOCK_CONTROLLER", label: "Stock Controller" },
-  { value: "IT_ADMIN", label: "IT Administrator" },
-  { value: "SUPPORT", label: "Support Agent" },
-  { value: "DEVELOPER", label: "Developer" },
-  { value: "AUDITOR", label: "Auditor" },
-  { value: "PRAL", label: "PRAL" },
-  { value: "DETECTION_OFFICER", label: "Detection Officer" },
-  { value: "FIR_OFFICER", label: "FIR Officer" },
-  { value: "INVESTIGATION_OFFICER", label: "Investigation Officer" },
-  { value: "SEIZING_OFFICER", label: "Seizing Officer" },
-] as const;
+/** Managed in System Configuration → Lists & Options. */
+export const ROLE_OPTIONS = ROLE_LIST;
 
 export const COLLECTORATE_OPTIONS = [
   { value: "Islamabad", label: "Islamabad" },

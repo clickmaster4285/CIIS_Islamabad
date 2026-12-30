@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { cn } from "@/lib/utils"
+import { TRANSFER_FROM_LIST, TRANSFER_TO_LIST, optionsWith } from "@/lib/lists"
 import type { UploadValue } from "@/components/hr/add-staff/step2-documents-upload"
 import { CameraCapture } from "@/components/camera-capture"
 import { FACE_POSES, REQUIRED_FACE_PHOTOS, facePose, withPoseName } from "@/lib/face-poses"
@@ -232,140 +233,6 @@ const collectorateOptions = [
   // },
 ]
 
-// Current Place of Posting options from the provided data
-const currentPostingOptions = [
-  { value: "Collector", label: "Collector" },
-  { value: "Addiitional Collector (HQ)", label: "Addiitional Collector (HQ)" },
-  // { value: "DC ASD, Peshawar/Kohat & Bannu", label: "DC ASD, Peshawar/Kohat & Bannu" },  // Islamabad deployment
-  { value: "AC ASD, Islamabad", label: "AC ASD, Islamabad" },
-  { value: "AC (HQ-I)", label: "AC (HQ-I)" },
-  { value: "AC ASD, Islamabad-I & II", label: "AC ASD, Islamabad-I & II" },
-  { value: "AC (HQ-II)", label: "AC (HQ-II)" },
-  { value: "Chief Accounts Officer", label: "Chief Accounts Officer" },
-  { value: "Representative of Collectorate at High Court", label: "Representative of Collectorate at High Court" },
-  { value: "HQ: Technical Branch, ASD, Islamabad", label: "HQ: Technical Branch, ASD, Islamabad" },
-  { value: "ASD, Islamabad", label: "ASD, Islamabad" },
-  { value: "ASD, Islamabad-I/II", label: "ASD, Islamabad-I/II" },
-  // { value: "SWH, Peshawar (HQ)", label: "SWH, Peshawar (HQ)" },  // Islamabad deployment
-  // { value: "Central Enforcement Cell/ASD, Peshawar & HQ: Auction Cell, Refund (w.e. from 06.11.2025)", label: "Central Enforcement Cell/ASD, Peshawar & HQ: Auction Cell, Refund (w.e. from 06.11.2025)" },  // Islamabad deployment
-  { value: "HQ: Refund/Recovery/BG Cell, Project and Reward Cell", label: "HQ: Refund/Recovery/BG Cell, Project and Reward Cell" },
-  { value: "ASD, Islamabad & HQ: I&P", label: "ASD, Islamabad & HQ: I&P" },
-  { value: "ASD, Islamabad-I", label: "ASD, Islamabad-I" },
-  { value: "HQ: Monitoring Cell", label: "HQ: Monitoring Cell" },
-  { value: "PSS (Home Department)", label: "PSS (Home Department)" },
-  { value: "DES, Islamabad (on attachment)", label: "DES, Islamabad (on attachment)" },
-  { value: "I&SCS & DR CAT Double Bench", label: "I&SCS & DR CAT Double Bench" },
-  // { value: "ASD, Peshawar", label: "ASD, Peshawar" },  // Islamabad deployment
-  // { value: "JCP M1 Peshawar", label: "JCP M1 Peshawar" },  // Islamabad deployment
-  { value: "Anti-Smuggling Division, Islamabad", label: "Anti-Smuggling Division, Islamabad" },
-  { value: "ASD, Islamabad-I (CCP Chashma)", label: "ASD, Islamabad-I (CCP Chashma)" },
-  // { value: "ASD, Peshawar (Auction Cell in addition) w.e. from 04.02.2026", label: "ASD, Peshawar (Auction Cell in addition) w.e. from 04.02.2026" },  // Islamabad deployment
-  { value: "ASD, Islamabad-II", label: "ASD, Islamabad-II" },
-  // { value: "ASD, Peshawar ( in adttion HQ: Law/Legal Branch and Central Armory)", label: "ASD, Peshawar ( in adttion HQ: Law/Legal Branch and Central Armory)" },  // Islamabad deployment
-  { value: "HQ: Audit (Internal/External) FTO Cell and HQ: CPF", label: "HQ: Audit (Internal/External) FTO Cell and HQ: CPF" },
-  { value: "HQ: I&P/Refund/Project/Monitoring of Clearance of DP w.e. from 06.05.2025,", label: "HQ: I&P/Refund/Project/Monitoring of Clearance of DP w.e. from 06.05.2025," },
-  { value: "HQ: Pension Cell/Refund", label: "HQ: Pension Cell/Refund" },
-  { value: "ASD, Islamabad (SWH Islamabad in addition) w.e. from 04/02/2026", label: "ASD, Islamabad (SWH Islamabad in addition) w.e. from 04/02/2026" },
-  { value: "ASD, Islamabad (CCP Shergarh)", label: "ASD, Islamabad (CCP Shergarh)" },
-  { value: "S.W.H-A,B,C,D,E,F & G and (JCP Michani)", label: "S.W.H-A,B,C,D,E,F & G and (JCP Michani)" },
-  { value: "HQ: General Branch & QRF in additional to her own duties w.e. from 04/09/2025", label: "HQ: General Branch & QRF in additional to her own duties w.e. from 04/09/2025" },
-  { value: "I&SCS & DR CAT Single Bench", label: "I&SCS & DR CAT Single Bench" },
-  { value: "HQ: Assessment Cell", label: "HQ: Assessment Cell" },
-  // { value: "Anti-Smuggling Division, Peshawar /I&I SWH, Peshawar (Vehicle) w.e. from 04/09/2025", label: "Anti-Smuggling Division, Peshawar /I&I SWH, Peshawar (Vehicle) w.e. from 04/09/2025" },  // Islamabad deployment
-  // { value: "ASD, Peshawar and DR at PHC", label: "ASD, Peshawar and DR at PHC" },  // Islamabad deployment
-  // { value: "DR Coordinator at Customs Appellate Tribunal, Peshawar", label: "DR Coordinator at Customs Appellate Tribunal, Peshawar" },  // Islamabad deployment
-  { value: "Anti-Smuggling Division Office, Islamabad", label: "Anti-Smuggling Division Office, Islamabad" },
-  { value: "ASD, Islamabad (JCP Kund) (FATA/PATA Escorting) in addition w.e. from 04/02/2026)", label: "ASD, Islamabad (JCP Kund) (FATA/PATA Escorting) in addition w.e. from 04/02/2026)" },
-  { value: "HQ: State Warehouse E (Vehicles)", label: "HQ: State Warehouse E (Vehicles)" },
-  { value: "ASD, Islamabad (DR for South) w.e. from 04/02/2026", label: "ASD, Islamabad (DR for South) w.e. from 04/02/2026" },
-  { value: "HQ: HRD & Confidential Branch", label: "HQ: HRD & Confidential Branch" },
-  { value: "HQ R&S", label: "HQ R&S" },
-  { value: "ASD, Islamabad (JCP Kund)", label: "ASD, Islamabad (JCP Kund)" },
-  { value: "HQ: Project Branch", label: "HQ: Project Branch" },
-  // { value: "ASD, Peshawar (Phase-3 Chowk and University Road upto Karkhano)", label: "ASD, Peshawar (Phase-3 Chowk and University Road upto Karkhano)" },  // Islamabad deployment
-  // { value: "ASD, Peshawar (AS Operations on GT Road, Peshawar upto Nowshera)", label: "ASD, Peshawar (AS Operations on GT Road, Peshawar upto Nowshera)" },  // Islamabad deployment
-  { value: "SWH-I&I Building/Admn Branch", label: "SWH-I&I Building/Admn Branch" },
-  { value: "HQ: BG & Recovery Cell", label: "HQ: BG & Recovery Cell" },
-  { value: "HQ: Collector Office", label: "HQ: Collector Office" },
-  { value: "HQ: CHO & Caretaker Mess", label: "HQ: CHO & Caretaker Mess" },
-  // { value: "HQ: Law/legal Branch/FTO/ASD, Peshawar in addition w.e. from 07/08/2025", label: "HQ: Law/legal Branch/FTO/ASD, Peshawar in addition w.e. from 07/08/2025" },  // Islamabad deployment
-  { value: "PA to ADC HQ", label: "PA to ADC HQ" },
-  { value: "on attchment with Adjudication/Appeals Office", label: "on attchment with Adjudication/Appeals Office" },
-  { value: "HQ: General Branch", label: "HQ: General Branch" },
-  { value: "Anti-Smuggling Division Islamabad", label: "Anti-Smuggling Division Islamabad" },
-  { value: "HQ: Accounts Branch, Budget, Treasury & Medical cases", label: "HQ: Accounts Branch, Budget, Treasury & Medical cases" },
-  { value: "HQ: Recovery/BG Cell", label: "HQ: Recovery/BG Cell" },
-  { value: "HQ: Dispatch Branch and Technical Branch", label: "HQ: Dispatch Branch and Technical Branch" },
-  { value: "HQ: Adjudication/Collector's Appeals Office", label: "HQ: Adjudication/Collector's Appeals Office" },
-  { value: "HQ: Auction Cell", label: "HQ: Auction Cell" },
-  { value: "Anti-Smuggling Division, Islamabad-I/II", label: "Anti-Smuggling Division, Islamabad-I/II" },
-  { value: "HQ: DR office", label: "HQ: DR office" },
-  { value: "HQ: Monitoring Cell, Reward Cell, Project and CPF", label: "HQ: Monitoring Cell, Reward Cell, Project and CPF" },
-  { value: "HQ: FTO Cell and Reward Cell/Pension Cell in addition w.e. 29.01.2025", label: "HQ: FTO Cell and Reward Cell/Pension Cell in addition w.e. 29.01.2025" },
-  { value: "PA to AC HQ-II", label: "PA to AC HQ-II" },
-  { value: "HQ: Pension Cell", label: "HQ: Pension Cell" },
-  { value: "ASU Islamabad", label: "ASU Islamabad" },
-  { value: "HQ: Pay Branch", label: "HQ: Pay Branch" },
-  { value: "HQ: Internal/External Audit", label: "HQ: Internal/External Audit" },
-  { value: "HQ: Office (Admn Pool)", label: "HQ: Office (Admn Pool)" },
-  { value: "HQ: Pay Branch (South Division)", label: "HQ: Pay Branch (South Division)" },
-  // { value: "Anti-Smuggling Division, Peshawar", label: "Anti-Smuggling Division, Peshawar" },  // Islamabad deployment
-  { value: "HQ: Statistics Branch also attached with Collector Appeal vide order dated 14.10.2024", label: "HQ: Statistics Branch also attached with Collector Appeal vide order dated 14.10.2024" },
-  { value: "HQ: I&P Branch", label: "HQ: I&P Branch" },
-  { value: "HQ: BG Cel", label: "HQ: BG Cel" },
-  { value: "HQ: Law/Legal and DR Branch", label: "HQ: Law/Legal and DR Branch" },
-  { value: "HQ: Technical Branch", label: "HQ: Technical Branch" },
-  // { value: "HQ: Accounts Branch/Control Room I&SCS in addition w.e. from 28/04/2025 and ASD, Peshawar in addition w.e. from 18.09.2025", label: "HQ: Accounts Branch/Control Room I&SCS in addition w.e. from 28/04/2025 and ASD, Peshawar in addition w.e. from 18.09.2025" },  // Islamabad deployment
-  { value: "On attachment with Dte: of DNFBPs", label: "On attachment with Dte: of DNFBPs" },
-  { value: "ASD, Islamabad-I in addition to his own duties (HQ:)", label: "ASD, Islamabad-I in addition to his own duties (HQ:)" },
-  { value: "ASD, Islamabad-II in addition to his own duties (HQ:)", label: "ASD, Islamabad-II in addition to his own duties (HQ:)" },
-  { value: "ASD, Islamabad (Court Duty)", label: "ASD, Islamabad (Court Duty)" },
-  // { value: "ASD, Peshawar in addition (HQ:)", label: "ASD, Peshawar in addition (HQ:)" },  // Islamabad deployment
-  { value: "Attachement with I&I for a period of three months", label: "Attachement with I&I for a period of three months" },
-  { value: "Attachment with I&I for a period of three months", label: "Attachment with I&I for a period of three months" },
-  { value: "Collector Office", label: "Collector Office" },
-  // { value: "DC (HQ) Office/ASD, Peshawar in addition", label: "DC (HQ) Office/ASD, Peshawar in addition" },  // Islamabad deployment
-  { value: "DC ASD, Islamabad, Office (HQ)", label: "DC ASD, Islamabad, Office (HQ)" },
-  // { value: "DC ASD, Peshawar Office (HQ)", label: "DC ASD, Peshawar Office (HQ)" },  // Islamabad deployment
-  // { value: "DC ASD, Peshawar Office", label: "DC ASD, Peshawar Office" },  // Islamabad deployment
-  { value: "DC Islamabad Divisional Office", label: "DC Islamabad Divisional Office" },
-  { value: "DES Islamabad", label: "DES Islamabad" },
-  { value: "DNFBPs On attachment", label: "DNFBPs On attachment" },
-  { value: "Dte: of Law & Prosecution (HQ)", label: "Dte: of Law & Prosecution (HQ)" },
-  { value: "HQ: Accounts Branch", label: "HQ: Accounts Branch" },
-  { value: "HQ: ADC Office", label: "HQ: ADC Office" },
-  { value: "HQ: Adjudication office", label: "HQ: Adjudication office" },
-  { value: "HQ: Admn Pool", label: "HQ: Admn Pool" },
-  { value: "HQ: CPF/Project", label: "HQ: CPF/Project" },
-  { value: "HQ: DC Office", label: "HQ: DC Office" },
-  { value: "HQ: Director Valuation office", label: "HQ: Director Valuation office" },
-  { value: "HQ: DR Office", label: "HQ: DR Office" },
-  { value: "HQ: HRD Branch", label: "HQ: HRD Branch" },
-  { value: "HQ: Internal & External Audit Branchs", label: "HQ: Internal & External Audit Branchs" },
-  { value: "HQ: Law/Legal Branch", label: "HQ: Law/Legal Branch" },
-  { value: "HQ: office", label: "HQ: office" },
-  { value: "HQ: Receipt & Dispatch Section", label: "HQ: Receipt & Dispatch Section" },
-  { value: "I&SCS", label: "I&SCS" },
-  // { value: "JCP M1, Peshawar", label: "JCP M1, Peshawar" },  // Islamabad deployment
-  // { value: "JCP M1, Peshawar in addition to his own duties (HQ:)", label: "JCP M1, Peshawar in addition to his own duties (HQ:)" },  // Islamabad deployment
-  { value: "JCP Michini", label: "JCP Michini" },
-  { value: "JCP Michini in addition (HQ:)", label: "JCP Michini in addition (HQ:)" },
-  { value: "Naib Court at Jamrud Court", label: "Naib Court at Jamrud Court" },
-  // { value: "QRF, Peshawar", label: "QRF, Peshawar" },  // Islamabad deployment
-  // { value: "QRF, Peshawar in addition to his own duties", label: "QRF, Peshawar in addition to his own duties" },  // Islamabad deployment
-  { value: "QRF, Islamabad", label: "QRF, Islamabad" },
-  // { value: "SWHs, Peshawar", label: "SWHs, Peshawar" },  // Islamabad deployment
-  { value: "Special Judge Customs", label: "Special Judge Customs" },
-  // { value: "ASD, Peshawar (STF)", label: "ASD, Peshawar (STF)" },  // Islamabad deployment
-  { value: "Collector's Office", label: "Collector's Office" },
-  { value: "Attached with Member Customs", label: "Attached with Member Customs" },
-  { value: "HQ Office", label: "HQ Office" },
-  { value: "HQ: Incharge Malis", label: "HQ: Incharge Malis" },
-  { value: "ASU Central", label: "ASU Central" },
-  { value: "AC-I HQ: Office", label: "AC-I HQ: Office" },
-  // { value: "Custom House, Peshawar", label: "Custom House, Peshawar" },  // Islamabad deployment
-]
-
 // Flatten options for React Select while preserving group structure
 const flattenOptions = () => {
   const allOptions: { value: string; label: string }[] = []
@@ -503,13 +370,10 @@ export function AddStaffStep1PersonalInfo({
       emergency_contact_address: form.emergency_contact_address ?? "",
       qualification: getInitialQualificationValues(),
       current_posting: form.current_posting ? 
-        currentPostingOptions.find(opt => opt.value === form.current_posting) || 
         { value: form.current_posting, label: form.current_posting } : null,
       transferred_from: form.transferred_from ? 
-        currentPostingOptions.find(opt => opt.value === form.transferred_from) || 
         { value: form.transferred_from, label: form.transferred_from } : null,
       transferred_to: form.transferred_to ? 
-        currentPostingOptions.find(opt => opt.value === form.transferred_to) || 
         { value: form.transferred_to, label: form.transferred_to } : null,
     },
     validationSchema: Yup.object({
@@ -1141,7 +1005,7 @@ export function AddStaffStep1PersonalInfo({
                 <SelectValue placeholder="Select BPS" />
               </SelectTrigger>
               <SelectContent>
-                {bpsOptions.map((opt) => (
+                {optionsWith(bpsOptions, "bps", form.bps).map((opt) => (
                   <SelectItem key={opt.value} value={opt.value}>
                     {opt.label}
                   </SelectItem>
@@ -1236,7 +1100,7 @@ export function AddStaffStep1PersonalInfo({
                 <SelectValue placeholder="Select role" />
               </SelectTrigger>
               <SelectContent>
-                {roleOptions.map((opt) => (
+                {optionsWith(roleOptions, "role", form.role).map((opt) => (
                   <SelectItem key={opt.value} value={opt.value}>
                     {opt.label}
                   </SelectItem>
@@ -1293,7 +1157,7 @@ export function AddStaffStep1PersonalInfo({
             <ReactSelect
               name="current_posting"
               isMulti={false}
-              options={currentPostingOptions}
+              options={TRANSFER_TO_LIST}
               value={formik.values.current_posting}
               onChange={handleCurrentPostingChange}
               onBlur={() => formik.setFieldTouched("current_posting", true, true)}
@@ -1321,7 +1185,7 @@ export function AddStaffStep1PersonalInfo({
             <ReactSelect
               name="transferred_from"
               isMulti={false}
-              options={currentPostingOptions}
+              options={TRANSFER_FROM_LIST}
               value={formik.values.transferred_from}
               onChange={handleTransferredFromChange}
               onBlur={() => formik.setFieldTouched("transferred_from", true, true)}
@@ -1349,7 +1213,7 @@ export function AddStaffStep1PersonalInfo({
             <ReactSelect
               name="transferred_to"
               isMulti={false}
-              options={currentPostingOptions}
+              options={TRANSFER_TO_LIST}
               value={formik.values.transferred_to}
               onChange={handleTransferredToChange}
               onBlur={() => formik.setFieldTouched("transferred_to", true, true)}

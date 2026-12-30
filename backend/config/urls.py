@@ -9,6 +9,7 @@ from django.urls import include, path, re_path
 
 from config.dashboard_views import DashboardGlanceAPIView
 from config.media_views import protected_media
+from config.system_info import SystemInfoAPIView
 
 import os
 
@@ -21,6 +22,7 @@ _ADMIN_PATH = (os.getenv("DJANGO_ADMIN_PATH", "admin").strip().strip("/") or "ad
 
 urlpatterns = [
     path("api/dashboard/glance/", DashboardGlanceAPIView.as_view(), name="dashboard-glance"),
+    path("api/system-info/", SystemInfoAPIView.as_view(), name="system-info"),
     path("api/", include("users.urls")),
     path("api/", include("visitors.urls")),
     path("api/", include("logs.urls")),

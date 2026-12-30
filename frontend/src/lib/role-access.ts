@@ -1,3 +1,4 @@
+import { listLabel } from "@/lib/lists"
 import { ROUTES, getModuleLabelForPath } from "@/routes/config"
 
 const SEIZURE_MGMT_EXACT_PATHS = [
@@ -612,7 +613,7 @@ export function getHomeRouteForRole(
 ): string {
   const normalized = normalizeRole(role)
   if (normalized === "ADMIN") return ROUTES.DASHBOARD
-  if (normalized === "IT_SUPERADMIN") return ROUTES.OPS_ML_SERVERS
+  if (normalized === "IT_SUPERADMIN") return ROUTES.OPS_HEALTH_DASHBOARD
   if (normalized === "SUPPORT") return ROUTES.SUPPORT_DASHBOARD
   if (normalized === "DEVELOPER") return ROUTES.SUPPORT_DASHBOARD
   if (normalized === "IT_ADMIN") return ROUTES.SUPPORT_DASHBOARD
@@ -678,6 +679,8 @@ export function getRoleDisplayLabel(role: string | undefined | null): string {
   if (normalized === "AUDITOR") return "Auditor"
   if (normalized === "PRAL") return "PRAL"
   if (!normalized) return "User"
+  const listed = listLabel("role", normalized)
+  if (listed) return listed
   return normalized
     .split("_")
     .map((w) => w.charAt(0) + w.slice(1).toLowerCase())

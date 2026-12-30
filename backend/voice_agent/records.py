@@ -23,6 +23,8 @@ from django.db.models import Count, F, Q
 from django.db.models.functions import Greatest
 from django.utils import timezone
 
+from cameras.access import user_camera_scope_q
+
 from . import policy
 
 MAX_ROWS = 25
@@ -39,7 +41,7 @@ ScopeFn = Callable[[object], "Q | None"]
 
 
 def _camera_scope(prefix: str) -> ScopeFn:
-    return lambda user: policy.camera_scope_q(user, prefix=prefix)
+    return lambda user: user_camera_scope_q(user, prefix=prefix)
 
 
 def _location_scope(field_name: str) -> ScopeFn:

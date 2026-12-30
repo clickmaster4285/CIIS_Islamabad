@@ -1,29 +1,7 @@
-export const STAFF_ROLE_OPTIONS = [
-  { value: "ADMIN", label: "Super Admin (All Locations)" },
-  { value: "LOCATION_ADMIN", label: "Location Administrator" },
-  { value: "OPERATION_MANAGER", label: "Operation Manager" },
-  { value: "INSPECTOR", label: "Inspector" },
-  { value: "COLLECTOR", label: "Collector" },
-  { value: "DEPUTY_COLLECTOR", label: "Deputy Collector" },
-  { value: "ASSISTANT_COLLECTOR", label: "Assistant Collector" },
-  { value: "RECEPTIONIST", label: "Receptionist" },
-  { value: "GUARD", label: "Guard" },
-  { value: "HR", label: "Human Resource" },
-  { value: "WAREHOUSE_OFFICER", label: "Warehouse Officer" },
-  { value: "WAREHOUSE_SUPERINTENDENT", label: "Warehouse Superintendent" },
-  { value: "WAREHOUSE_IN_CHARGE", label: "Warehouse In-Charge" },
-  { value: "EXAMINATION_OFFICER", label: "Examination Officer" },
-  { value: "STOCK_CONTROLLER", label: "Stock Controller" },
-  { value: "IT_ADMIN", label: "IT Administrator" },
-  { value: "SUPPORT", label: "Support Agent" },
-  { value: "DEVELOPER", label: "Developer" },
-  { value: "AUDITOR", label: "Auditor" },
-  { value: "PRAL", label: "PRAL" },
-  { value: "DETECTION_OFFICER", label: "Detection Officer" },
-  { value: "FIR_OFFICER", label: "FIR Officer" },
-  { value: "INVESTIGATION_OFFICER", label: "Investigation Officer" },
-  { value: "SEIZING_OFFICER", label: "Seizing Officer" },
-] 
+import { BPS_LIST, ROLE_LIST } from "@/lib/lists"
+
+/** Roles an employee can have; IT Super Admin is given on the Users page only. */
+export const staffRoleOptions = () => ROLE_LIST.filter((r) => r.value !== "IT_SUPERADMIN")
 
 export const STAFF_DEPARTMENT_OPTIONS = [
   { value: "HR", label: "Human Resources" },
@@ -47,30 +25,8 @@ export const STAFF_EMPLOYMENT_TYPE_OPTIONS = [
   { value: "probation", label: "Probation" },
 ]
 
-export const STAFF_BPS_OPTIONS = [
-  { value: "1", label: "BPS-1" },
-  { value: "2", label: "BPS-2" },
-  { value: "3", label: "BPS-3" },
-  { value: "4", label: "BPS-4" },
-  { value: "5", label: "BPS-5" },
-  { value: "6", label: "BPS-6" },
-  { value: "7", label: "BPS-7" },
-  { value: "8", label: "BPS-8" },
-  { value: "9", label: "BPS-9" },
-  { value: "10", label: "BPS-10" },
-  { value: "11", label: "BPS-11" },
-  { value: "12", label: "BPS-12" },
-  { value: "13", label: "BPS-13" },
-  { value: "14", label: "BPS-14" },
-  { value: "15", label: "BPS-15" },
-  { value: "16", label: "BPS-16" },
-  { value: "17", label: "BPS-17" },
-  { value: "18", label: "BPS-18" },
-  { value: "19", label: "BPS-19" },
-  { value: "20", label: "BPS-20" },
-  { value: "21", label: "BPS-21" },
-  { value: "22", label: "BPS-22" },
-]
+/** Managed in System Configuration → Lists & Options. */
+export const STAFF_BPS_OPTIONS = BPS_LIST
 
 export const STAFF_QUALIFICATION_OPTIONS = [
   { value: "matric", label: "Matric" },

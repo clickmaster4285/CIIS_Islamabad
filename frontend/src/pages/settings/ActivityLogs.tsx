@@ -1,9 +1,18 @@
 import { useEffect, useMemo, useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { FileText, Loader2, ChevronLeft, ChevronRight, Trash2 } from "lucide-react"
+import { ChevronLeft, ChevronRight, Loader2, Search, SlidersHorizontal, Trash2 } from "lucide-react"
 import { useNavigate } from "react-router-dom"
-import { ModulePageLayout } from "@/components/dashboard/module-page-layout"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { SettingsLayout, StatusPill } from "@/components/settings/settings-ui"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
@@ -30,7 +39,32 @@ import {
 } from "@/lib/logs-api"
 import { getStoredUser } from "@/lib/auth"
 import { normalizeRole } from "@/lib/role-access"
+import { ACTIVITY_KINDS, describeActivity, type ActivityKind } from "@/lib/activity-label"
 import { getActivityLogDetailPath } from "@/routes/config"
+
+const ALL = "__all__"
+const NO_FILTERS = {
+  username: "",
+  ipAddress: "",
+  country: "",
+  city: "",
+  device: "",
+  os: "",
+  browser: "",
+  action: "",
+  dateFrom: "",
+  dateTo: "",
+}
+const MORE_FILTERS = [
+  ["username", "User"],
+  ["ipAddress", "IP address"],
+  ["country", "Country"],
+  ["city", "City"],
+  ["device", "Device"],
+  ["os", "Operating system"],
+  ["browser", "Browser"],
+  ["action", "Action"],
+] as const
 
 const PAGE_SIZE_OPTIONS = [20, 50, 100] as const
 const DEFAULT_PAGE_SIZE = 20
@@ -59,18 +93,11 @@ export default function ActivityLogsPage() {
   const [deleting, setDeleting] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
   const [actionMsg, setActionMsg] = useState<string | null>(null)
-  const [filters, setFilters] = useState({
-    username: "",
-    ipAddress: "",
-    country: "",
-    city: "",
-    device: "",
-    os: "",
-    browser: "",
-    action: "",
-    dateFrom: "",
-    dateTo: "",
-  })
+  const [filters, setFilters] = useState(NO_FILTERS)
+  const [search, setSearch] = useState("")
+  const [kind, setKind] = useState<string>(ALL)
+  const [showMore, setShowMore] = useState(false)
+  const [confirm, setConfirm] = useState<"selected" | "all" | null>(null)
 
   const toggleSelect = (id: number) => {
     setSelectedIds((prev) => {
@@ -96,7 +123,17 @@ export default function ActivityLogsPage() {
     const allLogs = data?.results ?? []
     const contains = (value: string | null | undefined, query: string) =>
       (value ?? "").toLowerCase().includes(query.toLowerCase())
+    const q = search.trim().toLowerCase()
     return allLogs.filter((log) => {
+      const what = describeActivity(log.action)
+      if (kind !== ALL && what.kind !== kind) return false
+      if (
+        q &&
+        ![log.username, log.ip_address, log.city, log.device, log.os, log.browser, log.action, what.label].some((v) =>
+          contains(v, q)
+        )
+      )
+        return false
       if (!contains(log.username, filters.username)) return false
       if (!contains(log.ip_address, filters.ipAddress)) return false
       if (!contains(log.country, filters.country)) return false
@@ -116,13 +153,16 @@ export default function ActivityLogsPage() {
       }
       return true
     })
-  }, [data?.results, filters])
+  }, [data?.results, filters, search, kind])
 
   useEffect(() => {
     setPage(1)
-  }, [filters])
+  }, [filters, search, kind])
 
   const count = logs.length
+  const loaded = data?.results.length ?? 0
+  const filtering = Boolean(search.trim()) || kind !== ALL || Object.values(filters).some(Boolean)
+  const moreCount = MORE_FILTERS.filter(([key]) => filters[key]).length
   const pagedLogs = logs.slice((page - 1) * pageSize, page * pageSize)
   const hasNext = page * pageSize < count
   const hasPrev = page > 1
@@ -145,13 +185,6 @@ export default function ActivityLogsPage() {
 
   const onDeleteSelected = async () => {
     if (!isAdmin || selectedIds.size === 0) return
-    if (
-      !window.confirm(
-        `Delete ${selectedIds.size} selected log${selectedIds.size === 1 ? "" : "s"}? This cannot be undone.`
-      )
-    ) {
-      return
-    }
     setDeleting(true)
     setActionError(null)
     setActionMsg(null)
@@ -168,9 +201,6 @@ export default function ActivityLogsPage() {
 
   const onClearAll = async () => {
     if (!isAdmin) return
-    if (!window.confirm("Delete ALL activity logs permanently? This cannot be undone.")) {
-      return
-    }
     setDeleting(true)
     setActionError(null)
     setActionMsg(null)
@@ -186,299 +216,281 @@ export default function ActivityLogsPage() {
   }
 
   return (
-    <ModulePageLayout
+    <SettingsLayout
       title="Logs"
-      description="User activity logs — actions, IP, device, and time. Sorted by newest first."
-      breadcrumbs={[{ label: "System configuration" }, { label: "Logs" }]}
+      description="Who did what, from where and when. Newest first."
       actions={
         isAdmin ? (
-          <div className="flex flex-wrap items-center gap-2">
+          <>
+            {selectedIds.size > 0 && (
+              <Button type="button" variant="destructive" disabled={deleting} onClick={() => setConfirm("selected")}>
+                <Trash2 className="mr-1.5 h-4 w-4" />
+                Delete selected ({selectedIds.size})
+              </Button>
+            )}
             <Button
               type="button"
               variant="outline"
-              size="sm"
-              disabled={deleting || selectedIds.size === 0}
-              onClick={() => void onDeleteSelected()}
+              className="text-destructive hover:text-destructive"
+              disabled={deleting || !loaded}
+              onClick={() => setConfirm("all")}
             >
-              {deleting ? (
-                <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
-              ) : (
-                <Trash2 className="mr-1.5 h-4 w-4" />
-              )}
-              Delete selected{selectedIds.size ? ` (${selectedIds.size})` : ""}
-            </Button>
-            <Button
-              type="button"
-              variant="destructive"
-              size="sm"
-              disabled={deleting || count === 0}
-              onClick={() => void onClearAll()}
-            >
-              {deleting ? (
-                <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
-              ) : (
-                <Trash2 className="mr-1.5 h-4 w-4" />
-              )}
+              {deleting ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Trash2 className="mr-1.5 h-4 w-4" />}
               Clear all logs
             </Button>
-          </div>
+          </>
         ) : undefined
       }
     >
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <FileText className="h-5 w-5 text-[#3b82f6]" />
-            Activity logs
-          </CardTitle>
-          <CardDescription>
-            All user activity recorded by the system.
-            {isAdmin
-              ? " Super Admin can delete selected rows or clear all logs."
-              : " Only Super Admin can delete logs."}
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          {actionError ? (
-            <div className="mb-4 rounded-lg border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-              {actionError}
+      {actionError && (
+        <div className="mb-4 rounded-lg border border-destructive/40 bg-destructive/5 px-4 py-3 text-sm text-destructive">
+          {actionError}
+        </div>
+      )}
+      {actionMsg && (
+        <div className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+          {actionMsg}
+        </div>
+      )}
+
+      <div className="overflow-hidden rounded-xl border bg-card shadow-sm">
+        <div className="space-y-3 border-b p-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="relative min-w-[220px] flex-1">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                className="pl-9"
+                placeholder="Search user, action, IP, device…"
+                aria-label="Search logs"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
             </div>
-          ) : null}
-          {actionMsg ? (
-            <div className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
-              {actionMsg}
+            <Select value={kind} onValueChange={setKind}>
+              <SelectTrigger className="w-[170px]" aria-label="Type">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL}>All activity</SelectItem>
+                {(Object.keys(ACTIVITY_KINDS) as ActivityKind[]).map((k) => (
+                  <SelectItem key={k} value={k}>
+                    {ACTIVITY_KINDS[k].label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <div className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Input
+                type="date"
+                aria-label="From date"
+                className="w-[150px]"
+                value={filters.dateFrom}
+                onChange={(e) => setFilters((prev) => ({ ...prev, dateFrom: e.target.value }))}
+              />
+              to
+              <Input
+                type="date"
+                aria-label="To date"
+                className="w-[150px]"
+                value={filters.dateTo}
+                onChange={(e) => setFilters((prev) => ({ ...prev, dateTo: e.target.value }))}
+              />
             </div>
-          ) : null}
-          {!isLoading && !isError && (
-            <div className="mb-4 rounded-md border p-3">
-              <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-5">
+            <Button type="button" variant="outline" onClick={() => setShowMore((v) => !v)} aria-expanded={showMore}>
+              <SlidersHorizontal className="mr-1.5 h-4 w-4" />
+              More filters{moreCount ? ` (${moreCount})` : ""}
+            </Button>
+            {filtering && (
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => {
+                  setFilters(NO_FILTERS)
+                  setSearch("")
+                  setKind(ALL)
+                }}
+              >
+                Clear
+              </Button>
+            )}
+          </div>
+          {showMore && (
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              {MORE_FILTERS.map(([key, label]) => (
                 <Input
-                  placeholder="Filter user"
-                  value={filters.username}
-                  onChange={(e) => setFilters((prev) => ({ ...prev, username: e.target.value }))}
+                  key={key}
+                  placeholder={label}
+                  aria-label={label}
+                  value={filters[key]}
+                  onChange={(e) => setFilters((prev) => ({ ...prev, [key]: e.target.value }))}
                 />
-                <Input
-                  placeholder="Filter IP address"
-                  value={filters.ipAddress}
-                  onChange={(e) => setFilters((prev) => ({ ...prev, ipAddress: e.target.value }))}
-                />
-                <Input
-                  placeholder="Filter country"
-                  value={filters.country}
-                  onChange={(e) => setFilters((prev) => ({ ...prev, country: e.target.value }))}
-                />
-                <Input
-                  placeholder="Filter city"
-                  value={filters.city}
-                  onChange={(e) => setFilters((prev) => ({ ...prev, city: e.target.value }))}
-                />
-                <Input
-                  placeholder="Filter device"
-                  value={filters.device}
-                  onChange={(e) => setFilters((prev) => ({ ...prev, device: e.target.value }))}
-                />
-                <Input
-                  placeholder="Filter OS"
-                  value={filters.os}
-                  onChange={(e) => setFilters((prev) => ({ ...prev, os: e.target.value }))}
-                />
-                <Input
-                  placeholder="Filter browser"
-                  value={filters.browser}
-                  onChange={(e) => setFilters((prev) => ({ ...prev, browser: e.target.value }))}
-                />
-                <Input
-                  placeholder="Filter action"
-                  value={filters.action}
-                  onChange={(e) => setFilters((prev) => ({ ...prev, action: e.target.value }))}
-                />
-                <Input
-                  type="date"
-                  value={filters.dateFrom}
-                  onChange={(e) => setFilters((prev) => ({ ...prev, dateFrom: e.target.value }))}
-                />
-                <Input
-                  type="date"
-                  value={filters.dateTo}
-                  onChange={(e) => setFilters((prev) => ({ ...prev, dateTo: e.target.value }))}
-                />
+              ))}
+            </div>
+          )}
+        </div>
+
+        {isLoading && (
+          <div className="flex justify-center py-12">
+            <Loader2 className="h-8 w-8 animate-spin text-primary" />
+          </div>
+        )}
+        {isError && (
+          <p className="px-4 py-6 text-sm text-destructive">
+            {error instanceof Error ? error.message : "Failed to load logs"}
+          </p>
+        )}
+        {!isLoading && !isError && (
+          <>
+            <Table>
+              <TableHeader>
+                <TableRow className="bg-muted/40 hover:bg-muted/40">
+                  {isAdmin && (
+                    <TableHead className="w-10 pl-4">
+                      <Checkbox
+                        checked={allPageSelected}
+                        onCheckedChange={(checked) => {
+                          setSelectedIds((prev) => {
+                            const next = new Set(prev)
+                            for (const log of pagedLogs) {
+                              if (checked) next.add(log.id)
+                              else next.delete(log.id)
+                            }
+                            return next
+                          })
+                        }}
+                        aria-label="Select all on page"
+                      />
+                    </TableHead>
+                  )}
+                  <TableHead className={isAdmin ? undefined : "pl-4"}>User</TableHead>
+                  <TableHead>Activity</TableHead>
+                  <TableHead>From</TableHead>
+                  <TableHead>Device</TableHead>
+                  <TableHead className="pr-4">Time</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {pagedLogs.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={isAdmin ? 6 : 5} className="py-10 text-center text-muted-foreground">
+                      {filtering ? "No logs match these filters." : "No logs yet."}
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  pagedLogs.map((log) => {
+                    const what = describeActivity(log.action)
+                    return (
+                      <TableRow
+                        key={log.id}
+                        className="cursor-pointer"
+                        onClick={() => openLogDetail(log)}
+                        onKeyDown={(e) => {
+                          if (e.target === e.currentTarget && e.key === "Enter") openLogDetail(log)
+                        }}
+                        tabIndex={0}
+                        aria-label={`Open details for log ${log.id}`}
+                      >
+                        {isAdmin && (
+                          <TableCell className="w-10 pl-4" onClick={(e) => e.stopPropagation()}>
+                            <Checkbox
+                              checked={selectedIds.has(log.id)}
+                              onCheckedChange={() => toggleSelect(log.id)}
+                              aria-label={`Select log ${log.id}`}
+                            />
+                          </TableCell>
+                        )}
+                        <TableCell className={isAdmin ? "font-medium" : "pl-4 font-medium"}>
+                          {log.username || <span className="font-normal text-muted-foreground">Unknown</span>}
+                        </TableCell>
+                        <TableCell className="max-w-[340px]">
+                          <StatusPill tone={ACTIVITY_KINDS[what.kind].tone}>{what.label}</StatusPill>
+                          {what.detail && (
+                            <p className="mt-1 truncate font-mono text-xs text-muted-foreground" title={log.action}>
+                              {what.detail}
+                            </p>
+                          )}
+                        </TableCell>
+                        <TableCell>
+                          {cell(log.ip_address)}
+                          <p className="text-xs text-muted-foreground">
+                            {[log.city, log.country].filter(Boolean).join(", ")}
+                          </p>
+                        </TableCell>
+                        <TableCell>
+                          {cell(log.browser)}
+                          <p className="text-xs text-muted-foreground">
+                            {[log.device, log.os].filter(Boolean).join(" · ")}
+                          </p>
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap pr-4 text-muted-foreground">{formatTime(log.time)}</TableCell>
+                      </TableRow>
+                    )
+                  })
+                )}
+              </TableBody>
+            </Table>
+            <div className="flex flex-wrap items-center justify-between gap-4 border-t px-4 py-3">
+              <div className="flex flex-wrap items-center gap-4 text-sm text-muted-foreground">
+                <span>
+                  Showing {from}–{to} of {count}
+                  {data && data.count > loaded ? ` (newest ${loaded.toLocaleString()} of ${data.count.toLocaleString()} logs)` : ""}
+                </span>
+                <span className="flex items-center gap-2">
+                  Rows per page
+                  <Select value={String(pageSize)} onValueChange={handlePageSizeChange}>
+                    <SelectTrigger className="w-[72px]" size="sm" aria-label="Rows per page">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {PAGE_SIZE_OPTIONS.map((size) => (
+                        <SelectItem key={size} value={String(size)}>
+                          {size}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </span>
               </div>
-              <div className="mt-3 flex justify-end">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() =>
-                    setFilters({
-                      username: "",
-                      ipAddress: "",
-                      country: "",
-                      city: "",
-                      device: "",
-                      os: "",
-                      browser: "",
-                      action: "",
-                      dateFrom: "",
-                      dateTo: "",
-                    })
-                  }
-                >
-                  Clear filters
+              <div className="flex gap-2">
+                <Button variant="outline" size="sm" onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={!hasPrev}>
+                  <ChevronLeft className="h-4 w-4" />
+                  Previous
+                </Button>
+                <Button variant="outline" size="sm" onClick={() => setPage((p) => p + 1)} disabled={!hasNext}>
+                  Next
+                  <ChevronRight className="h-4 w-4" />
                 </Button>
               </div>
             </div>
-          )}
-          {isLoading && (
-            <div className="flex justify-center py-12">
-              <Loader2 className="h-8 w-8 animate-spin text-[#3b82f6]" />
-            </div>
-          )}
-          {isError && (
-            <div className="rounded-lg border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-              {error instanceof Error ? error.message : "Failed to load logs"}
-            </div>
-          )}
-          {!isLoading && !isError && (
-            <>
-              <div className="rounded-md border">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead className="w-[50px]">
-                        {isAdmin ? (
-                          <Checkbox
-                            checked={allPageSelected}
-                            onCheckedChange={(checked) => {
-                              setSelectedIds((prev) => {
-                                const next = new Set(prev)
-                                if (checked) {
-                                  for (const log of pagedLogs) next.add(log.id)
-                                } else {
-                                  for (const log of pagedLogs) next.delete(log.id)
-                                }
-                                return next
-                              })
-                            }}
-                            aria-label="Select all on page"
-                          />
-                        ) : (
-                          <span className="sr-only">Select</span>
-                        )}
-                      </TableHead>
-                      <TableHead className="uppercase text-xs font-semibold">User</TableHead>
-                      <TableHead className="uppercase text-xs font-semibold">IP Address</TableHead>
-                      <TableHead className="uppercase text-xs font-semibold">Country</TableHead>
-                      <TableHead className="uppercase text-xs font-semibold">City</TableHead>
-                      <TableHead className="uppercase text-xs font-semibold">Device</TableHead>
-                      <TableHead className="uppercase text-xs font-semibold">OS</TableHead>
-                      <TableHead className="uppercase text-xs font-semibold">Browser</TableHead>
-                      <TableHead className="uppercase text-xs font-semibold">Action</TableHead>
-                      <TableHead className="uppercase text-xs font-semibold w-[160px]">Time</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {pagedLogs.length === 0 ? (
-                      <TableRow>
-                        <TableCell colSpan={10} className="text-center text-muted-foreground py-8">
-                          No logs match the selected filters.
-                        </TableCell>
-                      </TableRow>
-                    ) : (
-                      (pagedLogs as ActivityLogRecord[]).map((log) => (
-                        <TableRow
-                          key={log.id}
-                          className="cursor-pointer"
-                          onClick={() => openLogDetail(log)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter" || e.key === " ") {
-                              e.preventDefault()
-                              openLogDetail(log)
-                            }
-                          }}
-                          tabIndex={0}
-                          role="button"
-                          aria-label={`Open details for log ${log.id}`}
-                        >
-                          <TableCell className="w-[50px]">
-                            {isAdmin ? (
-                              <Checkbox
-                                checked={selectedIds.has(log.id)}
-                                onCheckedChange={() => toggleSelect(log.id)}
-                                onClick={(e) => e.stopPropagation()}
-                                aria-label={`Select log ${log.id}`}
-                              />
-                            ) : null}
-                          </TableCell>
-                          <TableCell>{cell(log.username)}</TableCell>
-                          <TableCell className="text-muted-foreground">{cell(log.ip_address)}</TableCell>
-                          <TableCell className="text-muted-foreground">{cell(log.country)}</TableCell>
-                          <TableCell className="text-muted-foreground">{cell(log.city)}</TableCell>
-                          <TableCell className="text-muted-foreground">{cell(log.device)}</TableCell>
-                          <TableCell className="text-muted-foreground">{cell(log.os)}</TableCell>
-                          <TableCell className="text-muted-foreground">{cell(log.browser)}</TableCell>
-                          <TableCell className="font-mono text-xs max-w-[220px] truncate" title={log.action}>
-                            {cell(log.action)}
-                          </TableCell>
-                          <TableCell className="whitespace-nowrap text-muted-foreground">
-                            {formatTime(log.time)}
-                          </TableCell>
-                        </TableRow>
-                      ))
-                    )}
-                  </TableBody>
-                </Table>
-              </div>
-              {count > 0 && (
-                <div className="flex flex-wrap items-center justify-between gap-4 mt-4">
-                  <div className="flex items-center gap-4">
-                    <p className="text-sm text-muted-foreground">
-                      Showing {from}–{to} of {count}
-                    </p>
-                    <div className="flex items-center gap-2">
-                      <span className="text-sm text-muted-foreground whitespace-nowrap">Rows per page</span>
-                      <Select
-                        value={String(pageSize)}
-                        onValueChange={handlePageSizeChange}
-                      >
-                        <SelectTrigger className="w-[72px]" size="sm">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {PAGE_SIZE_OPTIONS.map((size) => (
-                            <SelectItem key={size} value={String(size)}>
-                              {size}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  </div>
-                  <div className="flex gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setPage((p) => Math.max(1, p - 1))}
-                      disabled={!hasPrev}
-                    >
-                      <ChevronLeft className="h-4 w-4" />
-                      Previous
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setPage((p) => p + 1)}
-                      disabled={!hasNext}
-                    >
-                      Next
-                      <ChevronRight className="h-4 w-4" />
-                    </Button>
-                  </div>
-                </div>
-              )}
-            </>
-          )}
-        </CardContent>
-      </Card>
-    </ModulePageLayout>
+          </>
+        )}
+      </div>
+
+      <AlertDialog open={confirm !== null} onOpenChange={(open) => !open && setConfirm(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {confirm === "all"
+                ? "Delete ALL activity logs?"
+                : `Delete ${selectedIds.size} selected log${selectedIds.size === 1 ? "" : "s"}?`}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {confirm === "all"
+                ? "Every log is removed, not only the ones shown here, including the sign-in history of all users. This cannot be undone."
+                : "This cannot be undone."}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-white hover:bg-destructive/90"
+              onClick={() => void (confirm === "all" ? onClearAll() : onDeleteSelected())}
+            >
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </SettingsLayout>
   )
 }

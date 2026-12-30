@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import {
   Activity,
@@ -13,7 +13,6 @@ import {
   Loader2,
   MoreHorizontal,
   Network,
-  Pause,
   Play,
   Power,
   RefreshCw,
@@ -69,10 +68,26 @@ import { useToast } from "@/hooks/use-toast"
 import { getPreviewMjpegUrl } from "@/lib/cameras-api"
 import { getAuthHeaders } from "@/lib/api"
 import {
+  acknowledgeInfraAlert,
+  downloadNvrConfig,
   executeNvrCommand,
+  fetchInfraSites,
   getNvrChannelSnapshotUrl,
+  resolveInfraAlert,
+  updateInfraDevice,
+  type InfraSite,
   type NvrDetailPayload,
 } from "@/lib/infrastructure-api"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import { Label } from "@/components/ui/label"
+import { Switch } from "@/components/ui/switch"
 import { ROUTES } from "@/routes/config"
 import { cn } from "@/lib/utils"
 import {
@@ -151,7 +166,49 @@ export function NvrCommandCenter({
   const [liveOn, setLiveOn] = useState(true)
   const [focusChannel, setFocusChannel] = useState<number | null>(null)
   const [busyAction, setBusyAction] = useState(false)
+  const [editOpen, setEditOpen] = useState(false)
+  const [sites, setSites] = useState<InfraSite[]>([])
+  const [selectedDisk, setSelectedDisk] = useState<number | null>(null)
+  const [playbackChannel, setPlaybackChannel] = useState("")
+  const [playbackDate, setPlaybackDate] = useState(() => new Date().toISOString().slice(0, 10))
+  const [editForm, setEditForm] = useState({
+    name: data.name,
+    ip_address: data.ip_address || "",
+    username: data.device?.username || "",
+    password: "",
+    install_location: data.device?.install_location || data.install_location || "",
+    site: data.device?.site != null ? String(data.device.site) : "",
+    notes: data.device?.notes || "",
+    poll_interval_sec: String(data.device?.poll_interval_sec || 60),
+    is_active: data.device?.is_active ?? true,
+  })
   const camerasNvrId = data.cameras_nvr_id ?? null
+
+  useEffect(() => {
+    setEditForm({
+      name: data.name,
+      ip_address: data.ip_address || "",
+      username: data.device?.username || "",
+      password: "",
+      install_location: data.device?.install_location || data.install_location || "",
+      site: data.device?.site != null ? String(data.device.site) : "",
+      notes: data.device?.notes || "",
+      poll_interval_sec: String(data.device?.poll_interval_sec || 60),
+      is_active: data.device?.is_active ?? true,
+    })
+    if (!playbackChannel && data.camera_channels.items?.[0]) {
+      setPlaybackChannel(String(data.camera_channels.items[0].id))
+    }
+    if (selectedDisk == null && data.storage_health.hdd_list?.[0]) {
+      setSelectedDisk(data.storage_health.hdd_list[0].disk_number)
+    }
+  }, [data])
+
+  useEffect(() => {
+    void fetchInfraSites()
+      .then((rows) => setSites(rows.filter((site) => site.is_active)))
+      .catch(() => setSites([]))
+  }, [])
 
   const diskUsage = parseUsagePct(data.storage_health.hdd_list || [])
   const channels = data.camera_channels
@@ -208,6 +265,13 @@ export function NvrCommandCenter({
   }, [data.nvr_logs, logQuery, logType])
 
   const auditTrail = useMemo(() => {
+    const events = (data.events || []).map((event) => ({
+      id: `e-${event.id}`,
+      time: event.time ? new Date(event.time).toLocaleString() : "—",
+      actor: event.actor || "CIIS",
+      action: event.action,
+      ip: data.ip_address || "—",
+    }))
     const fromLogs = (data.nvr_logs || [])
       .filter((l) => {
         const t = `${l.major_type} ${l.subtype || ""} ${l.description || ""}`.toLowerCase()
@@ -221,62 +285,11 @@ export function NvrCommandCenter({
         action: l.subtype || l.minor_type || l.description || l.major_type,
         ip: l.remote_host_ip || "—",
       }))
-    if (fromLogs.length) return fromLogs
-    return [
-      {
-        id: "a-poll",
-        time: data.last_polled_at ? new Date(data.last_polled_at).toLocaleString() : "—",
-        actor: "CIIS",
-        action: "Polled NVR health from Infrastructure Management",
-        ip: data.ip_address || "—",
-      },
-    ]
-  }, [data.nvr_logs, data.last_polled_at, data.ip_address])
+    return [...events, ...fromLogs]
+  }, [data.events, data.nvr_logs, data.ip_address])
 
-  const mockAlarms = useMemo(() => {
-    const items: Array<{
-      time: string
-      severity: string
-      type: string
-      camera: string
-      description: string
-      status: string
-    }> = []
-    if (Number(data.alarms?.storage) > 0) {
-      items.push({
-        time: data.last_polled_at ? new Date(data.last_polled_at).toLocaleString() : "—",
-        severity: "WARNING",
-        type: "HDD Warning",
-        camera: "—",
-        description: "Storage alarm reported by NVR",
-        status: "Open",
-      })
-    }
-    if (Number(data.alarms?.network) > 0) {
-      items.push({
-        time: data.last_polled_at ? new Date(data.last_polled_at).toLocaleString() : "—",
-        severity: "CRITICAL",
-        type: "Network Disconnected",
-        camera: "—",
-        description: "Network alarm reported by NVR",
-        status: "Open",
-      })
-    }
-    ;(channels.items || [])
-      .filter((c) => c.status === "video_loss" || c.status === "offline")
-      .slice(0, 5)
-      .forEach((c) => {
-        items.push({
-          time: c.last_polled_at ? new Date(c.last_polled_at).toLocaleString() : "—",
-          severity: c.status === "video_loss" ? "WARNING" : "CRITICAL",
-          type: c.status === "video_loss" ? "Video Loss" : "Camera Offline",
-          camera: c.name || c.code,
-          description: `${c.name || c.code} is ${c.status.replace("_", " ")}`,
-          status: "Open",
-        })
-      })
-    return items
-  }, [data.alarms, data.last_polled_at, channels.items])
+  const liveAlarms = data.alarm_items || []
+  const recordingSchedule = data.recording.schedule || []
 
   function notify(title: string, description?: string, variant?: "default" | "destructive") {
     toast({ title, description, variant })
@@ -294,7 +307,19 @@ export function NvrCommandCenter({
         res.message,
         res.ok ? "default" : "destructive",
       )
-      if (res.ok && ["diagnostics", "refresh_status", "test_storage", "test_network"].includes(action)) {
+      if (
+        res.ok &&
+        [
+          "diagnostics",
+          "refresh_status",
+          "test_storage",
+          "test_network",
+          "enable_recording",
+          "disable_recording",
+          "start_recording",
+          "stop_recording",
+        ].includes(action)
+      ) {
         onReload?.()
       }
       return res
@@ -340,8 +365,56 @@ export function NvrCommandCenter({
   }
 
   function openPlayback(channel?: number) {
-    const qs = channel != null ? `?channel=${channel}&nvr=${camerasNvrId || ""}` : ""
-    navigate(`${ROUTES.PLAYBACK_SEARCH}${qs}`)
+    const cam = (channels.items || []).find((item) => channelPreviewNo(item) === channel)
+    const qs = new URLSearchParams()
+    if (cam?.camera_id) qs.set("cameraId", String(cam.camera_id))
+    if (playbackDate) qs.set("date", playbackDate)
+    const suffix = qs.toString() ? `?${qs.toString()}` : ""
+    navigate(`${ROUTES.VIDEO_IMAGE_SEARCH}${suffix}`)
+  }
+
+  function openPtz(channel?: number) {
+    const cam = (channels.items || []).find((item) =>
+      channel != null ? channelPreviewNo(item) === channel : true,
+    )
+    if (cam?.camera_id) {
+      navigate(`${ROUTES.LIVE_CAMERA_GRID}?cameraId=${cam.camera_id}`)
+      return
+    }
+    notify("PTZ", "This channel is not linked to a CIIS camera yet. Poll the NVR, then try again.", "destructive")
+  }
+
+  async function saveDevice() {
+    setBusyAction(true)
+    try {
+      await updateInfraDevice(data.id, {
+        name: editForm.name.trim(),
+        ip_address: editForm.ip_address.trim() || null,
+        username: editForm.username.trim(),
+        install_location: editForm.install_location.trim(),
+        site: editForm.site ? Number(editForm.site) : null,
+        notes: editForm.notes.trim(),
+        poll_interval_sec: Number(editForm.poll_interval_sec) || 60,
+        is_active: editForm.is_active,
+        ...(editForm.password ? { password: editForm.password } : {}),
+      })
+      setEditOpen(false)
+      notify("Device saved", "NVR details updated")
+      onReload?.()
+    } catch (e) {
+      notify("Save failed", e instanceof Error ? e.message : "Could not save the NVR", "destructive")
+    } finally {
+      setBusyAction(false)
+    }
+  }
+
+  async function backupConfig() {
+    try {
+      await downloadNvrConfig(data.id, `${data.name}-config.bin`)
+      notify("Configuration downloaded")
+    } catch (e) {
+      notify("Backup failed", e instanceof Error ? e.message : "Could not download configuration", "destructive")
+    }
   }
 
   async function takeSnapshot(channel: number) {
@@ -579,11 +652,11 @@ export function NvrCommandCenter({
           />
           <MetricCard
             label="Power"
-            value="NORMAL"
-            status="Normal"
+            value={data.power?.label || "Not reported by NVR"}
+            status={data.power?.status === "normal" ? "Normal" : "Unknown"}
             icon={Power}
-            accent="emerald"
-            onClick={() => setTab("control")}
+            accent="slate"
+            onClick={() => setTab("overview")}
           />
         </div>
       </section>
@@ -654,10 +727,10 @@ export function NvrCommandCenter({
                 ))}
                 <div className="flex items-center justify-between rounded-lg border bg-slate-50/70 px-3 py-2">
                   <div className="flex items-center gap-2">
-                    <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                    <span className={cn("h-2 w-2 rounded-full", data.power?.status === "normal" ? "bg-emerald-500" : "bg-slate-400")} />
                     <span className="text-xs font-medium text-slate-700">Power</span>
                   </div>
-                  <span className="text-xs font-semibold text-slate-900">Normal</span>
+                  <span className="text-xs font-semibold text-slate-900">{data.power?.label || "Not reported by NVR"}</span>
                 </div>
               </div>
             </SectionCard>
@@ -668,7 +741,7 @@ export function NvrCommandCenter({
                 description="Identity and firmware"
                 icon={Info}
                 actions={
-                  <Button size="sm" variant="outline" onClick={() => notify("Edit device", "Device edit drawer ready for API")}>
+                  <Button size="sm" variant="outline" onClick={() => setEditOpen(true)}>
                     Edit
                   </Button>
                 }
@@ -725,18 +798,24 @@ export function NvrCommandCenter({
                   </Button>
                 }
               >
-                <div className="grid gap-x-8 sm:grid-cols-2 lg:grid-cols-3">
-                  <FieldRow
-                    label="Interface"
-                    value={<StatusBadge status={String(data.network_health.interface_status || "—")} />}
-                  />
-                  <FieldRow label="Link speed" value={data.network_health.link_speed} />
-                  <FieldRow label="Duplex" value={data.network_health.duplex || "—"} />
-                  <FieldRow label="IP mode" value={data.network_health.addressing || "—"} />
-                  <FieldRow label="RX traffic" value={data.network_health.rx_traffic} />
-                  <FieldRow label="TX traffic" value={data.network_health.tx_traffic} />
-                  <FieldRow label="Network errors" value={data.network_health.network_errors} />
-                  <FieldRow label="IP address" value={data.ip_address} />
+                <div className="grid gap-x-10 md:grid-cols-2">
+                  <div>
+                    <FieldRow
+                      label="Interface"
+                      value={<StatusBadge status={String(data.network_health.interface_status || "—")} />}
+                    />
+                    <FieldRow label="Link speed" value={data.network_health.link_speed} />
+                    <FieldRow label="Duplex" value={data.network_health.duplex || "—"} />
+                    <FieldRow label="IP mode" value={data.network_health.addressing || "—"} />
+                    <FieldRow label="Management IP" value={data.network_health.management_ip || data.ip_address} />
+                  </div>
+                  <div>
+                    <FieldRow label="NVR reported IP" value={data.network_health.reported_ip || "—"} />
+                    <FieldRow label="MAC address" value={data.network_health.mac_address || data.device_information.mac_address} />
+                    <FieldRow label="RX traffic" value={data.network_health.rx_traffic} />
+                    <FieldRow label="TX traffic" value={data.network_health.tx_traffic} />
+                    <FieldRow label="Network errors" value={data.network_health.network_errors} />
+                  </div>
                 </div>
               </SectionCard>
             </div>
@@ -763,11 +842,11 @@ export function NvrCommandCenter({
                     onClick: () => void runCommand("sync_time"),
                   },
                   {
-                    label: "Firmware Update",
+                    label: "Firmware Info",
                     onClick: () =>
                       notify(
-                        "Firmware update",
-                        "Upload firmware via the NVR vendor portal or a future CIIS firmware API.",
+                        "Firmware",
+                        `${data.device_information.firmware || "Unknown"} on ${data.device_information.model || data.model_number}`,
                       ),
                   },
                   {
@@ -858,29 +937,32 @@ export function NvrCommandCenter({
                   >
                     Disk Health
                   </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() =>
-                      notify(
-                        "RAID",
-                        "This NVR reports singleDisk mode — RAID management is not exposed on this firmware.",
-                      )
-                    }
+                  <Select
+                    value={selectedDisk != null ? String(selectedDisk) : ""}
+                    onValueChange={(value) => setSelectedDisk(Number(value))}
                   >
-                    RAID
-                  </Button>
+                    <SelectTrigger className="h-8 w-[120px]">
+                      <SelectValue placeholder="Disk" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {(data.storage_health.hdd_list || []).map((disk) => (
+                        <SelectItem key={disk.disk_number} value={String(disk.disk_number)}>
+                          HDD {disk.disk_number}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                   <Button
                     size="sm"
                     variant="destructive"
-                    disabled={!isAdmin || !(data.storage_health.hdd_list || []).length}
+                    disabled={!isAdmin || selectedDisk == null}
                     onClick={() => {
-                      const first = data.storage_health.hdd_list[0]
+                      const disk = data.storage_health.hdd_list.find((item) => item.disk_number === selectedDisk)
                       runAction(
                         "Format HDD",
-                        `Format ${first?.name || "HDD 1"}? This erases all recordings on that disk and cannot be undone.`,
+                        `Format ${disk?.name || `HDD ${selectedDisk}`}? This erases all recordings on that disk and cannot be undone.`,
                         "format_hdd",
-                        { disk_id: first?.disk_number ?? 1 },
+                        { disk_id: selectedDisk ?? 1 },
                         true,
                       )
                     }}
@@ -1119,9 +1201,8 @@ export function NvrCommandCenter({
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() =>
-                  notify("PTZ / Talk", "PTZ and two-way audio require camera-level ISAPI — use Live Camera Grid for PTZ-capable cameras.")
-                }
+                disabled={!previewCams[0]}
+                onClick={() => previewCams[0] && openPtz(channelPreviewNo(previewCams[0]))}
               >
                 PTZ / Talk
               </Button>
@@ -1298,12 +1379,17 @@ export function NvrCommandCenter({
                               >
                                 Stop Recording
                               </DropdownMenuItem>
+                              <DropdownMenuItem onClick={() => openPtz(channelPreviewNo(ch))}>
+                                PTZ
+                              </DropdownMenuItem>
                               <DropdownMenuItem
                                 onClick={() =>
-                                  notify("PTZ", "Open Live Camera Grid for PTZ on supported cameras")
+                                  void runCommand(ch.recording ? "disable_recording" : "enable_recording", {
+                                    channel: channelPreviewNo(ch),
+                                  })
                                 }
                               >
-                                PTZ
+                                {ch.recording ? "Disable recording" : "Enable recording"}
                               </DropdownMenuItem>
                             </DropdownMenuContent>
                           </DropdownMenu>
@@ -1334,41 +1420,85 @@ export function NvrCommandCenter({
                 }
               />
               <FieldRow label="Channels recording" value={`${channels.recording} / ${channels.total}`} />
-              <FieldRow label="Schedule" value="24/7 (as configured on NVR)" />
-              <FieldRow label="Mode" value="Continuous · Motion · Event" />
+              <FieldRow
+                label="Schedule"
+                value={
+                  recordingSchedule.length
+                    ? `${recordingSchedule.filter((row) => row.enabled).length} of ${recordingSchedule.length} channels enabled`
+                    : "Poll the NVR to read the schedule"
+                }
+              />
+              <FieldRow
+                label="Mode"
+                value={recordingSchedule[0]?.mode || data.recording.recording_status || "—"}
+              />
               <FieldRow label="Recording alarms" value={data.recording.recording_alarms} />
-              <div className="mt-4">
-                <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  Weekly schedule
-                </p>
-                <div className="grid grid-cols-7 gap-1">
-                  {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => (
-                    <div key={d} className="rounded-lg border bg-violet-50/80 px-1 py-2 text-center">
-                      <p className="text-[10px] font-semibold text-violet-800">{d}</p>
-                      <div className="mx-auto mt-1 h-10 w-full rounded bg-violet-500/80" title="24h continuous" />
-                    </div>
-                  ))}
-                </div>
+              <div className="mt-4 max-h-[280px] overflow-auto rounded-xl border">
+                <Table>
+                  <TableHeader>
+                    <TableRow className="bg-slate-50/80 hover:bg-slate-50/80">
+                      {["Channel", "Enabled", "Mode", "Days", "Action"].map((h) => (
+                        <TableHead key={h} className="h-9 px-3 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                          {h}
+                        </TableHead>
+                      ))}
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {recordingSchedule.length === 0 ? (
+                      <TableRow>
+                        <TableCell colSpan={5} className="px-3 py-6 text-center text-sm text-muted-foreground">
+                          No recording schedule yet. Click Poll live.
+                        </TableCell>
+                      </TableRow>
+                    ) : (
+                      recordingSchedule.map((row) => (
+                        <TableRow key={String(row.track_id || row.channel)}>
+                          <TableCell className="px-3 tabular-nums">{row.channel}</TableCell>
+                          <TableCell className="px-3">
+                            <StatusBadge status={row.enabled ? "Recording" : "Stopped"} />
+                          </TableCell>
+                          <TableCell className="px-3 text-sm">{row.mode || "—"}</TableCell>
+                          <TableCell className="px-3 text-xs text-muted-foreground">
+                            {row.days?.length
+                              ? row.days
+                                  .filter((day) => day.record)
+                                  .map((day) => day.day.slice(0, 3))
+                                  .join(", ") || "No record days"
+                              : "—"}
+                          </TableCell>
+                          <TableCell className="px-3">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled={!isAdmin || busyAction}
+                              onClick={() =>
+                                void runCommand(row.enabled ? "disable_recording" : "enable_recording", {
+                                  channel: row.channel,
+                                })
+                              }
+                            >
+                              {row.enabled ? "Disable" : "Enable"}
+                            </Button>
+                          </TableCell>
+                        </TableRow>
+                      ))
+                    )}
+                  </TableBody>
+                </Table>
               </div>
-              <Button
-                className="mt-4 bg-sky-600 hover:bg-sky-700"
-                size="sm"
-                onClick={() => notify("Edit recording schedule", "Schedule editor ready for ISAPI")}
-              >
-                Edit Recording Schedule
-              </Button>
             </SectionCard>
 
             <SectionCard title="Playback" description="Search and export evidence" icon={Play}>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
                   <p className="mb-1 text-xs font-medium text-muted-foreground">Camera</p>
-                  <Select defaultValue={String(channels.items?.[0]?.id || "none")}>
+                  <Select value={playbackChannel || String(channels.items?.[0]?.id || "")} onValueChange={setPlaybackChannel}>
                     <SelectTrigger>
                       <SelectValue placeholder="Select camera" />
                     </SelectTrigger>
                     <SelectContent>
-                      {(channels.items || []).slice(0, 40).map((ch) => (
+                      {(channels.items || []).map((ch) => (
                         <SelectItem key={String(ch.id)} value={String(ch.id)}>
                           {ch.name || ch.code}
                         </SelectItem>
@@ -1378,50 +1508,33 @@ export function NvrCommandCenter({
                 </div>
                 <div>
                   <p className="mb-1 text-xs font-medium text-muted-foreground">Date</p>
-                  <Input type="date" defaultValue={new Date().toISOString().slice(0, 10)} />
+                  <Input type="date" value={playbackDate} onChange={(e) => setPlaybackDate(e.target.value)} />
                 </div>
               </div>
-              <div className="mt-4 rounded-xl border bg-slate-950 p-3 text-white">
-                <div className="mb-2 flex flex-wrap gap-2 text-[10px]">
-                  <span className="rounded bg-violet-500/90 px-1.5 py-0.5">Continuous</span>
-                  <span className="rounded bg-amber-500/90 px-1.5 py-0.5">Motion</span>
-                  <span className="rounded bg-red-500/90 px-1.5 py-0.5">Alarm</span>
-                  <span className="rounded bg-sky-500/90 px-1.5 py-0.5">Event</span>
-                </div>
-                <div className="h-8 overflow-hidden rounded bg-slate-800">
-                  <div className="flex h-full">
-                    <div className="w-[55%] bg-violet-500/70" />
-                    <div className="w-[10%] bg-amber-500/80" />
-                    <div className="w-[20%] bg-violet-500/70" />
-                    <div className="w-[8%] bg-red-500/80" />
-                    <div className="w-[7%] bg-sky-500/70" />
-                  </div>
-                </div>
-                <div className="mt-3 flex flex-wrap items-center gap-2">
-                  <Button size="sm" variant="secondary" onClick={() => openPlayback()}>
-                    <Play className="mr-1 h-3.5 w-3.5" /> Open Playback Search
-                  </Button>
-                  <Button size="sm" variant="secondary" onClick={() => navigate(ROUTES.PLAYBACK_SEARCH)}>
-                    <Pause className="mr-1 h-3.5 w-3.5" /> Evidence tools
-                  </Button>
-                </div>
-              </div>
+              <p className="mt-4 text-sm text-muted-foreground">
+                Search recordings on this NVR for the selected camera and date. Find in Video reads the live recording list from the appliance.
+              </p>
               <div className="mt-3 flex flex-wrap gap-2">
-                <Button size="sm" variant="outline" onClick={() => openPlayback()}>
-                  <Download className="mr-1.5 h-3.5 w-3.5" /> Playback &amp; Download
+                <Button
+                  size="sm"
+                  className="bg-sky-600 hover:bg-sky-700"
+                  onClick={() => {
+                    const cam = (channels.items || []).find((item) => String(item.id) === playbackChannel)
+                    openPlayback(cam ? channelPreviewNo(cam) : undefined)
+                  }}
+                >
+                  <Play className="mr-1 h-3.5 w-3.5" /> Search recordings
                 </Button>
                 <Button
                   size="sm"
                   variant="outline"
-                  disabled={!channels.items?.[0]}
-                  onClick={() =>
-                    channels.items?.[0] && void takeSnapshot(channelPreviewNo(channels.items[0]))
-                  }
+                  disabled={!playbackChannel}
+                  onClick={() => {
+                    const cam = (channels.items || []).find((item) => String(item.id) === playbackChannel)
+                    if (cam) void takeSnapshot(channelPreviewNo(cam))
+                  }}
                 >
                   Snapshot
-                </Button>
-                <Button size="sm" variant="outline" onClick={() => navigate(ROUTES.PLAYBACK_SEARCH)}>
-                  Export Evidence
                 </Button>
               </div>
             </SectionCard>
@@ -1432,11 +1545,11 @@ export function NvrCommandCenter({
         <TabsContent value="alarms" className="space-y-4">
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
             {[
-              ["Active", mockAlarms.filter((a) => a.status === "Open").length, "red"],
-              ["Today", mockAlarms.length, "sky"],
-              ["Critical", mockAlarms.filter((a) => a.severity === "CRITICAL").length, "red"],
-              ["Warning", mockAlarms.filter((a) => a.severity === "WARNING").length, "amber"],
-              ["Information", Number(data.alarms?.other) || 0, "slate"],
+              ["Active", liveAlarms.filter((a) => a.status === "Open").length, "red"],
+              ["Today", liveAlarms.length, "sky"],
+              ["Critical", liveAlarms.filter((a) => a.severity === "CRITICAL").length, "red"],
+              ["Warning", liveAlarms.filter((a) => a.severity === "WARNING").length, "amber"],
+              ["Information", liveAlarms.filter((a) => a.severity === "INFO" || a.severity === "MEDIUM").length, "slate"],
             ].map(([label, value, tone]) => (
               <div key={String(label)} className="rounded-xl border bg-white px-3 py-3 shadow-sm">
                 <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
@@ -1457,11 +1570,11 @@ export function NvrCommandCenter({
           </div>
 
           <SectionCard title="Alarm Management" description="Active and recent NVR alarms" icon={AlertTriangle}>
-            {mockAlarms.length === 0 ? (
+            {liveAlarms.length === 0 ? (
               <div className="flex flex-col items-center py-10 text-center">
                 <CheckCircle2 className="mb-2 h-8 w-8 text-emerald-500" />
                 <p className="text-sm font-medium text-slate-900">No active alarms</p>
-                <p className="text-xs text-muted-foreground">Storage, network, and channel alarms will appear here.</p>
+                <p className="text-xs text-muted-foreground">Storage, recording, and channel alarms from this NVR will appear here.</p>
               </div>
             ) : (
               <div className="overflow-x-auto rounded-xl border">
@@ -1476,9 +1589,11 @@ export function NvrCommandCenter({
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {mockAlarms.map((a, i) => (
-                      <TableRow key={i}>
-                        <TableCell className="px-3 text-xs whitespace-nowrap">{a.time}</TableCell>
+                    {liveAlarms.map((a) => (
+                      <TableRow key={a.id}>
+                        <TableCell className="px-3 text-xs whitespace-nowrap">
+                          {a.time ? new Date(a.time).toLocaleString() : "—"}
+                        </TableCell>
                         <TableCell className="px-3">
                           <Badge
                             className={cn(
@@ -1500,12 +1615,40 @@ export function NvrCommandCenter({
                         </TableCell>
                         <TableCell className="px-3">
                           <div className="flex gap-1">
-                            <Button size="sm" variant="ghost" className="h-7 px-2" onClick={() => notify("Acknowledged", a.type)}>
-                              Ack
-                            </Button>
-                            <Button size="sm" variant="ghost" className="h-7 px-2" onClick={() => notify("Resolved", a.type)}>
-                              Resolve
-                            </Button>
+                            {a.alert_id ? (
+                              <>
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  className="h-7 px-2"
+                                  onClick={() =>
+                                    void acknowledgeInfraAlert(a.alert_id as number).then(() => {
+                                      notify("Acknowledged", a.type)
+                                      onReload?.()
+                                    })
+                                  }
+                                >
+                                  Ack
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  className="h-7 px-2"
+                                  onClick={() =>
+                                    void resolveInfraAlert(a.alert_id as number).then(() => {
+                                      notify("Resolved", a.type)
+                                      onReload?.()
+                                    })
+                                  }
+                                >
+                                  Resolve
+                                </Button>
+                              </>
+                            ) : (
+                              <Button size="sm" variant="ghost" className="h-7 px-2" onClick={onPoll}>
+                                Recheck
+                              </Button>
+                            )}
                           </div>
                         </TableCell>
                       </TableRow>
@@ -1695,19 +1838,15 @@ export function NvrCommandCenter({
                   {
                     label: "Export / Backup Config",
                     danger: false,
-                    onClick: () =>
-                      notify(
-                        "Configuration backup",
-                        "Full NVR config export will be added as a dedicated ISAPI download endpoint.",
-                      ),
+                    onClick: () => void backupConfig(),
                   },
                   {
-                    label: "Update Firmware",
-                    danger: true,
+                    label: "Firmware Info",
+                    danger: false,
                     onClick: () =>
                       notify(
-                        "Firmware update",
-                        "Firmware push is not enabled yet — use the vendor tool or a future CIIS firmware API.",
+                        "Firmware",
+                        `${data.device_information.firmware || "Unknown"} on ${data.device_information.model || data.model_number}`,
                       ),
                   },
                   {
@@ -1754,23 +1893,102 @@ export function NvrCommandCenter({
             <SheetDescription>Configure NVR networking from CIIS</SheetDescription>
           </SheetHeader>
           <div className="mt-6 space-y-3">
-            <FieldRow label="IP address" value={data.ip_address} />
+            <FieldRow label="Management IP" value={data.network_health.management_ip || data.ip_address} />
+            <FieldRow label="NVR reported IP" value={data.network_health.reported_ip || "—"} />
             <FieldRow label="Addressing" value={data.network_health.addressing || "—"} />
             <FieldRow label="Link speed" value={data.network_health.link_speed} />
             <FieldRow label="Duplex" value={data.network_health.duplex || "—"} />
             <FieldRow label="Interface" value={data.network_health.interface_status} />
-            <Button
-              className="mt-4 w-full bg-sky-600 hover:bg-sky-700"
-              onClick={() => {
-                setNetworkOpen(false)
-                notify("Network settings saved", "Change will be applied via CIIS API")
-              }}
-            >
-              Save changes
-            </Button>
+            <FieldRow label="MAC address" value={data.network_health.mac_address || "—"} />
+            <div className="mt-4 grid gap-2">
+              <Button
+                className="w-full bg-sky-600 hover:bg-sky-700"
+                disabled={busyAction}
+                onClick={() => void runCommand("test_network")}
+              >
+                Test network
+              </Button>
+              <Button
+                variant="outline"
+                className="w-full"
+                onClick={() => {
+                  setNetworkOpen(false)
+                  setEditOpen(true)
+                }}
+              >
+                Edit management IP
+              </Button>
+            </div>
           </div>
         </SheetContent>
       </Sheet>
+
+      <Dialog open={editOpen} onOpenChange={setEditOpen}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Edit NVR</DialogTitle>
+            <DialogDescription>Update how CIIS reaches and polls this NVR.</DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5 sm:col-span-2">
+              <Label>Name</Label>
+              <Input value={editForm.name} onChange={(e) => setEditForm((f) => ({ ...f, name: e.target.value }))} />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Management IP</Label>
+              <Input value={editForm.ip_address} onChange={(e) => setEditForm((f) => ({ ...f, ip_address: e.target.value }))} />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Site</Label>
+              <Select value={editForm.site || "__none__"} onValueChange={(value) => setEditForm((f) => ({ ...f, site: value === "__none__" ? "" : value }))}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Select site" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__none__">No site</SelectItem>
+                  {sites.map((site) => (
+                    <SelectItem key={site.id} value={String(site.id)}>
+                      {site.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label>Username</Label>
+              <Input value={editForm.username} onChange={(e) => setEditForm((f) => ({ ...f, username: e.target.value }))} />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Password {data.device?.password_set ? "(leave blank to keep)" : ""}</Label>
+              <Input type="password" value={editForm.password} onChange={(e) => setEditForm((f) => ({ ...f, password: e.target.value }))} autoComplete="new-password" />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Install location</Label>
+              <Input value={editForm.install_location} onChange={(e) => setEditForm((f) => ({ ...f, install_location: e.target.value }))} />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Poll interval (seconds)</Label>
+              <Input value={editForm.poll_interval_sec} onChange={(e) => setEditForm((f) => ({ ...f, poll_interval_sec: e.target.value }))} />
+            </div>
+            <div className="space-y-1.5 sm:col-span-2">
+              <Label>Notes</Label>
+              <Input value={editForm.notes} onChange={(e) => setEditForm((f) => ({ ...f, notes: e.target.value }))} />
+            </div>
+            <label className="flex items-center justify-between rounded-lg border px-3 py-2 sm:col-span-2">
+              <span className="text-sm font-medium">Active</span>
+              <Switch checked={editForm.is_active} onCheckedChange={(checked) => setEditForm((f) => ({ ...f, is_active: checked }))} />
+            </label>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setEditOpen(false)}>
+              Cancel
+            </Button>
+            <Button className="bg-sky-600 hover:bg-sky-700" disabled={busyAction} onClick={() => void saveDevice()}>
+              Save
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <AlertDialog open={!!confirm} onOpenChange={(open) => !open && setConfirm(null)}>
         <AlertDialogContent>

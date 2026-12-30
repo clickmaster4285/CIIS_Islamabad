@@ -24,7 +24,7 @@ export default function NvrDetailPage() {
   const { toast } = useToast()
   const nvrId = Number(id)
   const role = normalizeRole(getStoredUser()?.role)
-  const isAdmin = role === "ADMIN"
+  const isAdmin = role === "ADMIN" || role === "IT_SUPERADMIN"
   // Same roles the export endpoint allows (IsInfraAdmin: Super Admin / IT Super Admin)
   const canExport = role === "ADMIN" || role === "IT_SUPERADMIN"
   const [data, setData] = useState<NvrDetailPayload | null>(null)
@@ -34,7 +34,7 @@ export default function NvrDetailPage() {
   const [error, setError] = useState<string | null>(null)
 
   const load = useCallback(
-    async (refresh = false) => {
+    async (refresh = false, silent = false) => {
       if (!Number.isFinite(nvrId)) {
         setError("Invalid NVR id")
         setLoading(false)
@@ -46,7 +46,7 @@ export default function NvrDetailPage() {
       try {
         const payload = await fetchNvrDetail(nvrId, { refresh })
         setData(payload)
-        if (refresh) {
+        if (refresh && !silent) {
           toast({ title: "NVR polled", description: "Live health refreshed from the appliance" })
         }
       } catch (e) {
@@ -76,7 +76,10 @@ export default function NvrDetailPage() {
   }, [nvrId, toast])
 
   useEffect(() => {
-    void load(false)
+    void (async () => {
+      await load(false)
+      await load(true, true)
+    })()
     const t = window.setInterval(() => void load(false), 30000)
     return () => window.clearInterval(t)
   }, [load])

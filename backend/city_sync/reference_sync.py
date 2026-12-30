@@ -45,9 +45,9 @@ def publish_reference(
 
 def seed_default_reference() -> int:
     """Seed basic HQ config / role catalog for cities."""
-    from users.models import User
+    from users.list_options import labels
 
-    roles = [{"value": v, "label": lbl} for v, lbl in User.ROLE_CHOICES]
+    roles = [{"value": v, "label": lbl} for v, lbl in labels("role").items()]
     publish_reference(
         entity_type="config",
         entity_key="role_catalog",
@@ -91,6 +91,16 @@ def reference_changes_since(since: datetime | None) -> list[dict]:
             }
         )
     return out
+
+
+def _apply_list(kind: str, payload: dict) -> None:
+    """Roles, locations, BPS and transfer offices from the head office's Lists & Options page."""
+    from users.list_options import apply_from_head_office
+
+    try:
+        apply_from_head_office(kind, payload)
+    except Exception:
+        logger.exception("Could not apply the %s list from the head office", kind)
 
 
 def pull_reference_once() -> dict:
@@ -156,6 +166,8 @@ def pull_reference_once() -> dict:
                 },
             )
             applied += 1
+            if item["entity_type"] == "list_options" and not item.get("is_deleted"):
+                _apply_list(item["entity_key"], item.get("payload") or {})
         cursor.since = latest
         cursor.last_success_at = timezone.now()
         cursor.item_count = CityReferenceCache.objects.filter(is_deleted=False).count()

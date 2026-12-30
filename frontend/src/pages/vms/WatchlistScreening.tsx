@@ -6,15 +6,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Link } from "react-router-dom"
 import { Shield, Loader2, Search, User } from "lucide-react"
-
-function formatDate(s: string) {
-  if (!s) return "—"
-  try {
-    return new Date(s).toLocaleDateString(undefined, { dateStyle: "short" })
-  } catch {
-    return s
-  }
-}
+import { formatShortDate } from "@/lib/format-datetime"
 
 export default function WatchlistScreening() {
   const [search, setSearch] = useState("")
@@ -177,7 +169,7 @@ export default function WatchlistScreening() {
                         {v.cnic_number && v.passport_number && <span> · </span>}
                         {v.passport_number && <span>Passport: {v.passport_number}</span>}
                         {!v.cnic_number && !v.passport_number && "No ID documents"}
-                        {v.created_at && <span> · Added: {formatDate(v.created_at)}</span>}
+                        {v.created_at && <span> · Added: {formatShortDate(v.created_at)}</span>}
                       </p>
                       
                       {/* Additional details if available */}

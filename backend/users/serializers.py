@@ -17,6 +17,7 @@ from .permissions import (
     is_global_admin,
     location_admin_may_assign_role,
 )
+from . import list_options
 from .module_catalog import normalize_allowed_modules
 
 
@@ -124,6 +125,10 @@ class UserCreateSerializer(serializers.ModelSerializer):
         allow_empty=True,
     )
 
+    # Plain text here: the valid values are in the central lists, not in the model's choices.
+    role = serializers.CharField(max_length=30)
+    location = serializers.CharField(max_length=20, required=False, allow_blank=True)
+
     class Meta:
         model = User
         fields = [
@@ -170,6 +175,17 @@ class UserCreateSerializer(serializers.ModelSerializer):
 
     def validate_allowed_modules(self, value):
         return normalize_allowed_modules(value)
+
+    def validate_role(self, value):
+        if not list_options.is_valid("role", value, current=self.instance.role if self.instance else ""):
+            raise serializers.ValidationError("This role is not in the list of roles.")
+        return value
+
+    def validate_location(self, value):
+        current = self.instance.location if self.instance else ""
+        if value and not list_options.is_valid("location", value, current=current):
+            raise serializers.ValidationError("This location is not in the list of locations.")
+        return value
 
     def validate_username(self, value):
         username = (value or "").strip()
@@ -239,6 +255,16 @@ class UserCreateSerializer(serializers.ModelSerializer):
             and "allowed_modules" not in attrs
         ):
             attrs["allowed_modules"] = []
+
+        # A role made in Lists & Options comes with its own modules.
+        if (
+            role
+            and (self.instance is None or role != self.instance.role)
+            and not attrs.get("allowed_modules")
+        ):
+            modules = list_options.role_modules(role)
+            if modules:
+                attrs["allowed_modules"] = modules
 
         request = self.context.get("request")
         actor = getattr(request, "user", None) if request else None

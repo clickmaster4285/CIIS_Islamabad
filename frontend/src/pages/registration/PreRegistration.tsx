@@ -16,6 +16,7 @@ import { PrintQROnSave } from "@/components/visitor/print-qr-on-save"
 import { ChevronLeft, ChevronRight, MoreHorizontal, Pencil, UserPlus, Trash2, Printer } from "lucide-react"
 import { Link, useNavigate } from "react-router-dom"
 import { ROUTES, getVisitorDetailPath } from "@/routes/config"
+import { formatClockTime, formatDayMonthYear } from "@/lib/format-datetime"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -70,24 +71,6 @@ type RegistrationEntry = {
   createdBy: string
 }
 
-function formatTime(value: string) {
-  if (!value) return "—"
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return "—"
-  return date.toLocaleTimeString("en-US", {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: true,
-  })
-}
-
-function formatDate(value: string) {
-  if (!value) return "—"
-  const d = new Date(value)
-  if (Number.isNaN(d.getTime())) return "—"
-  return d.toLocaleDateString(undefined, { day: "2-digit", month: "short", year: "numeric" })
-}
-
 function mapVisitorToRegistration(visitor: VisitorRecord & Record<string, unknown>): RegistrationEntry {
   const name = visitor.full_name || "Unknown Visitor"
   const mobile = visitor.phone ?? (visitor as Record<string, unknown>).mobile_number ?? ""
@@ -107,8 +90,8 @@ function mapVisitorToRegistration(visitor: VisitorRecord & Record<string, unknow
     type: "Pre-Registration",
     department: visitor.department_to_visit || "—",
     status,
-    time: formatTime(visitor.created_at),
-    date: formatDate(visitor.created_at),
+    time: formatClockTime(visitor.created_at),
+    date: formatDayMonthYear(visitor.created_at),
     cnic: cnic.trim() || "—",
     contact,
     visitPurpose: String(visitPurpose || "").trim() || "—",

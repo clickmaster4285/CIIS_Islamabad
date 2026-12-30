@@ -13,7 +13,7 @@ from rest_framework.serializers import ValidationError
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
-from django_filters.rest_framework import DjangoFilterBackend
+from django_filters.rest_framework import CharFilter, DjangoFilterBackend, FilterSet
 from django.db.models import Exists, OuterRef, Q
 
 logger = logging.getLogger(__name__)
@@ -42,6 +42,7 @@ from .permissions import (
     LOCATION_ADMIN_ROLE,
     IsGlobalAdmin,
 )
+from . import list_options
 from .module_catalog import SIDEBAR_MODULES
 from .serializers import (
     StaffCreateSerializer,
@@ -123,6 +124,8 @@ class LoginView(APIView):
                 except Exception:
                     logger.exception("Mobile session registration failed during login")
             token = issue_token(user)
+            # update(), not save(): a sign-in is not a change of the account that should sync to other servers.
+            User.objects.filter(pk=user.pk).update(last_login=timezone.now())
             try:
                 create_activity_log(user, request, "POST /api/auth/login (success)")
             except Exception:
@@ -154,6 +157,16 @@ class LoginView(APIView):
 # -----------------------------
 # User Views
 # -----------------------------
+class UserFilter(FilterSet):
+    # Text filters: the model's choices do not know roles and locations added in Lists & Options.
+    role = CharFilter()
+    location = CharFilter()
+
+    class Meta:
+        model = User
+        fields = ["role", "is_active", "location"]
+
+
 class UserViewSet(viewsets.ModelViewSet):
     """ViewSet for managing users separately from staff"""
     queryset = User.objects.filter(is_deleted=False)
@@ -161,7 +174,7 @@ class UserViewSet(viewsets.ModelViewSet):
     serializer_class = UserCreateSerializer
     filter_backends = [filters.SearchFilter, DjangoFilterBackend]
     search_fields = ["username", "email", "role", "full_name", "cnic", "employee_id"]
-    filterset_fields = ["role", "is_active", "location"]
+    filterset_class = UserFilter
 
     def get_queryset(self):
         qs = User.objects.filter(is_deleted=False)
@@ -514,8 +527,8 @@ class StaffViewSet(viewsets.ModelViewSet):
             )
         role = (request.data.get("role") or "").strip().upper() or infer_staff_role(staff)
         location = (request.data.get("location") or "").strip().upper() or infer_staff_location(staff) or ""
-        valid_roles = {code for code, _label in User.ROLE_CHOICES}
-        valid_locations = {code for code, _label in User.LOCATION_CHOICES}
+        valid_roles = list_options.labels("role")
+        valid_locations = list_options.labels("location")
         if role == "ADMIN":
             location = ""
         else:

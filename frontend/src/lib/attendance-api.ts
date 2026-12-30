@@ -1,4 +1,5 @@
 import { API_BASE_URL, getAuthHeaders, getAuthHeadersFormData } from "@/lib/api"
+import { parseApiList } from "@/lib/parse-api-list"
 
 export type AttendanceRecord = {
   id: number
@@ -54,11 +55,7 @@ export async function fetchAttendance(params?: {
   if (response.status === 401) throw new Error("Unauthorized")
   if (response.status === 403) throw new Error("You do not have permission to view attendance.")
   if (!response.ok) throw new Error(`Failed to load attendance (${response.status})`)
-  const data = await response.json()
-  if (Array.isArray(data)) return data
-  if (data && Array.isArray((data as { results?: AttendanceRecord[] }).results))
-    return (data as { results: AttendanceRecord[] }).results
-  return []
+  return parseApiList<AttendanceRecord>(await response.json())
 }
 
 export type AttendancePass = {

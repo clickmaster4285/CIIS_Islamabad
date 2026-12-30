@@ -81,11 +81,6 @@ export function getDashboardFeedCameras(
     .slice(0, maxFeeds)
 }
 
-/** @deprecated Use loadIntegrationCamerasFromApi */
-export async function loadIntegrationCameras(): Promise<IntegrationCamera[]> {
-  return loadIntegrationCamerasFromApi()
-}
-
 /** Notify other views that the camera list changed */
 export function notifyCamerasUpdated(): void {
   window.dispatchEvent(new Event("camera-integration-updated"))

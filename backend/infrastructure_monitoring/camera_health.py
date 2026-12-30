@@ -18,12 +18,14 @@ from .nvr_health import (
     _find_text,
     _format_uptime,
     _http_get,
+    _nvr_http_creds,
     _safe_float,
     _with_query,
     _tag,
     _truthy,
     fetch_hikvision_network,
     fetch_hikvision_system_health,
+    parse_hikvision_frame_rate,
 )
 
 logger = logging.getLogger(__name__)
@@ -69,21 +71,6 @@ def _parent_nvr(device) -> InfraDevice | None:
             .first()
         )
     return None
-
-
-def _nvr_http_creds(nvr: InfraDevice) -> tuple[str, str, str, int]:
-    ip = (nvr.ip_address or "").strip()
-    return ip, (nvr.username or "").strip(), nvr.password or "", int(nvr.onvif_port or 80)
-
-
-def _parse_frame_rate(raw: Any) -> float | None:
-    """Hikvision maxFrameRate is usually hundredths of fps (1200 → 12.0)."""
-    v = _safe_float(raw)
-    if v is None or v < 0:
-        return None
-    if v > 120:
-        return round(v / 100.0, 1)
-    return round(v, 1)
 
 
 def _fetch_nvr_channel(
@@ -223,7 +210,7 @@ def _fetch_nvr_channel(
         if sc == 200 and sb:
             try:
                 root = ET.fromstring(sb)
-                out["fps_configured"] = _parse_frame_rate(
+                out["fps_configured"] = parse_hikvision_frame_rate(
                     _find_text(root, "maxFrameRate", "frameRate")
                 )
                 out["video_codec"] = _find_text(root, "videoCodecType", "codecType")
@@ -300,7 +287,7 @@ def _probe_camera_isapi(
     if sc == 200 and sb:
         try:
             root = ET.fromstring(sb)
-            fps = _parse_frame_rate(_find_text(root, "maxFrameRate", "frameRate"))
+            fps = parse_hikvision_frame_rate(_find_text(root, "maxFrameRate", "frameRate"))
             if fps is not None:
                 out["fps_configured"] = fps
             out["video_codec"] = _find_text(root, "videoCodecType") or out.get("video_codec")

@@ -8,9 +8,9 @@ import {
   ReportInfoRow,
   ReportSignBox,
   dash,
-  formatDate,
   getQrCodeUrl,
 } from "@/components/seizure/official-report-print"
+import { formatReportDateTime } from "@/lib/format-datetime"
 
 interface DetentionMemoReportPrintProps {
   row: DetentionMemoApiRecord
@@ -69,7 +69,7 @@ export default function DetentionMemoReportPrint({
   const number = qrNumber || row.memoQrCodeNumber || row.referenceNumber || row.caseNo || row.id
   const sheetNo = row.referenceNumber || row.caseNo || "—"
   const generatedAt = new Date().toLocaleString()
-  const createdAt = formatDate(row.createdAt)
+  const createdAt = formatReportDateTime(row.createdAt)
   const totalPages = 2
   const pdfFilename = pdfFilenameFromCaseNo(row.caseNo || row.referenceNumber, row.id)
 
@@ -326,7 +326,7 @@ export default function DetentionMemoReportPrint({
                     <div key={entry.id} style={{ fontSize: 9.5 }}>
                       <strong>{entry.actionLabel || entry.action}</strong>
                       {entry.performedBy ? ` · ${entry.performedBy}` : ""}
-                      {entry.createdAt ? ` · ${formatDate(entry.createdAt)}` : ""}
+                      {entry.createdAt ? ` · ${formatReportDateTime(entry.createdAt)}` : ""}
                       {entry.message ? (
                         <div className="narrative" style={{ fontSize: 9 }}>
                           {entry.message}
