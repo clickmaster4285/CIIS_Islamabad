@@ -19,6 +19,9 @@ from users.permissions import can_view_all_staff, get_location_scope, is_global_
 from .models import LaneDeviceLog
 
 # A reader that was offline hands over up to two days of passes at once: those are not news.
+# The time of a pass comes from the reader's own clock, which can be wrong (32-34 minutes slow on
+# site), so "recent" is measured against the newest pass of the same reader, not the server clock.
+_OLDEST = timedelta(hours=2)
 _FRESH = timedelta(minutes=15)
 _LIMIT = 20
 
@@ -41,7 +44,7 @@ def _employee_passes(user, after: int) -> list[dict]:
     from users.models import Attendance, AttendanceSighting, Staff
 
     rows = AttendanceSighting.objects.filter(
-        pk__gt=after, source=AttendanceSighting.SOURCE_ACCESS, seen_at__gte=timezone.now() - _FRESH
+        pk__gt=after, source=AttendanceSighting.SOURCE_ACCESS, seen_at__gte=timezone.now() - _OLDEST
     ).select_related("staff")
     scope = get_location_scope(user)
     if scope and not (is_global_admin(user) or is_it_superadmin(user)):
@@ -81,7 +84,7 @@ def _employee_passes(user, after: int) -> list[dict]:
 def _unknown_passes(after: int) -> list[dict]:
     """Faces the machine let through that are not in Employees (written by apply_hikvision_face_events)."""
     rows = LaneDeviceLog.objects.filter(
-        pk__gt=after, source="device", level="warning", logged_at__gte=timezone.now() - _FRESH
+        pk__gt=after, source="device", level="warning", logged_at__gte=timezone.now() - _OLDEST
     ).select_related("device")
     return [
         {
@@ -96,6 +99,13 @@ def _unknown_passes(after: int) -> list[dict]:
         }
         for row in rows.order_by("-pk")[:_LIMIT]
     ]
+
+
+def _recent_per_reader(passes: list[dict]) -> list[dict]:
+    newest: dict = {}
+    for p in passes:
+        newest[p["place"]] = max(p["at"], newest.get(p["place"], p["at"]))
+    return sorted((p for p in passes if p["at"] >= newest[p["place"]] - _FRESH), key=lambda p: p["at"])
 
 
 class AccessPassFeedView(APIView):
@@ -117,5 +127,5 @@ class AccessPassFeedView(APIView):
                 passes += [p for p in _employee_passes(request.user, after_pass) if int(p["key"][5:]) <= last_pass]
             if last_log > after_log:
                 passes += [p for p in _unknown_passes(after_log) if int(p["key"][4:]) <= last_log]
-            passes.sort(key=lambda p: p["at"])
+            passes = _recent_per_reader(passes)
         return Response({"last_pass": last_pass, "last_log": last_log, "passes": passes})

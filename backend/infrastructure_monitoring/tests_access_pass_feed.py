@@ -73,6 +73,18 @@ class AccessPassFeedTests(TestCase):
         self.scan(1, ago=timedelta(hours=3))
         self.assertEqual(self.poll(start)["passes"], [])
 
+    def test_reader_with_a_slow_clock_still_notifies(self):
+        start = self.poll()
+        self.scan(1, ago=timedelta(minutes=34))
+        self.scan(2, who=99999, ago=timedelta(minutes=33))
+        self.assertEqual([p["event"] for p in self.poll(start)["passes"]], ["check_in", "unknown"])
+
+    def test_backlog_announces_only_the_last_passes_of_the_reader(self):
+        start = self.poll()
+        self.scan(1, ago=timedelta(minutes=90))
+        self.scan(2, ago=timedelta(minutes=34))
+        self.assertEqual(len(self.poll(start)["passes"]), 1)
+
     def test_who_may_see_it(self):
         self.assertEqual(APIClient().get(URL).status_code, 401)
         self.assertEqual(client_for("GUARD").get(URL).status_code, 403)
