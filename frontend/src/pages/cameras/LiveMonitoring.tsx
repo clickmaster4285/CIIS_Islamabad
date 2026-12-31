@@ -10,7 +10,7 @@ export default function LiveMonitoringPage() {
     <ModulePageLayout
       title="Live Monitoring"
       description="Real-time monitoring of cameras, alerts, and system status."
-      breadcrumbs={[{ label: "WMS" }, { label: "Live Monitoring" }]}
+      breadcrumbs={[{ label: "AI Monitoring" }, { label: "Live Monitoring" }]}
     >
       <div className="grid gap-6">
         <div className="grid gap-4 md:grid-cols-4">

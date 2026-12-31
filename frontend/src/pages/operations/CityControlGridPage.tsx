@@ -39,7 +39,7 @@ import {
   type CityStatus,
   type Connectivity,
 } from "@/data/city-control-grid-data"
-import { ROUTES } from "@/routes/config"
+import { MODULE_ON, ROUTES } from "@/routes/config"
 import { cn } from "@/lib/utils"
 
 const STATUS_COLOR: Record<CityStatus, string> = {
@@ -125,6 +125,8 @@ export default function CityControlGridPage() {
     }
   }, [])
 
+  const shownKpis = kpis.filter((k) => MODULE_ON.seizure || (k.id !== "seizures" && k.id !== "detentions"))
+
   const cities = useMemo(() => {
     const q = query.trim().toLowerCase()
     return rows.filter((c) => {
@@ -179,8 +181,8 @@ export default function CityControlGridPage() {
       </div>
 
       {/* KPI cards */}
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-5">
-        {kpis.map((kpi) => {
+      <div className={cn("grid grid-cols-2 gap-3", MODULE_ON.seizure ? "xl:grid-cols-5" : "sm:grid-cols-3")}>
+        {shownKpis.map((kpi) => {
           const tone = KPI_TONE[kpi.tone]
           const Icon = tone.Icon
           return (
@@ -226,8 +228,12 @@ export default function CityControlGridPage() {
                 <th className="px-3 py-2.5">Status</th>
                 <th className="px-3 py-2.5">Cameras</th>
                 <th className="px-3 py-2.5">AI Detections (24h)</th>
-                <th className="px-3 py-2.5">Seizures (30d)</th>
-                <th className="px-3 py-2.5">Detentions (30d)</th>
+                {MODULE_ON.seizure ? (
+                  <>
+                    <th className="px-3 py-2.5">Seizures (30d)</th>
+                    <th className="px-3 py-2.5">Detentions (30d)</th>
+                  </>
+                ) : null}
                 <th className="px-3 py-2.5">Last Sync</th>
                 <th className="px-3 py-2.5">Connectivity</th>
                 <th className="px-3 py-2.5">Actions</th>
@@ -283,16 +289,16 @@ export default function CityControlGridPage() {
                         color="#7552E8"
                       />
                     </td>
-                    <td className="px-3 py-2.5">
-                      <MetricCell label={String(row.seizures30d)} fill={row.bars.seizures} color="#FF4D59" />
-                    </td>
-                    <td className="px-3 py-2.5">
-                      <MetricCell
-                        label={String(row.detentions30d)}
-                        fill={row.bars.detentions}
-                        color="#FF9D2E"
-                      />
-                    </td>
+                    {MODULE_ON.seizure ? (
+                      <>
+                        <td className="px-3 py-2.5">
+                          <MetricCell label={String(row.seizures30d)} fill={row.bars.seizures} color="#FF4D59" />
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <MetricCell label={String(row.detentions30d)} fill={row.bars.detentions} color="#FF9D2E" />
+                        </td>
+                      </>
+                    ) : null}
                     <td className="px-3 py-2.5">
                       <p className="text-[12px] text-[#607DA5]">{row.lastSync}</p>
                       <p
@@ -470,7 +476,9 @@ export default function CityControlGridPage() {
                 icon: Headset,
                 tone: "bg-[#F5F3FF] text-[#7C3AED]",
               },
-            ].map((action) => {
+            ]
+              .filter((action) => MODULE_ON.seizure || action.href !== ROUTES.SEIZURE_MANAGEMENT)
+              .map((action) => {
               const Icon = action.icon
               return (
                 <Link

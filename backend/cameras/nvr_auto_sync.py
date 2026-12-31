@@ -4,6 +4,8 @@ NVR auto-sync: keep saved cameras in step with every NVR, without pressing "Fetc
 Every NVR_AUTO_SYNC_SEC (default 60) the leader process reads each active NVR's channel list:
 
 - a channel that is new on the NVR -> a Camera is added (every AI service, as "Fetch cameras");
+- a camera carries the name its channel has on the NVR; renaming it there renames it here
+  (names alone are read again every NVR_NAME_SYNC_SEC, default 5);
 - a camera moved to another NVR or channel -> its saved record follows it (same id, history);
 - a saved camera whose channel is gone from the NVR -> switched off (is_active=False, so the
   NVR's camera count matches the NVR; history is kept) + an admin alert "Removed from NVR ...".
@@ -21,6 +23,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 
 from django.conf import settings
 from django.db import close_old_connections
@@ -45,6 +48,10 @@ def is_nvr_sync_reason(reason: str) -> bool:
 
 def _interval_sec() -> float:
     return max(15.0, float(getattr(settings, "NVR_AUTO_SYNC_SEC", 60)))
+
+
+def _name_interval_sec() -> float:
+    return max(2.0, float(getattr(settings, "NVR_NAME_SYNC_SEC", 5)))
 
 
 def _removed_checks() -> int:
@@ -172,38 +179,74 @@ def sync_once() -> dict[str, int]:
 
     now = timezone.now()
     read_channels = cached_channel_reader()
-    totals = {"added": 0, "moved": 0, "opened": 0, "closed": 0, "retired": 0, "restored": 0, "unreadable": 0}
+    totals = {"added": 0, "moved": 0, "renamed": 0, "opened": 0, "closed": 0, "retired": 0, "restored": 0, "unreadable": 0}
     for nvr in Nvr.objects.filter(is_active=True, site__is_active=True).select_related("site").order_by("id"):
         if read_channels(nvr) is None:
             totals["unreadable"] += 1
             continue  # never remove cameras on a failed read
         try:
-            result = sync_nvr_cameras(nvr, read_channels=read_channels)
+            result = sync_nvr_cameras(nvr, read_channels=read_channels, update_names=True)
         except NvrDiscoveryError:
             totals["unreadable"] += 1
             continue
         totals["added"] += len(result["created"])
         totals["moved"] += len(result["moved"])
+        totals["renamed"] += len(result["updated_channels"])
         for cam in result["created"]:
             logger.info("[nvr-sync] added %s from %s channel %s", cam.name, nvr.name, cam.channel)
         counts = _check_nvr_cameras(nvr, result["discovered"], now)
         for key in ("opened", "closed", "retired", "restored"):
             totals[key] += counts[key]
-    if any(totals[k] for k in ("added", "moved", "opened", "closed", "retired", "restored")):
+    if any(totals[k] for k in ("added", "moved", "renamed", "opened", "closed", "retired", "restored")):
         _notify()
     return totals
 
 
+def refresh_names() -> int:
+    """Copy camera names from every NVR and change nothing else. Returns how many changed."""
+    from cameras.models import Camera, Nvr
+    from cameras.nvr_discovery import (
+        NvrDiscoveryError,
+        _clean_ip,
+        _take_nvr_name,
+        discover_nvr_channels,
+        logical_channel,
+    )
+
+    renamed = 0
+    for nvr in Nvr.objects.filter(is_active=True, site__is_active=True).select_related("site"):
+        try:
+            by_channel = {row["channel"]: row for row in discover_nvr_channels(nvr)}
+        except NvrDiscoveryError:
+            continue
+        for cam in Camera.objects.filter(nvr=nvr, is_active=True):
+            row = by_channel.get(logical_channel(cam.channel))
+            if row is None:
+                continue
+            ip = _clean_ip(row.get("ip"))
+            if cam.device_ip and ip and ip != cam.device_ip:
+                continue  # another camera is on this channel now: the full pass sorts that out
+            renamed += int(_take_nvr_name(cam, row))
+    if renamed:
+        _notify()
+    return renamed
+
+
 def _loop() -> None:
+    next_full = 0.0
     while not _stop.is_set():
         try:
             close_old_connections()
-            sync_once()
+            if time.monotonic() >= next_full:
+                next_full = time.monotonic() + _interval_sec()
+                sync_once()
+            else:
+                refresh_names()
         except Exception:  # noqa: BLE001 - keep watching
             logger.exception("[nvr-sync] pass failed")
         finally:
             close_old_connections()
-        _stop.wait(_interval_sec())
+        _stop.wait(_name_interval_sec())
 
 
 def start_nvr_auto_sync() -> bool:

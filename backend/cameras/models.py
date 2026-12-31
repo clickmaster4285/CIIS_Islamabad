@@ -417,3 +417,16 @@ class CameraOfflineAlert(models.Model):
     def __str__(self) -> str:
         state = "offline" if self.is_open else "recovered"
         return f"{self.camera_id} {state} since {self.went_offline_at:%Y-%m-%d %H:%M}"
+
+
+class DashboardCameraLayout(models.Model):
+    """The camera grid one user set up on the main dashboard."""
+
+    user = models.OneToOneField("users.User", on_delete=models.CASCADE, related_name="dashboard_camera_layout")
+    size = models.PositiveSmallIntegerField(default=2, help_text="2 = a 2x2 grid")
+    # Camera id or null per tile, row by row. Tiles beyond the current size are kept for a larger grid.
+    slots = models.JSONField(default=list, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self) -> str:
+        return f"Dashboard cameras of user {self.user_id} ({self.size}x{self.size})"

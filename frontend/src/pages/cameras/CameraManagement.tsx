@@ -1239,7 +1239,7 @@ export default function CameraManagementPage() {
     <ModulePageLayout
       title="Camera Management"
       description="Manage sites, NVRs, and camera channels. Streams are generated dynamically from NVR credentials."
-      breadcrumbs={[{ label: "WMS" }, { label: "Camera Management" }]}
+      breadcrumbs={[{ label: "AI Monitoring" }, { label: "Camera Management" }]}
     >
       <CameraManagementContent />
     </ModulePageLayout>

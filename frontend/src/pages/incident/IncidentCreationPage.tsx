@@ -15,7 +15,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Badge } from "@/components/ui/badge"
-import { ROUTES } from "@/routes/config"
+import { MODULE_ON, ROUTES } from "@/routes/config"
 import { useToast } from "@/hooks/use-toast"
 
 const incidentTypes = [
@@ -32,7 +32,7 @@ const incidentTypes = [
   "Intellectual Property Violation",
   "Sanctions Violation",
   "Customs Offense",
-  "Warehouse Theft",
+  ...(MODULE_ON.warehouse ? ["Warehouse Theft"] : []),
   "Container Tampering",
   "Human Trafficking",
   "Drug Trafficking",
@@ -346,16 +346,18 @@ export default function IncidentCreationPage() {
               </div>
             </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="seizureDetails">Seizure Details (if applicable)</Label>
-              <Textarea
-                id="seizureDetails"
-                placeholder="Details of any goods seized, quantities, estimated value, etc."
-                value={formData.seizureDetails}
-                onChange={(e) => handleInputChange("seizureDetails", e.target.value)}
-                rows={3}
-              />
-            </div>
+            {MODULE_ON.seizure ? (
+              <div className="space-y-2">
+                <Label htmlFor="seizureDetails">Seizure Details (if applicable)</Label>
+                <Textarea
+                  id="seizureDetails"
+                  placeholder="Details of any goods seized, quantities, estimated value, etc."
+                  value={formData.seizureDetails}
+                  onChange={(e) => handleInputChange("seizureDetails", e.target.value)}
+                  rows={3}
+                />
+              </div>
+            ) : null}
 
             <div className="space-y-2">
               <Label htmlFor="fbrReferenceNumber">FBR Reference Number</Label>

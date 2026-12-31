@@ -1,4 +1,5 @@
 import { useState } from "react"
+import { MODULE_ON } from "@/routes/config"
 import {
   Bar,
   BarChart,
@@ -56,22 +57,24 @@ export function ChartsSection({ cityId }: { cityId: string }) {
         </Card>
       </div>
 
-      <Card title="Seizures, detentions & visitors per day">
-        <div className="h-[240px]">
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={data.ops}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#E8F0FA" />
-              <XAxis dataKey="day" tick={axis} minTickGap={8} />
-              <YAxis tick={axis} allowDecimals={false} />
-              <Tooltip />
-              <Legend wrapperStyle={{ fontSize: 11 }} />
-              <Bar dataKey="seizures" name="Seizures" fill="#FF4D59" radius={[3, 3, 0, 0]} />
-              <Bar dataKey="detentions" name="Detentions" fill="#FF9D2E" radius={[3, 3, 0, 0]} />
-              <Bar dataKey="visitors" name="Visitors" fill="#12A66A" radius={[3, 3, 0, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
-      </Card>
+      {MODULE_ON.seizure ? (
+        <Card title="Seizures, detentions & visitors per day">
+          <div className="h-[240px]">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={data.ops}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#E8F0FA" />
+                <XAxis dataKey="day" tick={axis} minTickGap={8} />
+                <YAxis tick={axis} allowDecimals={false} />
+                <Tooltip />
+                <Legend wrapperStyle={{ fontSize: 11 }} />
+                {MODULE_ON.seizure ? <Bar dataKey="seizures" name="Seizures" fill="#FF4D59" radius={[3, 3, 0, 0]} /> : null}
+                {MODULE_ON.seizure ? <Bar dataKey="detentions" name="Detentions" fill="#FF9D2E" radius={[3, 3, 0, 0]} /> : null}
+                {MODULE_ON.visitor ? <Bar dataKey="visitors" name="Visitors" fill="#12A66A" radius={[3, 3, 0, 0]} /> : null}
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </Card>
+      ) : null}
 
       <Card title={`All cities compared (${data.range_label.toLowerCase()})`}>
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
@@ -83,8 +86,9 @@ export function ChartsSection({ cityId }: { cityId: string }) {
                 <YAxis tick={axis} allowDecimals={false} />
                 <Tooltip />
                 <Legend wrapperStyle={{ fontSize: 11 }} />
-                <Bar dataKey="seizures" name="Seizures" fill="#FF4D59" radius={[3, 3, 0, 0]} />
-                <Bar dataKey="detentions" name="Detentions" fill="#FF9D2E" radius={[3, 3, 0, 0]} />
+                {MODULE_ON.seizure ? <Bar dataKey="seizures" name="Seizures" fill="#FF4D59" radius={[3, 3, 0, 0]} /> : null}
+                {MODULE_ON.seizure ? <Bar dataKey="detentions" name="Detentions" fill="#FF9D2E" radius={[3, 3, 0, 0]} /> : null}
+                {MODULE_ON.seizure ? null : <Bar dataKey="detections" name="AI detections" fill="#7552E8" radius={[3, 3, 0, 0]} />}
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -96,8 +100,8 @@ export function ChartsSection({ cityId }: { cityId: string }) {
                   <th className="py-2 pr-2 font-semibold">Status</th>
                   <th className="py-2 pr-2 text-right font-semibold">Cameras</th>
                   <th className="py-2 pr-2 text-right font-semibold">AI</th>
-                  <th className="py-2 pr-2 text-right font-semibold">Seizures</th>
-                  <th className="py-2 text-right font-semibold">Detentions</th>
+                  {MODULE_ON.seizure ? <th className="py-2 pr-2 text-right font-semibold">Seizures</th> : null}
+                  {MODULE_ON.seizure ? <th className="py-2 text-right font-semibold">Detentions</th> : null}
                 </tr>
               </thead>
               <tbody>
@@ -119,8 +123,12 @@ export function ChartsSection({ cityId }: { cityId: string }) {
                       {c.cameras_online}/{c.cameras_total}
                     </td>
                     <td className="py-2 pr-2 text-right tabular-nums text-[#102C55]">{c.detections.toLocaleString()}</td>
-                    <td className="py-2 pr-2 text-right tabular-nums text-[#102C55]">{c.seizures}</td>
-                    <td className="py-2 text-right tabular-nums text-[#102C55]">{c.detentions}</td>
+                    {MODULE_ON.seizure ? (
+                      <>
+                        <td className="py-2 pr-2 text-right tabular-nums text-[#102C55]">{c.seizures}</td>
+                        <td className="py-2 text-right tabular-nums text-[#102C55]">{c.detentions}</td>
+                      </>
+                    ) : null}
                   </tr>
                 ))}
               </tbody>

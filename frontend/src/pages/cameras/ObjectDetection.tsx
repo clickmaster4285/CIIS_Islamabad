@@ -542,7 +542,7 @@ export default function ObjectDetectionPage() {
     <ModulePageLayout
       title="Object Detection"
       description="YOLO detection log across all cameras — search and filter the full database."
-      breadcrumbs={[{ label: "WMS" }, { label: "Object Detection" }]}
+      breadcrumbs={[{ label: "AI Monitoring" }, { label: "Object Detection" }]}
     >
       <div className="grid gap-6">
         <MlSystemStatus />

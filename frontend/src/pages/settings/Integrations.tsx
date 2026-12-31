@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button"
 import { getStoredUser } from "@/lib/auth"
 import { isPathAllowedForRole } from "@/lib/role-access"
 import { useSystemInfo, type ConnectionKey, type ConnectionState } from "@/lib/system-info-api"
-import { ROUTES } from "@/routes/config"
+import { MODULE_ON, ROUTES } from "@/routes/config"
 
 const ITEMS: Record<ConnectionKey, { name: string; desc: string; icon: LucideIcon; href: string }> = {
   nvr: { name: "Cameras & NVRs", desc: "Live video and recordings", icon: Video, href: ROUTES.INFRASTRUCTURE_NVRS },
@@ -29,7 +29,7 @@ const STATE: Record<ConnectionState, { label: string; tone: Tone }> = {
 }
 
 const NOT_AVAILABLE = [
-  { name: "ERP (SAP / Oracle)", desc: "Inventory sync" },
+  ...(MODULE_ON.warehouse ? [{ name: "ERP (SAP / Oracle)", desc: "Inventory sync" }] : []),
   { name: "FBR / Customs portal", desc: "Clearance data" },
   { name: "Email (SMTP)", desc: "Notification emails" },
   { name: "SMS gateway", desc: "Text message alerts" },

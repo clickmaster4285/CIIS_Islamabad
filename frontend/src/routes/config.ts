@@ -750,6 +750,24 @@ function findNav(label: string): NavItem | NavGroup | undefined {
 }
 
 /**
+ * Which optional modules are in the sidebar. Pages use this to leave out the numbers, cards and
+ * links of a module that is commented out of ALL_NAV_ITEMS; uncommenting it brings them back.
+ */
+export const MODULE_ON = {
+  visitor: Boolean(findNav("Visitor Management")),
+  warehouse: Boolean(findNav("Warehouse Management")),
+  seizure: Boolean(findNav("Seizure Management")),
+}
+
+/** Role menus of these names belong to an optional module. */
+const ROLE_MENU_ON: Record<string, boolean> = {
+  "Visitor Management": MODULE_ON.visitor,
+  "Visitor Management Overview": MODULE_ON.visitor,
+  "Vehicle Management": MODULE_ON.visitor,
+  "Warehouse Management": MODULE_ON.warehouse,
+}
+
+/**
  * Drop modules that are commented out of ALL_NAV_ITEMS, then drop sections left empty.
  * Modules are matched by label (not position) so commenting one out never shifts the others.
  */
@@ -759,7 +777,8 @@ function presentSections(
   return sections
     .map((section) => ({
       title: section.title,
-      items: section.items.filter((item): item is NavItem | NavGroup => item !== undefined),
+      items: section.items.filter((item): item is NavItem | NavGroup => item !== undefined && ROLE_MENU_ON[item.label] !== false
+      ),
     }))
     .filter((section) => section.items.length > 0)
 }
@@ -917,20 +936,20 @@ export const WAREHOUSE_SUPERINTENDENT_NAV_SECTIONS: NavSection[] = presentSectio
   { title: "System", items: [{ label: "Logs", href: ROUTES.LOGS }] },
 ])
 
-export const WAREHOUSE_IN_CHARGE_NAV_SECTIONS: NavSection[] = [
+export const WAREHOUSE_IN_CHARGE_NAV_SECTIONS: NavSection[] = presentSections([
   { title: "Warehouse Management", items: [WAREHOUSE_IN_CHARGE_WAREHOUSE_NAV] },
   { title: "Vehicle Management", items: [VEHICLE_MANAGEMENT_NAV] },
   { title: "Incident Management", items: [INCIDENT_MANAGEMENT_NAV] },
-]
+])
 
 export const EXAMINATION_OFFICER_NAV_SECTIONS: NavSection[] = presentSections([
   { title: "Warehouse Management", items: [EXAMINATION_OFFICER_WAREHOUSE_NAV] },
   { title: "Seizure Management", items: [SEIZURE_MANAGEMENT_NAV] },
 ])
 
-export const STOCK_CONTROLLER_NAV_SECTIONS: NavSection[] = [
+export const STOCK_CONTROLLER_NAV_SECTIONS: NavSection[] = presentSections([
   { title: "Warehouse Management", items: [STOCK_CONTROLLER_WAREHOUSE_NAV] },
-]
+])
 
 export const AUDITOR_NAV_SECTIONS: NavSection[] = presentSections([
   { title: "Visitor Management", items: [VISITOR_OVERVIEW_NAV] },

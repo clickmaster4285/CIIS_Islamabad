@@ -1,6 +1,7 @@
 "use client"
 
 import { useState } from "react"
+import { MODULE_ON } from "@/routes/config"
 import { 
   FileText, 
   Download, 
@@ -171,7 +172,7 @@ export default function ReportsPage() {
     { id: "6", name: "Person Flow Analysis", category: "Gate Analytics", lastRun: "Today, 06:00", schedule: "Hourly", format: "HTML", size: "5.3 MB" },
     { id: "7", name: "Gate Occupancy Report", category: "Gate Analytics", lastRun: "Yesterday", schedule: "Daily", format: "Excel", size: "2.7 MB" },
     { id: "8", name: "Inventory Valuation", category: "WMS", lastRun: "Yesterday", schedule: "Weekly", format: "PDF", size: "3.5 MB" },
-  ]
+  ].filter((r) => (r.category !== "VMS" || MODULE_ON.visitor) && (r.category !== "WMS" || MODULE_ON.warehouse)) as ReportTemplate[]
 
   const filteredReports = reportTemplates.filter(report => {
     const matchesSearch = report.name.toLowerCase().includes(searchTerm.toLowerCase()) ||

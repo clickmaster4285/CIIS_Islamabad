@@ -1,5 +1,5 @@
 import { listLabel } from "@/lib/lists"
-import { ROUTES, getModuleLabelForPath } from "@/routes/config"
+import { MODULE_ON, ROUTES, getModuleLabelForPath, getSidebarModuleCatalog } from "@/routes/config"
 
 const SEIZURE_MGMT_EXACT_PATHS = [
   ROUTES.SEIZURE_MANAGEMENT,
@@ -620,14 +620,15 @@ export function getHomeRouteForRole(
 
   const modules = (allowedModules ?? []).map((m) => m.trim()).filter(Boolean)
   if (modules.length > 0) {
+    const shown = new Set(getSidebarModuleCatalog().map((m) => m.key))
     for (const label of modules) {
       const home = MODULE_HOME_BY_LABEL[label]
-      if (home) return home
+      if (home && shown.has(label)) return home
     }
   }
 
   // Role defaults when Super Admin has not assigned custom modules.
-  if (normalized === "GUARD") return ROUTES.GUARD_RECEPTION_PANEL
+  if (normalized === "GUARD") return MODULE_ON.visitor ? ROUTES.GUARD_RECEPTION_PANEL : ROUTES.INCIDENT_CREATION
   if (normalized === "RECEPTIONIST") return ROUTES.VISITOR_MANAGEMENT_OVERVIEW
   if (normalized === "HR") return ROUTES.HR_DASHBOARD
   if (

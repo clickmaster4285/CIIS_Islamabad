@@ -16,7 +16,7 @@ from django.utils import timezone
 
 from config.db import release_db
 
-from .lane_devices import _auth, device_base_urls, save_new_scans
+from .lane_devices import _auth, device_base_urls, record_lane_log, save_new_scans
 from .models import LaneDevice, LaneRole
 
 logger = logging.getLogger(__name__)
@@ -24,6 +24,7 @@ logger = logging.getLogger(__name__)
 _INTERVAL_SEC = 0.4
 _RETRY_SEC = 3
 _RECHECK_SEC = 30
+_LOST_AFTER_SEC = 10  # shorter breaks are not written to the log
 _TIMEOUT = (4, 8)
 _threads: dict[int, threading.Thread] = {}
 
@@ -104,6 +105,9 @@ class ReaderWatch:
 def _watch(device_pk: int, stop: threading.Event) -> None:
     import time
 
+    answered = time.monotonic()
+    lost = False
+
     while not stop.is_set():
         try:
             device = watched_devices().filter(pk=device_pk).first()
@@ -115,6 +119,12 @@ def _watch(device_pk: int, stop: threading.Event) -> None:
             while not stop.is_set():
                 if watch.step():
                     release_db()
+                if lost:
+                    away = round(time.monotonic() - answered)
+                    record_lane_log(device, f"Connection is back after {away // 60} min {away % 60} s.")
+                    release_db()
+                    lost = False
+                answered = time.monotonic()
                 if time.monotonic() > until:
                     current = watched_devices().filter(pk=device_pk).first()
                     release_db()
@@ -128,7 +138,11 @@ def _watch(device_pk: int, stop: threading.Event) -> None:
             logger.warning("Reader %s refused the username or password", device_pk)
             stop.wait(60)
         except (requests.RequestException, ValueError):
-            stop.wait(_RETRY_SEC)  # offline: the readers drop off the network now and then
+            # Offline: the readers drop off the network now and then. Their log shows when.
+            if not lost and time.monotonic() - answered > _LOST_AFTER_SEC:
+                lost = True
+                record_lane_log(device, "Connection lost: the machine does not answer on the network.", level="error")
+            stop.wait(_RETRY_SEC)
         except Exception:
             logger.exception("Reader watch failed for %s", device_pk)
             stop.wait(_RETRY_SEC)

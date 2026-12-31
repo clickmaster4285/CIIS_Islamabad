@@ -49,7 +49,7 @@ import {
   type CityDetectionType,
   type CityStatus,
 } from "@/data/city-control-grid-data"
-import { ROUTES } from "@/routes/config"
+import { MODULE_ON, ROUTES } from "@/routes/config"
 import { cn } from "@/lib/utils"
 
 const STATUS_COLOR: Record<CityStatus, string> = {
@@ -69,6 +69,12 @@ const NAV_ITEMS = [
 ] as const
 
 type NavId = (typeof NAV_ITEMS)[number]["id"]
+
+/** Sections of modules that are not in the sidebar are left out. */
+const NAV_ON: Partial<Record<NavId, boolean>> = {
+  seizures: MODULE_ON.seizure,
+  customs: MODULE_ON.warehouse || MODULE_ON.visitor,
+}
 
 function detectionIcon(type: CityDetectionType) {
   if (type === "Person") return <UserRound className="h-3.5 w-3.5 text-[#7552E8]" />
@@ -126,10 +132,12 @@ function CityPickerCard({
           <AlertTriangle className="h-3 w-3" />
           {city.aiDetections24h}
         </p>
-        <p className="flex items-center gap-1.5">
-          <Shield className="h-3 w-3" />
-          {city.seizures30d}
-        </p>
+        {MODULE_ON.seizure ? (
+          <p className="flex items-center gap-1.5">
+            <Shield className="h-3 w-3" />
+            {city.seizures30d}
+          </p>
+        ) : null}
         <p className="flex items-center gap-1.5">
           <Users className="h-3 w-3" />
           {extras.staffOnline}/{extras.staffTotal}
@@ -287,7 +295,7 @@ export default function CityControlSummaryPage() {
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[200px_minmax(0,1fr)]">
         <aside className="h-fit rounded-[10px] border border-[#D9E6F5] bg-white p-2">
           <nav className="space-y-0.5">
-            {NAV_ITEMS.map((item) => {
+            {NAV_ITEMS.filter((item) => NAV_ON[item.id] !== false).map((item) => {
               const Icon = item.icon
               const active = section === item.id
               return (
@@ -312,7 +320,7 @@ export default function CityControlSummaryPage() {
 
         <div className="min-w-0 space-y-4">
           {/* KPI row */}
-          <div className="grid grid-cols-2 gap-3 xl:grid-cols-5">
+          <div className={cn("grid grid-cols-2 gap-3", MODULE_ON.seizure ? "xl:grid-cols-5" : "sm:grid-cols-3")}>
             <div className="rounded-[10px] border border-[#BFDBFE] bg-white p-3">
               <div className="flex items-start justify-between">
                 <p className="text-[12px] font-medium text-[#607DA5]">Total Cameras</p>
@@ -345,39 +353,43 @@ export default function CityControlSummaryPage() {
               <p className="mt-1 text-[11px] text-[#607DA5]">People detected</p>
             </div>
 
-            <div className="rounded-[10px] border border-[#FECACA] bg-white p-3">
-              <div className="flex items-start justify-between">
-                <p className="text-[12px] font-medium text-[#607DA5]">Seizures (30d)</p>
-                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#FEF2F2]">
-                  <Shield className="h-4 w-4 text-[#EF4444]" />
+            {MODULE_ON.seizure ? (
+              <>
+                <div className="rounded-[10px] border border-[#FECACA] bg-white p-3">
+                  <div className="flex items-start justify-between">
+                    <p className="text-[12px] font-medium text-[#607DA5]">Seizures (30d)</p>
+                    <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#FEF2F2]">
+                      <Shield className="h-4 w-4 text-[#EF4444]" />
+                    </div>
+                  </div>
+                  <div className="mt-1 flex items-end gap-2">
+                    <p className="text-[24px] font-bold text-[#102C55]">{city.seizures30d}</p>
+                    <span className="mb-1 inline-flex items-center gap-0.5 text-[11px] font-semibold text-[#12A66A]">
+                      <ArrowUpRight className="h-3 w-3" />
+                      {extras.seizureDelta}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-[11px] text-[#607DA5]">Local city records</p>
                 </div>
-              </div>
-              <div className="mt-1 flex items-end gap-2">
-                <p className="text-[24px] font-bold text-[#102C55]">{city.seizures30d}</p>
-                <span className="mb-1 inline-flex items-center gap-0.5 text-[11px] font-semibold text-[#12A66A]">
-                  <ArrowUpRight className="h-3 w-3" />
-                  {extras.seizureDelta}
-                </span>
-              </div>
-              <p className="mt-1 text-[11px] text-[#607DA5]">Local city records</p>
-            </div>
 
-            <div className="rounded-[10px] border border-[#FED7AA] bg-white p-3">
-              <div className="flex items-start justify-between">
-                <p className="text-[12px] font-medium text-[#607DA5]">Detentions (30d)</p>
-                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#FFF7ED]">
-                  <UserRound className="h-4 w-4 text-[#F59E0B]" />
+                <div className="rounded-[10px] border border-[#FED7AA] bg-white p-3">
+                  <div className="flex items-start justify-between">
+                    <p className="text-[12px] font-medium text-[#607DA5]">Detentions (30d)</p>
+                    <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#FFF7ED]">
+                      <UserRound className="h-4 w-4 text-[#F59E0B]" />
+                    </div>
+                  </div>
+                  <div className="mt-1 flex items-end gap-2">
+                    <p className="text-[24px] font-bold text-[#102C55]">{city.detentions30d}</p>
+                    <span className="mb-1 inline-flex items-center gap-0.5 text-[11px] font-semibold text-[#12A66A]">
+                      <ArrowUpRight className="h-3 w-3" />
+                      {extras.detentionDelta}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-[11px] text-[#607DA5]">Local city records</p>
                 </div>
-              </div>
-              <div className="mt-1 flex items-end gap-2">
-                <p className="text-[24px] font-bold text-[#102C55]">{city.detentions30d}</p>
-                <span className="mb-1 inline-flex items-center gap-0.5 text-[11px] font-semibold text-[#12A66A]">
-                  <ArrowUpRight className="h-3 w-3" />
-                  {extras.detentionDelta}
-                </span>
-              </div>
-              <p className="mt-1 text-[11px] text-[#607DA5]">Local city records</p>
-            </div>
+              </>
+            ) : null}
 
             <div className="rounded-[10px] border border-[#A7F3D0] bg-white p-3">
               <div className="flex items-start justify-between">
@@ -505,7 +517,7 @@ export default function CityControlSummaryPage() {
           </div>
 
           {/* Charts + reports */}
-          <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
+          <div className={cn("grid grid-cols-1 gap-4", MODULE_ON.seizure ? "xl:grid-cols-3" : "xl:grid-cols-2")}>
             <div className="rounded-[10px] border border-[#D9E6F5] bg-white p-4 xl:col-span-1">
               <h3 className="text-[14px] font-semibold text-[#102C55]">Detections Trend (Last 7 Days)</h3>
               <div className="mt-3 h-[220px]">
@@ -522,22 +534,24 @@ export default function CityControlSummaryPage() {
               </div>
             </div>
 
-            <div className="rounded-[10px] border border-[#D9E6F5] bg-white p-4">
-              <h3 className="text-[14px] font-semibold text-[#102C55]">Seizures & Detentions (Last 7 Days)</h3>
-              <div className="mt-3 h-[220px]">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={extras.opsBars}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#E8F0FA" />
-                    <XAxis dataKey="day" tick={{ fontSize: 11, fill: "#607DA5" }} />
-                    <YAxis tick={{ fontSize: 11, fill: "#607DA5" }} />
-                    <Tooltip />
-                    <Legend wrapperStyle={{ fontSize: 11 }} />
-                    <Bar dataKey="seizures" fill="#FF4D59" radius={[3, 3, 0, 0]} />
-                    <Bar dataKey="detentions" fill="#FF9D2E" radius={[3, 3, 0, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
+            {MODULE_ON.seizure ? (
+              <div className="rounded-[10px] border border-[#D9E6F5] bg-white p-4">
+                <h3 className="text-[14px] font-semibold text-[#102C55]">Seizures & Detentions (Last 7 Days)</h3>
+                <div className="mt-3 h-[220px]">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={extras.opsBars}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#E8F0FA" />
+                      <XAxis dataKey="day" tick={{ fontSize: 11, fill: "#607DA5" }} />
+                      <YAxis tick={{ fontSize: 11, fill: "#607DA5" }} />
+                      <Tooltip />
+                      <Legend wrapperStyle={{ fontSize: 11 }} />
+                      <Bar dataKey="seizures" fill="#FF4D59" radius={[3, 3, 0, 0]} />
+                      <Bar dataKey="detentions" fill="#FF9D2E" radius={[3, 3, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
               </div>
-            </div>
+            ) : null}
 
             <div className="rounded-[10px] border border-[#D9E6F5] bg-white p-4">
               <h3 className="text-[14px] font-semibold text-[#102C55]">History & Reports</h3>
@@ -553,7 +567,7 @@ export default function CityControlSummaryPage() {
           {/* Footer disclaimer */}
           <div className="rounded-[10px] border border-[#BFDBFE] bg-[#EFF6FF] px-4 py-3 text-[12px] leading-relaxed text-[#355D8A]">
             <strong className="text-[#102C55]">Federated read-only view.</strong> Each city owns its operational
-            database. HQ pulls live summary totals (cameras, seizures, detentions, staff, AI) from that city’s Django
+            database. HQ pulls live summary totals (cameras, staff, AI) from that city’s Django
             when connected. Offline cities show last-known snapshots and are never labeled as live. Sensitive case
             details are not copied into the HQ database.
           </div>

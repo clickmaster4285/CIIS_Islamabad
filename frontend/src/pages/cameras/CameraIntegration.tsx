@@ -8,7 +8,7 @@ export default function CameraIntegrationPage() {
     <ModulePageLayout
       title="Camera Integration"
       description="Connect CCTV cameras — all data stored in the database."
-      breadcrumbs={[{ label: "WMS" }, { label: "Camera Integration" }]}
+      breadcrumbs={[{ label: "AI Monitoring" }, { label: "Camera Integration" }]}
     >
       <CameraManagementContent viewBasePath={ROUTES.CAMERA_INTEGRATION} />
     </ModulePageLayout>

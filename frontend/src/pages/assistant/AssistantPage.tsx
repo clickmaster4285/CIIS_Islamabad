@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react"
+import { MODULE_ON } from "@/routes/config"
 import { Link, useSearchParams } from "react-router-dom"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import {
@@ -56,12 +57,12 @@ const TOOL_LABELS: Record<string, string> = {
 }
 
 const SUGGESTIONS = [
-  "How many detention memos are there by detention type?",
+  ...(MODULE_ON.seizure ? ["How many detention memos are there by detention type?"] : ["Who came in late today?"]),
   "Generate a PDF report of detections in the last 7 days grouped by class",
-  "Show pending note sheets and who prepared them",
+  ...(MODULE_ON.seizure ? ["Show pending note sheets and who prepared them"] : []),
   "Find staff member Muhamad Ijaz",
   "Which cameras have unresolved health alerts?",
-  "Approve note sheet NS-REG-056",
+  ...(MODULE_ON.seizure ? ["Approve note sheet NS-REG-056"] : []),
 ]
 
 const THINKING_HINTS = ["Planning", "Searching CIIS records", "Checking results", "Writing the answer"]
@@ -396,7 +397,7 @@ export default function AssistantPage() {
                 </div>
                 <h1 className="text-xl font-semibold text-slate-900">How can I help, Officer?</h1>
                 <p className="mx-auto mt-1 max-w-lg text-sm text-slate-500">
-                  Ask about cameras, detections, cases, staff, visitors or infrastructure — misspellings are fine. I can
+                  Ask about cameras, detections, staff, attendance or infrastructure — misspellings are fine. I can
                   also approve, update and create records (you confirm every change) and build PDF / Excel reports.
                 </p>
                 <div className="mx-auto mt-6 grid max-w-2xl gap-2 sm:grid-cols-2">

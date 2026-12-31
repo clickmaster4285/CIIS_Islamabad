@@ -49,6 +49,30 @@ class NvrAutoSyncTests(TestCase):
         self.assertEqual(out["added"], 1)
         self.assertTrue(Camera.objects.filter(nvr=self.nvr3, channel=5, device_ip="10.1.0.146").exists())
 
+    def test_camera_carries_the_name_set_on_the_nvr(self):
+        cam = Camera.objects.get(device_ip="10.1.0.101")
+        row = self.layout[self.nvr2.pk][0]
+        for on_nvr, expected, renamed in (("6W-03", "6W-03", 1), ("6W-03", "6W-03", 0), ("Channel 6", "6W-03", 0)):
+            row["name"] = on_nvr  # "Channel 6": the NVR gave no name
+            with mock.patch.object(Camera, "save") as save:
+                self.assertEqual(nvr_auto_sync.sync_once()["renamed"], renamed)
+            save.assert_not_called()
+            cam.refresh_from_db()
+            self.assertEqual(cam.name, expected)
+
+    def test_quick_name_check_changes_only_names(self):
+        cam = Camera.objects.get(device_ip="10.1.0.101")
+        row = self.layout[self.nvr2.pk][0]
+        row.update(name="Main Gate", online=False)
+        before = Camera.objects.count()
+        self.layout[self.nvr3.pk].append(_ch(9, "10.1.0.199"))  # new channel: left to the full pass
+        self.assertEqual(nvr_auto_sync.refresh_names(), 1)
+        cam.refresh_from_db()
+        self.assertEqual((cam.name, Camera.objects.count()), ("Main Gate", before))
+        self.assertFalse(CameraOfflineAlert.objects.exists())
+        row.update(name="Other camera", ip="10.1.0.222")  # a different camera on this channel
+        self.assertEqual(nvr_auto_sync.refresh_names(), 0)
+
     def test_camera_moved_to_another_nvr_keeps_its_record(self):
         cam = Camera.objects.get(device_ip="10.1.0.101")
         # Moved: NVR 2 still lists it on channel 6 but offline; NVR 3 has it live on channel 1.

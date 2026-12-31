@@ -30,7 +30,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { ROUTES } from "@/routes/config"
+import { MODULE_ON, ROUTES } from "@/routes/config"
 import {
   JourneySnapshot,
   eventSnapshotUrl,
@@ -154,14 +154,14 @@ export default function PersonJourneyPage() {
       breadcrumbs={[{ label: "AI Analytics" }, { label: "Person Journey" }]}
     >
       <div className="space-y-6">
-        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-5">
+        <div className={`grid gap-4 md:grid-cols-2 ${MODULE_ON.visitor ? "lg:grid-cols-5" : "lg:grid-cols-4"}`}>
           <Card>
             <CardHeader className="pb-2">
               <CardDescription>Active Now</CardDescription>
               <CardTitle className="text-3xl">{summary?.active_now ?? "—"}</CardTitle>
             </CardHeader>
             <CardContent className="text-xs text-muted-foreground flex items-center gap-1">
-              <Activity className="h-3.5 w-3.5" /> Staff, visitors, and unknowns
+              <Activity className="h-3.5 w-3.5" /> {MODULE_ON.visitor ? "Staff, visitors, and unknowns" : "Staff and unknowns"}
             </CardContent>
           </Card>
           <Card>
@@ -173,15 +173,17 @@ export default function PersonJourneyPage() {
               <UserX className="h-3.5 w-3.5" /> Unidentified people
             </CardContent>
           </Card>
-          <Card>
-            <CardHeader className="pb-2">
-              <CardDescription>Visitors Today</CardDescription>
-              <CardTitle className="text-3xl">{summary?.visitors_today ?? summary?.by_type?.visitor ?? "—"}</CardTitle>
-            </CardHeader>
-            <CardContent className="text-xs text-muted-foreground flex items-center gap-1">
-              <Contact className="h-3.5 w-3.5" /> Registered visitor tracks
-            </CardContent>
-          </Card>
+          {MODULE_ON.visitor ? (
+            <Card>
+              <CardHeader className="pb-2">
+                <CardDescription>Visitors Today</CardDescription>
+                <CardTitle className="text-3xl">{summary?.visitors_today ?? summary?.by_type?.visitor ?? "—"}</CardTitle>
+              </CardHeader>
+              <CardContent className="text-xs text-muted-foreground flex items-center gap-1">
+                <Contact className="h-3.5 w-3.5" /> Registered visitor tracks
+              </CardContent>
+            </Card>
+          ) : null}
           <Card>
             <CardHeader className="pb-2">
               <CardDescription>Staff Recognized (24h)</CardDescription>
@@ -248,7 +250,9 @@ export default function PersonJourneyPage() {
                 <CardDescription>
                   {totalCount > 0
                     ? `Showing ${rangeStart}–${rangeEnd} of ${totalCount.toLocaleString()} people`
-                    : "All staff, visitors, and unknown people tracked by cameras"}
+                    : MODULE_ON.visitor
+                      ? "All staff, visitors, and unknown people tracked by cameras"
+                      : "All staff and unknown people tracked by cameras"}
                 </CardDescription>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -314,7 +318,7 @@ export default function PersonJourneyPage() {
                   <SelectContent>
                     <SelectItem value="all">All types</SelectItem>
                     <SelectItem value="staff">Staff</SelectItem>
-                    <SelectItem value="visitor">Visitor</SelectItem>
+                    {MODULE_ON.visitor ? <SelectItem value="visitor">Visitor</SelectItem> : null}
                     <SelectItem value="unknown">Unknown</SelectItem>
                   </SelectContent>
                 </Select>

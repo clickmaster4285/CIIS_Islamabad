@@ -1,4 +1,5 @@
 import React, { useState } from "react"
+import { MODULE_ON } from "@/routes/config"
 import { useNavigate, useSearchParams } from "react-router-dom"
 import { Lock, User, Eye, EyeOff, Info, CheckCircle2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -96,11 +97,16 @@ export default function LoginPage() {
             <div className="mt-4 h-1 w-20 rounded-full bg-[#3b82f6]" />
           </div>
           <p className="max-w-md text-lg leading-relaxed text-white/90">
-            Sign in to access the integrated customs management system — visitor
-            management, warehouse, AI analytics, and more.
+            Sign in to access the integrated customs management system — cameras,
+            AI analytics, attendance, and more.
           </p>
           <ul className="space-y-3">
-            {["VMS", "WMS", "AI Analytics", "HR & System Config"].map((item) => (
+            {[
+              ...(MODULE_ON.visitor ? ["VMS"] : []),
+              ...(MODULE_ON.warehouse ? ["WMS"] : []),
+              "AI Analytics",
+              "HR & System Config",
+            ].map((item) => (
               <li key={item} className="flex items-center gap-3 text-white/90">
                 <CheckCircle2 className="h-5 w-5 shrink-0 text-[#60a5fa]" />
                 <span className="font-medium">{item}</span>

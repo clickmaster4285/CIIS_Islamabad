@@ -14,6 +14,7 @@ import {
   type CityRangeDays,
   type CitySeizuresSection,
 } from "@/lib/city-section-api"
+import { MODULE_ON } from "@/routes/config"
 
 type Cell = string | number
 type JsPdf = import("jspdf").jsPDF
@@ -174,6 +175,9 @@ async function newPdf(orientation: "portrait" | "landscape" = "portrait") {
   return new PdfDoc(new jsPDF({ unit: "mm", format: "a4", orientation }))
 }
 
+/** Lines of a module that is not in the sidebar are left out. */
+const when = <T,>(on: boolean, lines: T[]): T[] => (on ? lines : [])
+
 const FOOTER = "Pakistan Customs - City Control Grid - read-only HQ copy - case details only, no personal data"
 
 // --------------------------------------------------------------------- Daily Snapshot
@@ -206,11 +210,15 @@ export async function downloadDailySnapshotPdf(cityId: string) {
   doc.pairs([
     ["AI detections", ai.summary.delta === "—" ? String(ai.summary.total) : `${ai.summary.total} (${ai.summary.delta} vs yesterday)`],
     ["People", t.Person || 0],
-    ["Seizures", ops.summary.seizures],
-    ["Detentions", ops.summary.detentions],
-    ["Seized + detained value", pkr(ops.summary.seizure_value_pkr + ops.summary.detention_value_pkr)],
-    ["Visitors (on premises)", `${customs.gate_today.visitors} (${customs.gate_today.on_premises})`],
-    ["Vehicles at gate", customs.gate_today.vehicles],
+    ...when(MODULE_ON.seizure, [
+      ["Seizures", ops.summary.seizures],
+      ["Detentions", ops.summary.detentions],
+      ["Seized + detained value", pkr(ops.summary.seizure_value_pkr + ops.summary.detention_value_pkr)],
+    ] as [string, Cell][]),
+    ...when(MODULE_ON.visitor, [
+      ["Visitors (on premises)", `${customs.gate_today.visitors} (${customs.gate_today.on_premises})`],
+      ["Vehicles at gate", customs.gate_today.vehicles],
+    ] as [string, Cell][]),
     ["Open security alerts", customs.security_alerts.open],
   ])
 
@@ -225,20 +233,22 @@ export async function downloadDailySnapshotPdf(cityId: string) {
     "No detections today."
   )
 
-  doc.heading("Today's note sheets")
-  doc.table(
-    ["Note sheet", "Case", "Officer", "Status", "Items", "Value"],
-    ops.note_sheets.map((r) => [r.note_sheet_no || "-", r.case_no || "-", r.officer || "-", r.status, r.items, pkr(r.value_pkr)]),
-    [2, 2, 2, 2, 1, 2],
-    "No note sheets today."
-  )
-  doc.heading("Today's detention memos")
-  doc.table(
-    ["Case", "FIR", "Type", "Status", "Items", "Value"],
-    ops.detention_memos.map((r) => [r.case_no || "-", r.fir_number || "-", r.detention_type || "-", r.status, r.items, pkr(r.value_pkr)]),
-    [2, 2, 2, 2, 1, 2],
-    "No detention memos today."
-  )
+  if (MODULE_ON.seizure) {
+    doc.heading("Today's note sheets")
+    doc.table(
+      ["Note sheet", "Case", "Officer", "Status", "Items", "Value"],
+      ops.note_sheets.map((r) => [r.note_sheet_no || "-", r.case_no || "-", r.officer || "-", r.status, r.items, pkr(r.value_pkr)]),
+      [2, 2, 2, 2, 1, 2],
+      "No note sheets today."
+    )
+    doc.heading("Today's detention memos")
+    doc.table(
+      ["Case", "FIR", "Type", "Status", "Items", "Value"],
+      ops.detention_memos.map((r) => [r.case_no || "-", r.fir_number || "-", r.detention_type || "-", r.status, r.items, pkr(r.value_pkr)]),
+      [2, 2, 2, 2, 1, 2],
+      "No detention memos today."
+    )
+  }
 
   doc.footer(FOOTER)
   doc.pdf.save(`${fileSafe(city)}-daily-snapshot-${stamp()}.pdf`)
@@ -256,8 +266,7 @@ function comparisonRows(rows: CityComparisonRow[]): Cell[][] {
     r.status,
     `${r.cameras_online}/${r.cameras_total}`,
     share(r.detections, totals.d),
-    share(r.seizures, totals.s),
-    share(r.detentions, totals.m),
+    ...when(MODULE_ON.seizure, [share(r.seizures, totals.s), share(r.detentions, totals.m)]),
     r.staff_total,
   ])
 }
@@ -276,14 +285,20 @@ export async function downloadComparativePdf(cityId: string, days: CityRangeDays
       ["Online", rows.filter((r) => r.status === "Online").length],
       ["Cameras online", `${sum("cameras_online")} / ${sum("cameras_total")}`],
       ["AI detections", sum("detections").toLocaleString()],
-      ["Seizures", sum("seizures")],
-      ["Detentions", sum("detentions")],
+      ...when(MODULE_ON.seizure, [
+        ["Seizures", sum("seizures")],
+        ["Detentions", sum("detentions")],
+      ] as [string, Cell][]),
     ],
     6
   )
 
   doc.heading("By city (share of total in brackets)")
-  doc.table(["City", "Status", "Cameras", "AI detections", "Seizures", "Detentions", "Staff"], comparisonRows(rows), [3, 2, 2, 3, 2, 2, 1])
+  doc.table(
+    ["City", "Status", "Cameras", "AI detections", ...when(MODULE_ON.seizure, ["Seizures", "Detentions"]), "Staff"],
+    comparisonRows(rows),
+    [3, 2, 2, 3, ...when(MODULE_ON.seizure, [2, 2]), 1]
+  )
 
   const focus = rows.find((r) => r.id === data.city.id)
   if (focus && rows.length > 1) {
@@ -295,8 +310,10 @@ export async function downloadComparativePdf(cityId: string, days: CityRangeDays
     doc.heading(`${focus.city} ranking`)
     doc.pairs([
       ["AI detections", rank("detections")],
-      ["Seizures", rank("seizures")],
-      ["Detentions", rank("detentions")],
+      ...when(MODULE_ON.seizure, [
+        ["Seizures", rank("seizures")],
+        ["Detentions", rank("detentions")],
+      ] as [string, Cell][]),
     ])
   }
 
@@ -333,12 +350,16 @@ export async function downloadCityExcel(cityId: string, days: CityRangeDays) {
       { Item: "AI detections", Value: ai.summary.total },
       { Item: "People", Value: t.Person || 0 },
       { Item: "AI alerts", Value: ai.summary.alerts },
-      { Item: "Seizures (note sheets)", Value: ops.summary.seizures },
-      { Item: "Seized goods value (PKR)", Value: ops.summary.seizure_value_pkr },
-      { Item: "Detentions (memos)", Value: ops.summary.detentions },
-      { Item: "Detained goods value (PKR)", Value: ops.summary.detention_value_pkr },
-      { Item: "Warehouse items", Value: customs.warehouse.items },
-      { Item: "Memo distributions", Value: customs.distributions.total },
+      ...when(MODULE_ON.seizure, [
+        { Item: "Seizures (note sheets)", Value: ops.summary.seizures },
+        { Item: "Seized goods value (PKR)", Value: ops.summary.seizure_value_pkr },
+        { Item: "Detentions (memos)", Value: ops.summary.detentions },
+        { Item: "Detained goods value (PKR)", Value: ops.summary.detention_value_pkr },
+      ]),
+      ...when(MODULE_ON.warehouse, [
+        { Item: "Warehouse items", Value: customs.warehouse.items },
+        { Item: "Memo distributions", Value: customs.distributions.total },
+      ]),
       { Item: "Security alerts", Value: customs.security_alerts.in_range },
       { Item: "Note", Value: "Read-only HQ copy. Case details only, no personal data." },
     ],
@@ -349,48 +370,57 @@ export async function downloadCityExcel(cityId: string, days: CityRangeDays) {
     charts.trend.map((r) => ({ Day: r.day, People: r.people })),
     "No detections."
   )
-  add(
-    "Operations per day",
-    charts.ops.map((r) => ({ Day: r.day, Seizures: r.seizures, Detentions: r.detentions, Visitors: r.visitors })),
-    "No records."
-  )
+  if (MODULE_ON.seizure) {
+    add(
+      "Operations per day",
+      charts.ops.map((r) => ({
+        Day: r.day,
+        Seizures: r.seizures,
+        Detentions: r.detentions,
+        ...(MODULE_ON.visitor ? { Visitors: r.visitors } : {}),
+      })),
+      "No records."
+    )
+  }
   add("Detections by hour", ai.by_hour.map((r) => ({ Hour: `${r.hour}:00`, Detections: r.count })), "No detections.")
-  add(
-    "Note sheets",
-    ops.note_sheets.map((r) => ({
-      "Note sheet no": r.note_sheet_no,
-      "Case no": r.case_no,
-      Reference: r.reference_number,
-      Date: r.time,
-      Subject: r.subject,
-      Office: r.office,
-      Officer: r.officer,
-      Designation: r.designation,
-      Status: r.status,
-      Priority: r.priority,
-      Items: r.items,
-      Goods: r.goods,
-      "Value (PKR)": r.value_pkr,
-    })),
-    "No note sheets in this period."
-  )
-  add(
-    "Detention memos",
-    ops.detention_memos.map((r) => ({
-      "Case no": r.case_no,
-      "FIR no": r.fir_number,
-      Reference: r.reference_number,
-      Date: r.time,
-      Type: r.detention_type,
-      "Place of detention": r.place_of_detention,
-      Officer: r.officer,
-      Status: r.status,
-      Items: r.items,
-      Goods: r.goods,
-      "Value (PKR)": r.value_pkr,
-    })),
-    "No detention memos in this period."
-  )
+  if (MODULE_ON.seizure) {
+    add(
+      "Note sheets",
+      ops.note_sheets.map((r) => ({
+        "Note sheet no": r.note_sheet_no,
+        "Case no": r.case_no,
+        Reference: r.reference_number,
+        Date: r.time,
+        Subject: r.subject,
+        Office: r.office,
+        Officer: r.officer,
+        Designation: r.designation,
+        Status: r.status,
+        Priority: r.priority,
+        Items: r.items,
+        Goods: r.goods,
+        "Value (PKR)": r.value_pkr,
+      })),
+      "No note sheets in this period."
+    )
+    add(
+      "Detention memos",
+      ops.detention_memos.map((r) => ({
+        "Case no": r.case_no,
+        "FIR no": r.fir_number,
+        Reference: r.reference_number,
+        Date: r.time,
+        Type: r.detention_type,
+        "Place of detention": r.place_of_detention,
+        Officer: r.officer,
+        Status: r.status,
+        Items: r.items,
+        Goods: r.goods,
+        "Value (PKR)": r.value_pkr,
+      })),
+      "No detention memos in this period."
+    )
+  }
   add(
     "Cameras",
     cams.cameras.map((c) => ({
@@ -406,20 +436,22 @@ export async function downloadCityExcel(cityId: string, days: CityRangeDays) {
     })),
     "No camera list from this city."
   )
-  add(
-    "Warehouse",
-    customs.warehouse.recent.map((r) => ({
-      "Case ref": r.case_ref,
-      QR: r.qr_code,
-      Description: r.description,
-      Quantity: r.quantity,
-      Unit: r.unit,
-      Godown: r.godown,
-      Status: r.status,
-      Updated: r.time,
-    })),
-    "No warehouse stock."
-  )
+  if (MODULE_ON.warehouse) {
+    add(
+      "Warehouse",
+      customs.warehouse.recent.map((r) => ({
+        "Case ref": r.case_ref,
+        QR: r.qr_code,
+        Description: r.description,
+        Quantity: r.quantity,
+        Unit: r.unit,
+        Godown: r.godown,
+        Status: r.status,
+        Updated: r.time,
+      })),
+      "No warehouse stock."
+    )
+  }
   add(
     "City comparison",
     charts.comparison.map((r) => ({
@@ -428,8 +460,7 @@ export async function downloadCityExcel(cityId: string, days: CityRangeDays) {
       "Cameras online": r.cameras_online,
       "Cameras total": r.cameras_total,
       "AI detections": r.detections,
-      Seizures: r.seizures,
-      Detentions: r.detentions,
+      ...(MODULE_ON.seizure ? { Seizures: r.seizures, Detentions: r.detentions } : {}),
       Staff: r.staff_total,
     })),
     "No cities."

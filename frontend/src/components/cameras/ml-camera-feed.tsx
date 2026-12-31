@@ -34,6 +34,8 @@ type MlCameraFeedProps = {
   className?: string
   showBrandLogo?: boolean
   showFullscreenButton?: boolean
+  /** Fill the tile: NVRs send widescreen video squeezed to 704x576, which leaves black sides. */
+  fill?: boolean
   onDetections?: (boxes: DetectionBox[]) => void
   onMlError?: (message: string) => void
   onScanStart?: () => void
@@ -74,6 +76,7 @@ export function MlCameraFeed({
   className = "",
   showBrandLogo = true,
   showFullscreenButton = false,
+  fill = false,
   onDetections,
   onMlError,
   onScanStart,
@@ -193,7 +196,7 @@ export function MlCameraFeed({
             src={streamSrc}
             alt={camera.name}
             decoding="async"
-            className="h-full w-full object-contain"
+            className={cn("h-full w-full", fill && !isFullscreen ? "object-fill" : "object-contain")}
             onLoad={() => setStreamError(null)}
             onError={() => {
               if (retryTimer.current != null) window.clearTimeout(retryTimer.current)

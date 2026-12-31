@@ -1,6 +1,7 @@
 "use client"
 
 import { useState } from "react"
+import { MODULE_ON } from "@/routes/config"
 import type { SVGProps } from "react"
 import { 
   Brain, 
@@ -286,7 +287,7 @@ export default function PredictiveInsightsPage() {
           {/* Overview Tab */}
           <TabsContent value="overview" className="mt-6 space-y-6">
             {/* KPI Cards */}
-            <div className="grid gap-4 md:grid-cols-4">
+            <div className={`grid gap-4 ${MODULE_ON.warehouse ? "md:grid-cols-4" : "md:grid-cols-3"}`}>
               <Card className="bg-gradient-to-br from-blue-50 to-indigo-50 border-blue-200">
                 <CardContent className="pt-6">
                   <div className="flex items-center justify-between">
@@ -298,30 +299,32 @@ export default function PredictiveInsightsPage() {
                       <TrendingUp className="h-6 w-6 text-blue-600" />
                     </div>
                   </div>
-                  <p className="text-xs text-blue-600 mt-2">Expected visitor increase (7d)</p>
+                  <p className="text-xs text-blue-600 mt-2">Expected traffic increase (7d)</p>
                 </CardContent>
               </Card>
 
-              <Card className="bg-gradient-to-br from-amber-50 to-orange-50 border-amber-200">
-                <CardContent className="pt-6">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <p className="text-sm font-medium text-amber-600">Stock-Out Risk</p>
-                      <p className="text-3xl font-bold text-amber-700">12</p>
+              {MODULE_ON.warehouse ? (
+                <Card className="bg-gradient-to-br from-amber-50 to-orange-50 border-amber-200">
+                  <CardContent className="pt-6">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <p className="text-sm font-medium text-amber-600">Stock-Out Risk</p>
+                        <p className="text-3xl font-bold text-amber-700">12</p>
+                      </div>
+                      <div className="h-12 w-12 rounded-full bg-amber-100 flex items-center justify-center">
+                        <AlertTriangle className="h-6 w-6 text-amber-600" />
+                      </div>
                     </div>
-                    <div className="h-12 w-12 rounded-full bg-amber-100 flex items-center justify-center">
-                      <AlertTriangle className="h-6 w-6 text-amber-600" />
-                    </div>
-                  </div>
-                  <p className="text-xs text-amber-600 mt-2">QR Codes at risk (14d)</p>
-                </CardContent>
-              </Card>
+                    <p className="text-xs text-amber-600 mt-2">QR Codes at risk (14d)</p>
+                  </CardContent>
+                </Card>
+              ) : null}
 
               <Card className="bg-gradient-to-br from-purple-50 to-pink-50 border-purple-200">
                 <CardContent className="pt-6">
                   <div className="flex items-center justify-between">
                     <div>
-                      <p className="text-sm font-medium text-purple-600">High-Risk Visitors</p>
+                      <p className="text-sm font-medium text-purple-600">High-Risk People</p>
                       <p className="text-3xl font-bold text-purple-700">110</p>
                     </div>
                     <div className="h-12 w-12 rounded-full bg-purple-100 flex items-center justify-center">
@@ -356,7 +359,7 @@ export default function PredictiveInsightsPage() {
                   Risk Score Distribution Forecast
                 </CardTitle>
                 <CardDescription>
-                  Predicted high-risk visitor count for the coming week
+                  Predicted number of high-risk people for the coming week
                 </CardDescription>
               </CardHeader>
               <CardContent>
@@ -368,7 +371,7 @@ export default function PredictiveInsightsPage() {
                           <div className={`w-2 h-2 rounded-full bg-${risk.color}-500`} />
                           <span className="font-medium">{risk.riskLevel}</span>
                           <Badge variant="outline" className="text-xs">
-                            {risk.predictedCount} visitors
+                            {risk.predictedCount} people
                           </Badge>
                         </div>
                         <div className="flex items-center gap-3">
@@ -391,7 +394,7 @@ export default function PredictiveInsightsPage() {
                     <div>
                       <p className="font-medium text-orange-800">High-Risk Alert</p>
                       <p className="text-sm text-orange-700 mt-1">
-                        Predicted 110 high-risk visitors next week (+8% vs last week). 
+                        Predicted 110 high-risk people next week (+8% vs last week). 
                         Critical and High risk categories show increasing trend.
                       </p>
                     </div>
@@ -432,7 +435,7 @@ export default function PredictiveInsightsPage() {
                     action: "Review training data and retrain model"
                   },
                   { 
-                    title: "High-risk visitor count trending upward (+8% week-over-week)", 
+                    title: "Number of high-risk people trending upward (+8% week-over-week)", 
                     type: "Security", 
                     priority: "High",
                     action: "Increase screening at Main Entrance"
@@ -496,7 +499,7 @@ export default function PredictiveInsightsPage() {
                   <div>
                     <CardTitle className="flex items-center gap-2">
                       <Car className="h-5 w-5 text-blue-600" />
-                      Predicted Peak Visitor Hours per Gate
+                      Predicted Peak Hours per Gate
                     </CardTitle>
                     <CardDescription>
                       AI forecast for the coming week based on historical patterns and current trends
@@ -555,7 +558,7 @@ export default function PredictiveInsightsPage() {
                           <TableCell>
                             <div className="flex items-center gap-2">
                               <span className="font-medium">{item.predictedVolume}</span>
-                              <span className="text-xs text-muted-foreground">visitors</span>
+                              <span className="text-xs text-muted-foreground">people</span>
                             </div>
                           </TableCell>
                           <TableCell>

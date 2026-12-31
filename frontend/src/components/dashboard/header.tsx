@@ -33,7 +33,7 @@ import {
   type GpuLoadAlert,
   type RemoteServerRecord,
 } from "@/lib/ops-central-api"
-import {
+import { MODULE_ON,
   ROUTES,
   getSeizureMgmtAssessmentDetailPath,
   getSeizureMgmtNoteSheetDetailPath,
@@ -386,7 +386,10 @@ export const Header = memo(function Header({ onMenuClick }: HeaderProps) {
     const seenAi = readSeenAiAlertIds()
 
     Promise.all([
-      fetchNoteSheetNotifications().catch(() => ({
+      (MODULE_ON.seizure
+        ? fetchNoteSheetNotifications()
+        : Promise.resolve({ unreadCount: 0, results: [] as NoteSheetNotificationItem[] })
+      ).catch(() => ({
         unreadCount: 0,
         results: [] as NoteSheetNotificationItem[],
       })),
@@ -586,7 +589,7 @@ export const Header = memo(function Header({ onMenuClick }: HeaderProps) {
             placeholder="Search..."
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
-            aria-label="Search visitors, pass IDs"
+            aria-label="Search"
             className="ml-1.5 min-w-0 flex-1 border-0 bg-transparent py-1 text-sm text-[#4A5565] outline-none placeholder:text-gray-400 sm:ml-2 sm:text-[15px] xl:placeholder:opacity-100"
           />
         </div>

@@ -9,7 +9,7 @@ import {
   type CityControlRow,
   type CityStatus,
 } from "@/data/city-control-grid-data"
-import { ROUTES } from "@/routes/config"
+import { MODULE_ON, ROUTES } from "@/routes/config"
 
 const STATUS_TEXT: Record<CityStatus, string> = {
   Online: "text-green-500",
@@ -30,7 +30,7 @@ const getAlertBgColor = (alerts: number) => {
   return "bg-gray-300"
 }
 
-/** Dashboard summary of every city: live status, cameras, detections, seizures, detentions, alerts. */
+/** Dashboard summary of every city: live status, cameras, detections, alerts. */
 export function CityControlGrid() {
   const navigate = useNavigate()
   const [rows, setRows] = useState<CityControlRow[]>([])
@@ -84,8 +84,12 @@ export function CityControlGrid() {
                   <th className="px-4 py-3 text-left font-semibold text-black sm:px-6">STATUS</th>
                   <th className="px-4 py-3 text-right font-semibold text-black sm:px-6">CAMERAS</th>
                   <th className="px-4 py-3 text-right font-semibold text-black sm:px-6">AI DETECTIONS (24H)</th>
-                  <th className="px-4 py-3 text-right font-semibold text-black sm:px-6">SEIZURES (30D)</th>
-                  <th className="px-4 py-3 text-right font-semibold text-black sm:px-6">DETENTIONS (30D)</th>
+                  {MODULE_ON.seizure ? (
+                    <>
+                      <th className="px-4 py-3 text-right font-semibold text-black sm:px-6">SEIZURES (30D)</th>
+                      <th className="px-4 py-3 text-right font-semibold text-black sm:px-6">DETENTIONS (30D)</th>
+                    </>
+                  ) : null}
                   <th className="px-4 py-3 text-center font-semibold text-black sm:px-6">ALERTS</th>
                   <th className="px-4 py-3 text-center font-semibold text-black sm:px-6">ACTIONS</th>
                 </tr>
@@ -93,7 +97,7 @@ export function CityControlGrid() {
               <tbody className="divide-y divide-gray-200">
                 {rows.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="px-4 py-10 text-center text-gray-500 sm:px-6">
+                    <td colSpan={MODULE_ON.seizure ? 8 : 6} className="px-4 py-10 text-center text-gray-500 sm:px-6">
                       {loading ? "Loading cities…" : "No cities connected yet."}
                     </td>
                   </tr>
@@ -123,12 +127,16 @@ export function CityControlGrid() {
                         <td className="px-4 py-3 text-right tabular-nums text-black sm:px-6">
                           {row.aiDetections24h.toLocaleString()}
                         </td>
-                        <td className="px-4 py-3 text-right tabular-nums text-black sm:px-6">
-                          {row.seizures30d.toLocaleString()}
-                        </td>
-                        <td className="px-4 py-3 text-right tabular-nums text-black sm:px-6">
-                          {row.detentions30d.toLocaleString()}
-                        </td>
+                        {MODULE_ON.seizure ? (
+                          <>
+                            <td className="px-4 py-3 text-right tabular-nums text-black sm:px-6">
+                              {row.seizures30d.toLocaleString()}
+                            </td>
+                            <td className="px-4 py-3 text-right tabular-nums text-black sm:px-6">
+                              {row.detentions30d.toLocaleString()}
+                            </td>
+                          </>
+                        ) : null}
                         <td className="px-4 py-3 text-center sm:px-6">
                           <span
                             className={`inline-flex h-6 min-w-6 items-center justify-center rounded-full px-1.5 text-xs font-bold text-white ${getAlertBgColor(cityAlerts)}`}

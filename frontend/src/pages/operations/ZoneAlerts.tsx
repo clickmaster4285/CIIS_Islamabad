@@ -138,11 +138,11 @@ const ZoneAlerts: React.FC = () => {
             category: 'intrusion',
             type: 'Zone Intrusion',
             severity: 'medium',
-            title: 'Warehouse Zone B Intrusion',
+            title: 'Storage Zone B Intrusion',
             description: 'Unauthorized forklift in pedestrian-only zone',
             timestamp: '6 minutes ago',
-            camera: 'Camera 23 - Warehouse',
-            zone: 'Warehouse - Pedestrian Lane',
+            camera: 'Camera 23 - Storage',
+            zone: 'Storage - Pedestrian Lane',
             zoneType: 'warehouse',
             confidence: 95,
             acknowledged: true,
@@ -343,7 +343,7 @@ const ZoneAlerts: React.FC = () => {
             description: 'Vehicle idling in same spot for 45+ minutes',
             timestamp: '2 minutes ago',
             camera: 'Camera 14 - Parking Lot C',
-            zone: 'Parking - Visitor Section',
+            zone: 'Parking - Guest Section',
             zoneType: 'parking',
             confidence: 98,
             acknowledged: false,
@@ -483,10 +483,10 @@ const ZoneAlerts: React.FC = () => {
             type: 'Occupancy Limit Exceeded',
             severity: 'critical',
             title: 'Warehead Occupancy Exceeded',
-            description: 'Number of personnel in warehouse exceeds safe limit',
+            description: 'Number of personnel in storage area exceeds safe limit',
             timestamp: '2 minutes ago',
-            camera: 'Camera 22 - Warehouse Floor',
-            zone: 'Warehouse - Main Floor',
+            camera: 'Camera 22 - Storage Floor',
+            zone: 'Storage - Main Floor',
             zoneType: 'warehouse',
             confidence: 98,
             acknowledged: false,
@@ -725,7 +725,7 @@ const ZoneAlerts: React.FC = () => {
         { value: 'restricted', label: 'Restricted Areas' },
         { value: 'perimeter', label: 'Perimeter' },
         { value: 'common', label: 'Common Areas' },
-        { value: 'warehouse', label: 'Warehouse' },
+        { value: 'warehouse', label: 'Storage' },
         { value: 'office', label: 'Office' },
         { value: 'parking', label: 'Parking' },
         { value: 'entry', label: 'Entry Points' }
@@ -949,7 +949,7 @@ const ZoneAlerts: React.FC = () => {
                                     <CircleDot className="absolute top-1 right-1 w-3 h-3 text-red-600 animate-pulse" />
                                 </div>
                                 <div className="relative border-2 border-yellow-300 bg-yellow-50/30 rounded-lg col-span-2 flex items-center justify-center">
-                                    <span className="text-xs font-medium text-yellow-600">Warehouse</span>
+                                    <span className="text-xs font-medium text-yellow-600">Storage</span>
                                     <Circle className="absolute top-1 right-1 w-3 h-3 text-yellow-600" />
                                 </div>
                                 <div className="relative border-2 border-blue-300 bg-blue-50/30 rounded-lg flex items-center justify-center">
@@ -1151,7 +1151,7 @@ const ZoneAlerts: React.FC = () => {
                                 {/* Zone Type Badge */}
                                 <div className="mb-3">
                                     <span className={`text-xs px-2 py-1 rounded-full ${getZoneTypeColor(alert.zoneType)}`}>
-                                        {alert.zoneType.replace('-', ' ').toUpperCase()}
+                                        {(alert.zoneType === 'warehouse' ? 'storage' : alert.zoneType).toUpperCase()}
                                     </span>
                                 </div>
 
@@ -1289,7 +1289,7 @@ const ZoneAlerts: React.FC = () => {
                                                 {alert.severity.toUpperCase()}
                                             </span>
                                             <span className={`px-2 py-0.5 text-xs rounded-full ${getZoneTypeColor(alert.zoneType)}`}>
-                                                {alert.zoneType}
+                                                {alert.zoneType === 'warehouse' ? 'storage' : alert.zoneType}
                                             </span>
                                             <span className="px-2 py-0.5 text-xs bg-gray-100 text-gray-800 rounded-full">
                                                 {alert.type}

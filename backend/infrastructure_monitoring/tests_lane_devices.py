@@ -1,3 +1,4 @@
+from io import BytesIO
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
@@ -410,6 +411,59 @@ class PicturePollTests(TestCase):
             self.assertEqual(download_new_pictures(device, [(row, "http://x") for row in again]), 0)
         self.assertEqual(download.call_count, 1)
         self.assertNotIn("_photo", again[0])
+
+
+class SendBestPhotoTests(TestCase):
+    """The first photo of an employee may look at the floor: the machine then finds no face in it."""
+
+    def setUp(self):
+        from infrastructure_monitoring import lane_devices
+
+        lane_devices._PHOTO_TILT.clear()
+        self.addCleanup(lane_devices._PHOTO_TILT.clear)
+        Staff.objects.create(full_name="Ali Khan")
+        self.device = LaneDevice.objects.create(
+            role=LaneRole.FACE_ENTRY, name="Front door", ip_address="10.0.0.30", username="a", password="b", last_test_ok=True
+        )
+
+    def send(self, analyze, refuse=()):
+        from infrastructure_monitoring.lane_devices import _NO_FACE_IN_PHOTO, send_enrolled_faces
+
+        sent = []
+
+        def push(device, *, photo, **_):
+            sent.append(photo)
+            return {"ok": False, "message": _NO_FACE_IN_PHOTO} if photo in refuse else {"ok": True, "message": "ok"}
+
+        base = "infrastructure_monitoring.lane_devices"
+        with (
+            patch("users.staff_photos.staff_display_photo_paths", return_value=["down.jpg", "ok.jpg", "side.jpg"]),
+            patch("django.core.files.storage.default_storage.open", side_effect=lambda p, m: BytesIO(p.encode())),
+            patch("ml.client.ml_analyze_faces", side_effect=analyze),
+            patch(f"{base}.push_photo", side_effect=push),
+        ):
+            return send_enrolled_faces(self.device), sent
+
+    @staticmethod
+    def pose(blob):
+        yaw, pitch = {b"down.jpg": (0, -59), b"ok.jpg": (0, 12), b"side.jpg": (-46, -14)}[blob]
+        return {"faces": [{"bbox": [0, 0, 9, 9], "pose": {"yaw": yaw, "pitch": pitch}}]}
+
+    def test_most_front_facing_photo_is_sent(self):
+        result, sent = self.send(self.pose)
+        self.assertEqual((result["sent"], result["failed"], sent), (1, 0, [b"ok.jpg"]))
+
+    def test_next_photo_is_tried_and_the_name_is_told(self):
+        result, sent = self.send(self.pose, refuse=[b"ok.jpg"])
+        self.assertEqual((result["sent"], sent), (1, [b"ok.jpg", b"side.jpg"]))
+        result, _sent = self.send(self.pose, refuse=[b"ok.jpg", b"side.jpg", b"down.jpg"])
+        self.assertIn("1 failed. Ali Khan:", result["message"])
+
+    def test_without_the_ml_node_the_photos_are_still_sent(self):
+        from ml.client import MLServiceError
+
+        result, sent = self.send(MLServiceError("down", 503))
+        self.assertEqual((result["sent"], sent), (1, [b"down.jpg"]))
 
 
 def _tiny_jpeg() -> bytes:

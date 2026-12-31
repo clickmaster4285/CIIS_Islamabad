@@ -1,31 +1,26 @@
-import { useState, lazy, Suspense } from "react"
+import { lazy, Suspense } from "react"
 import { Link } from "react-router-dom"
 import { useQuery } from "@tanstack/react-query"
 import {
-  Calendar,
+  Building2,
+  CalendarCheck,
+  Clock,
+  UserX,
   Users,
-  ClipboardCheck,
-  AlertCircle,
   Package,
   BarChart3,
   UsersRound,
-  CalendarDays,
   Loader2,
 } from "lucide-react"
 import type { ReactNode } from "react"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
-import { ROUTES } from "@/routes/config"
+import { MODULE_ON, ROUTES } from "@/routes/config"
 import { getStoredUser } from "@/lib/auth"
 import { cn } from "@/lib/utils"
-import { fetchVmsOverview } from "@/lib/vms-api"
 import { fetchDashboardGlance } from "@/lib/dashboard-api"
-import type { VmsOverviewVisitorRow } from "@/lib/vms-api"
 import { LiveAlerts } from "@/components/dashboard/live-alerts"
-import {
-  RecentRegistrationsTable,
-  VisitorDeleteDialog,
-} from "@/components/vms/recent-registrations-table"
+import { StaffToday } from "@/components/dashboard/staff-today"
 
 const DashboardRtspCameraGrid = lazy(() =>
   import("@/components/dashboard/dashboard-rtsp-camera-grid").then((m) => ({
@@ -82,12 +77,6 @@ function DashboardStatCard({
 
 export function Dashboard() {
   const welcomeName = getStoredUser()?.username?.trim() || "User"
-  const [deleteTarget, setDeleteTarget] = useState<VmsOverviewVisitorRow | null>(null)
-
-  const { data: vms, isLoading: vmsLoading } = useQuery({
-    queryKey: ["vms", "overview"],
-    queryFn: fetchVmsOverview
-  })
 
   const { data: glance, isLoading: glanceLoading } = useQuery({
     queryKey: ["dashboard", "glance"],
@@ -95,7 +84,7 @@ export function Dashboard() {
     refetchInterval: 60_000,
   })
 
-  const stat = (n: number | undefined) => (vmsLoading ? "—" : String(n ?? 0))
+  const hr = glance?.hr
   const glanceStat = (n: number | null | undefined, suffix = "") =>
     glanceLoading ? "—" : n == null ? "No data" : `${n}${suffix}`
 
@@ -109,47 +98,47 @@ export function Dashboard() {
               Welcome Back {welcomeName}!
             </h1>
             <p className="text-sm text-[#697282] sm:text-base">
-              Manage your data, appointments, warehouse and resources efficiently.
+              Staff attendance, leave and cameras at a glance.
             </p>
           </div>
 
           {/* Stat cards: 2×2 on mobile/tablet, 4 across on lg+ */}
           <div className="grid w-full min-w-0 grid-cols-2 grid-rows-2 items-stretch gap-3 sm:gap-4 lg:grid-cols-4 lg:grid-rows-1 lg:gap-6">
             <DashboardStatCard
-              title="Total Visitors Today"
-              value={stat(vms?.visitors_registered_today)}
-              footnote="Registered today"
+              title="Staff Today"
+              value={glanceStat(hr?.present_today)}
+              footnote={hr ? `Came in, of ${hr.employees} employees` : "Came in today"}
               footnoteClassName="text-[#4A5565]"
               iconWrapClassName="bg-blue-50"
               icon={<Users className="h-5 w-5 text-[#155DFC] sm:h-6 sm:w-6" />}
-              loading={vmsLoading}
+              loading={glanceLoading}
             />
             <DashboardStatCard
-              title="Active Check-ins"
-              value={stat(vms?.checked_in)}
-              footnote="Currently on premises"
+              title="In Office Now"
+              value={glanceStat(hr?.in_office)}
+              footnote="Checked in, not checked out"
               footnoteClassName="text-[#4A5565]"
               iconWrapClassName="bg-green-50"
-              icon={<ClipboardCheck className="h-5 w-5 text-[#00A63E] sm:h-6 sm:w-6" />}
-              loading={vmsLoading}
+              icon={<Building2 className="h-5 w-5 text-[#00A63E] sm:h-6 sm:w-6" />}
+              loading={glanceLoading}
             />
             <DashboardStatCard
-              title="Pending Approvals"
-              value={stat(vms?.pending_approval)}
-              footnote="Requires attention"
+              title="Late Today"
+              value={glanceStat(hr?.late_today)}
+              footnote="Arrived after start time"
               footnoteClassName="text-[#F54900]"
               iconWrapClassName="bg-orange-50"
-              icon={<AlertCircle className="h-5 w-5 text-[#F54900] sm:h-6 sm:w-6" />}
-              loading={vmsLoading}
+              icon={<Clock className="h-5 w-5 text-[#F54900] sm:h-6 sm:w-6" />}
+              loading={glanceLoading}
             />
             <DashboardStatCard
-              title="Expected Today"
-              value={stat(vms?.expected_today)}
-              footnote="Scheduled or walk-in visits"
+              title="Not Arrived"
+              value={glanceStat(hr?.not_arrived)}
+              footnote={hr ? `${hr.on_leave} more on approved leave` : "Without approved leave"}
               footnoteClassName="text-[#9810FA]"
               iconWrapClassName="bg-violet-50"
-              icon={<Calendar className="h-5 w-5 text-[#9810FA] sm:h-6 sm:w-6" />}
-              loading={vmsLoading}
+              icon={<UserX className="h-5 w-5 text-[#9810FA] sm:h-6 sm:w-6" />}
+              loading={glanceLoading}
             />
           </div>
 
@@ -167,26 +156,26 @@ export function Dashboard() {
             <LiveAlerts />
           </div>
 
-          {/* Calendar View banner */}
+          {/* Attendance banner */}
           <div
             className="flex flex-col gap-4 rounded-[10px] p-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-4 sm:p-6"
             style={{ background: "linear-gradient(180deg, #155DFC, #1447E6)" }}
           >
             <div className="flex min-w-0 flex-1 items-center gap-3 sm:gap-4">
               <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg bg-white/20 sm:h-16 sm:w-16">
-                <Calendar className="h-7 w-7 text-white sm:h-8 sm:w-8" />
+                <CalendarCheck className="h-7 w-7 text-white sm:h-8 sm:w-8" />
               </div>
               <div className="min-w-0">
-                <h2 className="text-lg font-bold text-white sm:text-xl">Calendar View</h2>
+                <h2 className="text-lg font-bold text-white sm:text-xl">Staff Attendance</h2>
                 <p className="text-sm text-blue-100">
-                  View and manage all appointments, bookings, and scheduled visits.
+                  See who came in, their check-in and check-out times, and last seen camera.
                 </p>
               </div>
             </div>
-            <Link to={ROUTES.CALENDAR_VIEW} className="w-full shrink-0 sm:w-auto">
+            <Link to={ROUTES.ATTENDANCE} className="w-full shrink-0 sm:w-auto">
               <Button className="w-full gap-2 rounded-[10px] bg-white px-6 py-[11px] text-[#155DFC] hover:bg-white/90 sm:w-auto">
-                <CalendarDays className="h-5 w-5" />
-                <span className="text-base font-medium">View Calendar</span>
+                <CalendarCheck className="h-5 w-5" />
+                <span className="text-base font-medium">View Attendance</span>
               </Button>
             </Link>
           </div>
@@ -194,33 +183,38 @@ export function Dashboard() {
           {/* At a Glance */}
           <div className="flex min-w-0 flex-col gap-6 sm:gap-8">
             <h2 className="text-xl font-bold text-[#101727] sm:text-2xl">At a Glance</h2>
-            <div className="grid min-w-0 grid-cols-1 gap-6 sm:gap-8 lg:grid-cols-2 lg:gap-10">
-              {/* Visitor Management */}
+            <div
+              className={cn(
+                "grid min-w-0 grid-cols-1 gap-6 sm:gap-8",
+                MODULE_ON.warehouse ? "lg:grid-cols-2 lg:gap-10" : "lg:grid-cols-3"
+              )}
+            >
+              {/* Leave */}
               <Card className="min-w-0 overflow-hidden rounded-[10px] border-gray-200">
                 <CardContent className="p-0">
                   <div className="flex h-12 items-center bg-blue-50 px-4 sm:px-6">
-                    <Users className="h-6 w-6 text-[#155DFC]" />
+                    <CalendarCheck className="h-6 w-6 text-[#155DFC]" />
                   </div>
                   <div className="flex flex-col gap-3.5 px-4 py-5 sm:px-6 sm:py-6">
-                    <h3 className="text-lg font-bold text-[#101828] sm:text-[22px]">Visitor Management</h3>
+                    <h3 className="text-lg font-bold text-[#101828] sm:text-[22px]">Leave Management</h3>
                     <p className="text-sm text-[#6A7282] sm:text-lg">
-                      Manage visitor registrations, check-ins, check-outs, and access control.
+                      Employee leave requests and approvals.
                     </p>
                     <div className="grid grid-cols-2 gap-3 sm:gap-4">
                       <div className="flex min-w-0 flex-col gap-1 rounded-[10px] bg-blue-50 p-3">
-                        <span className="text-sm text-[#155DFC]">Today&apos;s Visits</span>
+                        <span className="text-sm text-[#155DFC]">On Leave Today</span>
                         <span className="text-xl font-bold text-[#1C398E]">
-                          {vmsLoading ? "—" : vms?.expected_today ?? 0}
+                          {glanceStat(hr?.on_leave)}
                         </span>
                       </div>
                       <div className="flex min-w-0 flex-col gap-1 rounded-[10px] bg-green-50 p-3">
-                        <span className="text-sm text-[#00A63E]">Checked In</span>
+                        <span className="text-sm text-[#00A63E]">Pending Requests</span>
                         <span className="text-xl font-bold text-[#0D542B]">
-                          {vmsLoading ? "—" : vms?.checked_in ?? 0}
+                          {glanceStat(hr?.pending_leave)}
                         </span>
                       </div>
                     </div>
-                    <Link to={ROUTES.VISITOR_MANAGEMENT_OVERVIEW}>
+                    <Link to={ROUTES.LEAVE_MANAGEMENT}>
                       <Button className="w-full rounded-lg bg-[#155DFC] py-2.5 text-white hover:bg-[#155DFC]/90">
                         <span className="text-sm font-medium">View Details</span>
                       </Button>
@@ -230,38 +224,40 @@ export function Dashboard() {
               </Card>
 
               {/* Warehouse Management */}
-              <Card className="min-w-0 overflow-hidden rounded-[10px] border-gray-200">
-                <CardContent className="p-0">
-                  <div className="flex h-12 items-center bg-violet-50 px-4 sm:px-6">
-                    <Package className="h-6 w-6 text-[#9810FA]" />
-                  </div>
-                  <div className="flex flex-col gap-3.5 px-4 py-5 sm:px-6 sm:py-6">
-                    <h3 className="text-lg font-bold text-[#101828] sm:text-[22px]">Warehouse Management</h3>
-                    <p className="text-sm text-[#6A7282] sm:text-lg">
-                      Track inventory, collections, kept items and warehouse operations in real-time.
-                    </p>
-                    <div className="grid grid-cols-2 gap-3 sm:gap-4">
-                      <div className="flex flex-col bg-blue-50 p-3 gap-1 rounded-[10px] min-w-0">
-                        <span className="text-[#155DFC] text-sm">Active Operations</span>
-                        <span className="text-[#1C398E] text-xl font-bold">
-                          {glanceStat(glance?.warehouse.active_operations)}
-                        </span>
-                      </div>
-                      <div className="flex flex-col bg-orange-50 p-3 gap-1 rounded-[10px] min-w-0">
-                        <span className="text-[#F54900] text-sm">Pending Items</span>
-                        <span className="text-[#7E2A0C] text-xl font-bold">
-                          {glanceStat(glance?.warehouse.pending_items)}
-                        </span>
-                      </div>
+              {MODULE_ON.warehouse ? (
+                <Card className="min-w-0 overflow-hidden rounded-[10px] border-gray-200">
+                  <CardContent className="p-0">
+                    <div className="flex h-12 items-center bg-violet-50 px-4 sm:px-6">
+                      <Package className="h-6 w-6 text-[#9810FA]" />
                     </div>
-                    <Link to={ROUTES.OPERATIONS_DASHBOARD}>
-                      <Button className="w-full bg-[#9810FA] hover:bg-[#9810FA]/90 text-white rounded-lg py-2.5">
-                        <span className="text-sm font-medium">View Details</span>
-                      </Button>
-                    </Link>
-                  </div>
-                </CardContent>
-              </Card>
+                    <div className="flex flex-col gap-3.5 px-4 py-5 sm:px-6 sm:py-6">
+                      <h3 className="text-lg font-bold text-[#101828] sm:text-[22px]">Warehouse Management</h3>
+                      <p className="text-sm text-[#6A7282] sm:text-lg">
+                        Track inventory, collections, kept items and warehouse operations in real-time.
+                      </p>
+                      <div className="grid grid-cols-2 gap-3 sm:gap-4">
+                        <div className="flex flex-col bg-blue-50 p-3 gap-1 rounded-[10px] min-w-0">
+                          <span className="text-[#155DFC] text-sm">Active Operations</span>
+                          <span className="text-[#1C398E] text-xl font-bold">
+                            {glanceStat(glance?.warehouse.active_operations)}
+                          </span>
+                        </div>
+                        <div className="flex flex-col bg-orange-50 p-3 gap-1 rounded-[10px] min-w-0">
+                          <span className="text-[#F54900] text-sm">Pending Items</span>
+                          <span className="text-[#7E2A0C] text-xl font-bold">
+                            {glanceStat(glance?.warehouse.pending_items)}
+                          </span>
+                        </div>
+                      </div>
+                      <Link to={ROUTES.OPERATIONS_DASHBOARD}>
+                        <Button className="w-full bg-[#9810FA] hover:bg-[#9810FA]/90 text-white rounded-lg py-2.5">
+                          <span className="text-sm font-medium">View Details</span>
+                        </Button>
+                      </Link>
+                    </div>
+                  </CardContent>
+                </Card>
+              ) : null}
 
               {/* AI Analytics */}
               <Card className="min-w-0 overflow-hidden rounded-[10px] border-gray-200">
@@ -272,19 +268,19 @@ export function Dashboard() {
                   <div className="flex flex-col gap-3.5 px-4 py-5 sm:px-6 sm:py-6">
                     <h3 className="text-lg font-bold text-[#101828] sm:text-[22px]">AI Analytics</h3>
                     <p className="text-sm text-[#6A7282] sm:text-lg">
-                      Advanced insights and predictive analytics for visits and operations.
+                      Staff arrival patterns over the last 30 days.
                     </p>
                     <div className="grid grid-cols-2 gap-3 sm:gap-4">
                       <div className="flex flex-col bg-[#FDF8F0] p-3 gap-1 rounded-[10px] min-w-0">
-                        <span className="text-[#FC7115] text-sm">Peak Hours</span>
+                        <span className="text-[#FC7115] text-sm">Busiest Arrival Hours</span>
                         <span className="text-sm font-bold leading-tight text-[#8E4B1C] sm:text-xl">
                           {glanceLoading ? "—" : glance?.analytics.peak_hours ?? "No data"}
                         </span>
                       </div>
                       <div className="flex flex-col bg-green-50 p-3 gap-1 rounded-[10px] min-w-0">
-                        <span className="text-[#00A63E] text-sm">Efficiency</span>
+                        <span className="text-[#00A63E] text-sm">On Time</span>
                         <span className="text-[#0D542B] text-xl font-bold">
-                          {glanceStat(glance?.analytics.efficiency_pct, "%")}
+                          {glanceStat(glance?.analytics.on_time_pct, "%")}
                         </span>
                       </div>
                     </div>
@@ -313,17 +309,17 @@ export function Dashboard() {
                       <div className="flex flex-col bg-[#F1FFEF] p-3 gap-1 rounded-[10px] min-w-0">
                         <span className="text-[#019639] text-sm">Employees</span>
                         <span className="text-[#1C620C] text-xl font-bold">
-                          {glanceStat(glance?.hr.employees)}
+                          {glanceStat(hr?.employees)}
                         </span>
                       </div>
                       <div className="flex flex-col bg-green-50 p-3 gap-1 rounded-[10px] min-w-0">
                         <span className="text-[#00A63E] text-sm">Present Today</span>
                         <span className="text-[#0D542B] text-xl font-bold">
-                          {glanceStat(glance?.hr.present_today)}
+                          {glanceStat(hr?.present_today)}
                         </span>
                       </div>
                     </div>
-                    <Link to={ROUTES.EMPLOYEES}>
+                    <Link to={ROUTES.HR_DASHBOARD}>
                       <Button className="w-full bg-[#009966] hover:bg-[#009966]/90 text-white rounded-lg py-2.5">
                         <span className="text-sm font-medium">View Details</span>
                       </Button>
@@ -334,12 +330,7 @@ export function Dashboard() {
             </div>
           </div>
 
-          <RecentRegistrationsTable
-            rows={vms?.recent_registrations ?? []}
-            isLoading={vmsLoading}
-            onDeleteClick={setDeleteTarget}
-          />
-          <VisitorDeleteDialog target={deleteTarget} onClose={() => setDeleteTarget(null)} />
+          <StaffToday />
         </div>
       </div>
     </div>

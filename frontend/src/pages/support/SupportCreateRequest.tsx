@@ -27,7 +27,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { ROUTES, getSupportTicketPath } from "@/routes/config"
+import { ROUTES, getSidebarModuleCatalog, getSupportTicketPath } from "@/routes/config"
 import { createSupportRequest, fetchSupportMeta, PRIORITY_COLORS } from "@/lib/support-api"
 import { fetchCameras, fetchSites } from "@/lib/cameras-api"
 import { getStoredUser } from "@/lib/auth"
@@ -39,19 +39,7 @@ type RequestTypeOption = {
 }
 
 /** CIIS sidebar modules — for Module Access requests */
-const TEKEYE_MODULES = [
-  "Visitor Management",
-  "Warehouse Management",
-  "Seizure Management",
-  "Human Resource",
-  "Armory",
-  "Litigation Management",
-  "Auction Management",
-  "AI Monitoring & Analytics",
-  "Requests & Support",
-  "System Configuration",
-  "Video Recovery",
-]
+const TEKEYE_MODULES = [...getSidebarModuleCatalog().map((m) => m.label), "Video Recovery"]
 
 const IMPACT_OPTIONS = [
   { value: "single_device", label: "Single device / camera" },
@@ -653,7 +641,7 @@ export default function SupportCreateRequest() {
                   required
                   maxLength={255}
                   className={fieldClass}
-                  placeholder="e.g. Need module access for Armory / Camera 53 offline"
+                  placeholder="e.g. Need module access for Attendance / Camera 53 offline"
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                 />
@@ -744,7 +732,7 @@ export default function SupportCreateRequest() {
                   <Input
                     id="page"
                     className={fieldClass}
-                    placeholder="e.g. Seizure Dashboard, GPS Tracking, Login page"
+                    placeholder="e.g. HR Dashboard, GPS Tracking, Login page"
                     value={pageOrModule}
                     onChange={(e) => setPageOrModule(e.target.value)}
                   />

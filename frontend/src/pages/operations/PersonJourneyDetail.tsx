@@ -542,7 +542,7 @@ export default function PersonJourneyDetailPage() {
                             id="person-name"
                             value={nameDraft}
                             onChange={(e) => setNameDraft(e.target.value)}
-                            placeholder="e.g. Ahmed, Visitor from Gate 2"
+                            placeholder="e.g. Ahmed, seen at Gate 2"
                             maxLength={200}
                             autoFocus
                             onKeyDown={(e) => {

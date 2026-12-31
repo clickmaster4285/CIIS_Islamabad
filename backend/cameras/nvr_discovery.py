@@ -196,6 +196,23 @@ def _camera_moved_here(
     return True
 
 
+def _take_nvr_name(camera: Camera, channel: dict[str, Any]) -> bool:
+    """Name the saved camera as its channel is named on the NVR. True when it changed.
+
+    A channel without a name ("Channel N" is our own stand-in) changes nothing. Only the name is
+    written: Camera.save() would restart the camera's ML and attendance work.
+    """
+    from city_sync.outbox import sync_update
+
+    name = channel["name"]
+    if not name or name == f"Channel {channel['channel']}" or name == camera.name:
+        return False
+    sync_update(Camera.objects.filter(pk=camera.pk), name=name)
+    logger.info("[nvr-sync] camera %s renamed %r -> %r", camera.pk, camera.name, name)
+    camera.name = name
+    return True
+
+
 def sync_nvr_cameras(
     nvr: Nvr,
     *,
@@ -239,9 +256,7 @@ def sync_nvr_cameras(
     for ch in channels:
         cam = existing.get(ch["channel"])
         if cam is not None:
-            if update_names and ch["name"] and cam.name != ch["name"]:
-                cam.name = ch["name"]
-                cam.save(update_fields=["name", "updated_at"])
+            if update_names and _take_nvr_name(cam, ch):
                 updated.append(ch["channel"])
             else:
                 skipped.append(ch["channel"])
@@ -264,6 +279,8 @@ def sync_nvr_cameras(
             other.location = nvr.site.code
             other.save(update_fields=["nvr", "channel", "location", "updated_at"])
             existing[ch["channel"]] = other
+            if update_names and _take_nvr_name(other, ch):
+                updated.append(ch["channel"])
             moved.append(
                 {"camera_id": other.pk, "channel": ch["channel"], "ip": ip, "from": old}
             )

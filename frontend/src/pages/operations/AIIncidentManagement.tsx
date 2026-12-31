@@ -1,6 +1,7 @@
 "use client"
 
 import { useState, useEffect, useMemo } from "react"
+import { MODULE_ON } from "@/routes/config"
 import { 
   AlertTriangle,
   Camera,
@@ -109,7 +110,7 @@ const STATUS_TYPES = [
   { id: "released", name: "Released", color: "green" },
   { id: "false-alarm", name: "False Alarm", color: "gray" },
   { id: "referred", name: "Referred to Investigation", color: "blue" }
-]
+].filter((s) => MODULE_ON.seizure || (s.id !== "detained" && s.id !== "seized"))
 
 // Pakistan Customs Locations
 const LOCATIONS = [
@@ -269,7 +270,7 @@ const INCIDENT_IMAGES = [
   },
   {
     url: "/offline/samples/072a272e2011.jpg",
-    caption: "Seized contraband items"
+    caption: "Contraband items"
   },
   {
     url: "/offline/samples/01c8d9758ee1.jpg",
@@ -980,7 +981,7 @@ export default function CustomsIncidentManagementPage() {
         </Card>
 
         {/* Stats Cards - Customized for Customs */}
-        <div className="grid gap-4 md:grid-cols-6">
+        <div className={`grid gap-4 ${MODULE_ON.seizure ? "md:grid-cols-6" : "md:grid-cols-4"}`}>
           <Card className="border-l-4 border-l-red-500">
             <CardHeader className="flex flex-row items-center justify-between pb-2">
               <CardTitle className="text-sm font-medium text-muted-foreground">Active Incidents</CardTitle>
@@ -1003,16 +1004,18 @@ export default function CustomsIncidentManagementPage() {
             </CardContent>
           </Card>
           
-          <Card className="border-l-4 border-l-orange-700">
-            <CardHeader className="flex flex-row items-center justify-between pb-2">
-              <CardTitle className="text-sm font-medium text-muted-foreground">Detained/Seized</CardTitle>
-              <Package className="h-4 w-4 text-orange-700" />
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold text-orange-700">{stats.detained}</div>
-              <p className="text-xs text-muted-foreground mt-1">Goods detained</p>
-            </CardContent>
-          </Card>
+          {MODULE_ON.seizure ? (
+            <Card className="border-l-4 border-l-orange-700">
+              <CardHeader className="flex flex-row items-center justify-between pb-2">
+                <CardTitle className="text-sm font-medium text-muted-foreground">Detained/Seized</CardTitle>
+                <Package className="h-4 w-4 text-orange-700" />
+              </CardHeader>
+              <CardContent>
+                <div className="text-2xl font-bold text-orange-700">{stats.detained}</div>
+                <p className="text-xs text-muted-foreground mt-1">Goods detained</p>
+              </CardContent>
+            </Card>
+          ) : null}
           
           <Card className="border-l-4 border-l-green-500">
             <CardHeader className="flex flex-row items-center justify-between pb-2">
@@ -1025,16 +1028,18 @@ export default function CustomsIncidentManagementPage() {
             </CardContent>
           </Card>
           
-          <Card className="border-l-4 border-l-red-700">
-            <CardHeader className="flex flex-row items-center justify-between pb-2">
-              <CardTitle className="text-sm font-medium text-muted-foreground">Seized Value</CardTitle>
-              <DollarSign className="h-4 w-4 text-red-700" />
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold text-red-700">PKR {(stats.seizedValue / 1000000).toFixed(1)}M</div>
-              <p className="text-xs text-muted-foreground mt-1">Estimated value</p>
-            </CardContent>
-          </Card>
+          {MODULE_ON.seizure ? (
+            <Card className="border-l-4 border-l-red-700">
+              <CardHeader className="flex flex-row items-center justify-between pb-2">
+                <CardTitle className="text-sm font-medium text-muted-foreground">Seized Value</CardTitle>
+                <DollarSign className="h-4 w-4 text-red-700" />
+              </CardHeader>
+              <CardContent>
+                <div className="text-2xl font-bold text-red-700">PKR {(stats.seizedValue / 1000000).toFixed(1)}M</div>
+                <p className="text-xs text-muted-foreground mt-1">Estimated value</p>
+              </CardContent>
+            </Card>
+          ) : null}
           
           <Card className="border-l-4 border-l-blue-500">
             <CardHeader className="flex flex-row items-center justify-between pb-2">
@@ -1063,10 +1068,10 @@ export default function CustomsIncidentManagementPage() {
 
         {/* Quick Filter Tabs */}
         <Tabs defaultValue="all" className="w-full" onValueChange={setActiveTab}>
-          <TabsList className="grid grid-cols-5 w-full">
+          <TabsList className={`grid w-full ${MODULE_ON.seizure ? "grid-cols-5" : "grid-cols-4"}`}>
             <TabsTrigger value="all">All Incidents</TabsTrigger>
             <TabsTrigger value="active">Active</TabsTrigger>
-            <TabsTrigger value="detained">Detained/Seized</TabsTrigger>
+            {MODULE_ON.seizure ? <TabsTrigger value="detained">Detained/Seized</TabsTrigger> : null}
             <TabsTrigger value="scanner">Scanner Alerts</TabsTrigger>
             <TabsTrigger value="smuggling">Smuggling</TabsTrigger>
           </TabsList>

@@ -32,7 +32,7 @@ import {
   User,
   XCircle,
 } from "lucide-react"
-import { ROUTES } from "@/routes/config"
+import { MODULE_ON, ROUTES } from "@/routes/config"
 
 interface VisitRecord {
   id: string
@@ -253,7 +253,7 @@ export default function PeopleDatabaseDetailPage() {
   if (!person) {
     return (
       <ModulePageLayout
-        title="Visitor Profile"
+        title="Person Profile"
         description="Person not found in People Database"
         breadcrumbs={[{ label: "AI Analytics" }, { label: "People Database", href: ROUTES.PEOPLE_DATABASE }, { label: "Profile" }]}
       >
@@ -277,8 +277,8 @@ export default function PeopleDatabaseDetailPage() {
 
   return (
     <ModulePageLayout
-      title="Visitor Profile"
-      description="Complete visitor history and tracking information"
+      title="Person Profile"
+      description="Complete history and tracking information"
       breadcrumbs={[{ label: "AI Analytics" }, { label: "People Database", href: ROUTES.PEOPLE_DATABASE }, { label: person.name }]}
     >
       <div className="space-y-6">
@@ -494,7 +494,7 @@ export default function PeopleDatabaseDetailPage() {
                     </Card>
                   ) : null}
 
-                  {(relatedRegistrations.prereg.length > 0 || relatedRegistrations.walkin.length > 0) ? (
+                  {!MODULE_ON.visitor ? null : relatedRegistrations.prereg.length > 0 || relatedRegistrations.walkin.length > 0 ? (
                     <Card>
                       <CardHeader>
                         <CardTitle className="text-lg flex items-center gap-2">

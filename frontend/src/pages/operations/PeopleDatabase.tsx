@@ -376,7 +376,7 @@ const generateSampleData = (): Person[] => {
           date: "2024-03-13",
           timeIn: "11:00",
           timeOut: "13:30",
-          purpose: "Auction verification",
+          purpose: "Document verification",
           hostName: "Mr. Hassan Khan",
           hostDepartment: "Operations",
           zones: ["Zone A - Administrative", "Zone C - Restricted"],
@@ -413,7 +413,7 @@ const generateSampleData = (): Person[] => {
           id: "a3",
           type: "compliance",
           severity: "medium",
-          message: "Document verification pending for high-value auction",
+          message: "Document verification pending for high-value import",
           date: "2024-03-10",
           resolved: false
         }
@@ -435,7 +435,7 @@ const generateSampleData = (): Person[] => {
         }
       ],
       restrictedZones: ["Zone D - Command Center", "Zone E - Evidence Room"],
-      watchlistReason: "Multiple high-value auction participations requiring enhanced scrutiny",
+      watchlistReason: "Multiple high-value imports requiring enhanced scrutiny",
       lastKnownLocation: "Zone C - Restricted",
       associatedWith: ["Ahmed Khan", "Imran Ali"]
     },
@@ -866,7 +866,7 @@ export default function PeopleDatabasePage() {
   return (
     <ModulePageLayout
       title="People Database"
-      description="Complete visitor tracking system for Pakistan Customs - facial recognition, biometric enrollment, and visit history"
+      description="People tracking for Pakistan Customs - facial recognition, biometric enrollment, and sighting history"
       breadcrumbs={[{ label: "AI Analytics" }, { label: "People Database" }]}
     >
       <div className="space-y-6">
@@ -876,7 +876,7 @@ export default function PeopleDatabasePage() {
             <CardContent className="pt-6">
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="text-sm font-medium text-blue-600">Total Visitors</p>
+                  <p className="text-sm font-medium text-blue-600">Total People</p>
                   <p className="text-2xl font-bold text-blue-900">{people.length}</p>
                 </div>
                 <div className="p-3 bg-blue-100 rounded-full">
@@ -1174,7 +1174,7 @@ export default function PeopleDatabasePage() {
               <Table>
                 <TableHeader>
                   <TableRow className="bg-muted/50">
-                    <TableHead className="w-62.5">Visitor</TableHead>
+                    <TableHead className="w-62.5">Person</TableHead>
                     <TableHead>CNIC / Passport</TableHead>
                     <TableHead>Contact</TableHead>
                     <TableHead>Organization</TableHead>

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-from django.db.models import Q
 from django.utils import timezone
 from rest_framework import permissions
 from rest_framework.response import Response
@@ -51,40 +50,59 @@ def _warehouse_stats() -> dict:
 
 
 def _analytics_stats() -> dict:
-    from visitors.models import ZoneAccessLog
+    from users.models import Attendance
 
-    since = timezone.now() - timedelta(days=ANALYTICS_DAYS)
-    scans = ZoneAccessLog.objects.filter(allowed=True, scanned_at__gte=since)
-    entries = scans.filter(scan_type="entry")
-    entered = set(entries.values_list("visitor_id", flat=True).distinct())
-    exited = set(scans.filter(scan_type="exit").values_list("visitor_id", flat=True).distinct())
-    efficiency = round(100 * len(entered & exited) / len(entered)) if entered else None
+    since = timezone.localdate() - timedelta(days=ANALYTICS_DAYS)
+    arrivals = Attendance.objects.filter(is_deleted=False, date__gte=since, check_in__isnull=False)
+    total = arrivals.count()
+    late = arrivals.filter(status=Attendance.STATUS_LATE).count()
     return {
-        "peak_hours": _peak_hours(entries.values_list("scanned_at", flat=True).iterator()),
-        # Visits completed: visitors who checked out ÷ visitors who checked in
-        "efficiency_pct": efficiency,
+        "peak_hours": _peak_hours(arrivals.values_list("check_in", flat=True).iterator()),
+        "on_time_pct": round(100 * (total - late) / total) if total else None,
         "window_days": ANALYTICS_DAYS,
     }
 
 
+def _person(row: dict) -> str:
+    """One person counts once, whether the row is linked by staff profile or by user."""
+    return f"s{row['staff_id']}" if row["staff_id"] else f"u{row['user_id']}"
+
+
 def _hr_stats() -> dict:
-    from users.models import Attendance, Staff
+    from users.models import Attendance, LeaveRequest, Staff
 
     today = timezone.localdate()
-    present = Attendance.objects.filter(
-        date=today,
-        is_deleted=False,
-        status__in=[Attendance.STATUS_PRESENT, Attendance.STATUS_LATE, Attendance.STATUS_HALF_DAY],
-    )
-    # One person counts once, whether the row is linked by staff profile or by user
-    people = {
-        f"s{staff_id}" if staff_id else f"u{user_id}"
-        for staff_id, user_id in present.values_list("staff_id", "user_id")
-        if staff_id or user_id
+    rows = [
+        row
+        for row in Attendance.objects.filter(
+            date=today,
+            is_deleted=False,
+            status__in=[Attendance.STATUS_PRESENT, Attendance.STATUS_LATE, Attendance.STATUS_HALF_DAY],
+        ).values("staff_id", "user_id", "user__staff_profile__id", "status", "check_in", "check_out")
+    ]
+    for row in rows:
+        row["staff_id"] = row["staff_id"] or row["user__staff_profile__id"]
+    rows = [row for row in rows if row["staff_id"] or row["user_id"]]
+    present = {_person(row) for row in rows}
+    employees = set(Staff.objects.filter(is_deleted=False).values_list("pk", flat=True))
+    leave = LeaveRequest.objects.filter(is_deleted=False)
+    on_leave = {
+        pk
+        for pk in leave.filter(status="APPROVED", from_date__lte=today, to_date__gte=today).values_list(
+            "staff_id", flat=True
+        )
+        if pk in employees and f"s{pk}" not in present
     }
+    away = {pk for pk in employees if f"s{pk}" not in present}
     return {
-        "employees": Staff.objects.filter(is_deleted=False).count(),
-        "present_today": len(people),
+        "employees": len(employees),
+        "present_today": len(present),
+        "in_office": len({_person(row) for row in rows if row["check_in"] and not row["check_out"]}),
+        "checked_out": len({_person(row) for row in rows if row["check_out"]}),
+        "late_today": len({_person(row) for row in rows if row["status"] == Attendance.STATUS_LATE}),
+        "on_leave": len(on_leave),
+        "not_arrived": len(away - on_leave),
+        "pending_leave": leave.filter(status="PENDING").count(),
     }
 
 

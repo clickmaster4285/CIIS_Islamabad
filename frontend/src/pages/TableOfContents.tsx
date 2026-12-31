@@ -14,7 +14,7 @@ const MODULES: { name: string; description: string; href: string }[] = [
   { name: "Incident Management", description: "Incident creation, investigation, evidence", href: ROUTES.INCIDENT_MANAGEMENT },
   { name: "People Database", description: "Face recognition, enrollment, attendance", href: ROUTES.PEOPLE_DATABASE },
   { name: "Reports & Analytics", description: "50+ report types, scheduling, export", href: ROUTES.REPORTS },
-  { name: "Access Control", description: "Door, barrier, visitor management integration", href: ROUTES.ACCESS_CONTROL },
+  { name: "Access Control", description: "Doors, barriers and face readers", href: ROUTES.ACCESS_CONTROL },
   { name: "Configuration", description: "System, network, storage, email, security settings", href: ROUTES.GENERAL_SETTINGS },
   { name: "Administration", description: "Users, roles, licenses, audit, backup, API", href: ROUTES.USER_ROLE_MANAGEMENT },
   { name: "Mobile App", description: "iOS & Android feature specification", href: ROUTES.MOBILE_APP },

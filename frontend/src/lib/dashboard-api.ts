@@ -6,13 +6,25 @@ import { API_BASE_URL, getAuthHeaders } from "@/lib/api"
 export type DashboardGlance = {
   warehouse: { active_operations: number; pending_items: number }
   analytics: {
-    /** Busiest 4-hour window of visitor gate entries, e.g. "10AM - 2PM"; null when no scans */
+    /** Busiest 4-hour window of staff check-ins, e.g. "8AM - 12PM"; null when there are none */
     peak_hours: string | null
-    /** Visitors who checked out ÷ visitors who checked in, 0–100; null when no check-ins */
-    efficiency_pct: number | null
+    /** Check-ins that were not late, 0–100; null when there are none */
+    on_time_pct: number | null
     window_days: number
   }
-  hr: { employees: number; present_today: number }
+  hr: {
+    employees: number
+    present_today: number
+    /** Checked in and not checked out yet */
+    in_office: number
+    checked_out: number
+    late_today: number
+    /** Approved leave covering today */
+    on_leave: number
+    /** Neither here nor on leave */
+    not_arrived: number
+    pending_leave: number
+  }
   generated_at: string
 }
 

@@ -1,6 +1,7 @@
 "use client"
 
 import { useState } from "react"
+import { MODULE_ON } from "@/routes/config"
 import { 
   BarChart3, 
   PieChart, 
@@ -527,16 +528,20 @@ export default function DataVisualizationPage() {
                 </div>
               </CardHeader>
               <CardContent>
-                <Tabs defaultValue="visitors" className="w-full">
+                <Tabs defaultValue={MODULE_ON.visitor ? "visitors" : "hr"} className="w-full">
                   <TabsList className="grid w-full grid-cols-1 sm:max-w-md sm:grid-cols-3">
-                    <TabsTrigger value="visitors" className="flex items-center gap-2">
-                      <Users className="h-4 w-4" />
-                      Visitors
-                    </TabsTrigger>
-                    <TabsTrigger value="inventory" className="flex items-center gap-2">
-                      <Activity className="h-4 w-4" />
-                      Inventory
-                    </TabsTrigger>
+                    {MODULE_ON.visitor ? (
+                      <TabsTrigger value="visitors" className="flex items-center gap-2">
+                        <Users className="h-4 w-4" />
+                        Visitors
+                      </TabsTrigger>
+                    ) : null}
+                    {MODULE_ON.warehouse ? (
+                      <TabsTrigger value="inventory" className="flex items-center gap-2">
+                        <Activity className="h-4 w-4" />
+                        Inventory
+                      </TabsTrigger>
+                    ) : null}
                     <TabsTrigger value="hr" className="flex items-center gap-2">
                       <BarChart3 className="h-4 w-4" />
                       HR
@@ -617,8 +622,12 @@ export default function DataVisualizationPage() {
                 { name: "AI Performance Overview", icon: TrendingUp, color: "blue", charts: 6, views: 234 },
                 { name: "Security Command Center", icon: Shield, color: "red", charts: 8, views: 156 },
                 { name: "Gate Operations Dashboard", icon: Car, color: "green", charts: 5, views: 89 },
-                { name: "Visitor Analytics", icon: Users, color: "purple", charts: 4, views: 67 },
-                { name: "Inventory Management", icon: Activity, color: "amber", charts: 7, views: 45 },
+                ...(MODULE_ON.visitor
+                  ? [{ name: "Visitor Analytics", icon: Users, color: "purple", charts: 4, views: 67 }]
+                  : []),
+                ...(MODULE_ON.warehouse
+                  ? [{ name: "Inventory Management", icon: Activity, color: "amber", charts: 7, views: 45 }]
+                  : []),
                 { name: "HR Analytics", icon: BarChart3, color: "pink", charts: 3, views: 34 },
               ].map((view) => {
                 const Icon = view.icon

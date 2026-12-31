@@ -384,13 +384,16 @@ def _is_hikvision(device: LaneDevice) -> bool:
     return device.role in (LaneRole.FACE_ENTRY, LaneRole.TURNSTILE_FACE)
 
 
+_NO_FACE_IN_PHOTO = "The machine could not read a face in this photo. Use a clear front-facing photo."
+
+
 def _isapi_result(response) -> tuple[bool, str]:
     if response.status_code == 401:
         return False, "The machine refused the username or password."
     body = (response.text or "").strip()
     lowered = body.lower()
     if "subpicanalysismodelingerror" in lowered or "picturemodelingfailed" in lowered:
-        return False, "The machine could not read a face in this photo. Use a clear front-facing photo."
+        return False, _NO_FACE_IN_PHOTO
     data = {}
     if body.startswith("{"):
         try:
@@ -608,18 +611,70 @@ def push_photo(device: LaneDevice, *, user_id: str, user_name: str, photo: bytes
     return {"ok": False, "message": last}
 
 
-def _staff_photo(staff) -> tuple[bytes, str] | None:
+# Photo path -> how far the face is turned or tilted away from the camera, in degrees.
+_PHOTO_TILT: dict[str, float] = {}
+_TRY_PHOTOS = 3
+
+
+def _photo_tilt(path: str, blob: bytes) -> float:
+    """0 = straight into the camera. Raises MLServiceError when the ML node cannot be asked."""
+    from ml.client import ml_analyze_faces
+
+    if path not in _PHOTO_TILT:
+        faces = ml_analyze_faces(blob).get("faces") or []
+        if faces:
+            box = lambda face: face.get("bbox") or [0, 0, 0, 0]  # noqa: E731
+            main = max(faces, key=lambda face: (box(face)[2] - box(face)[0]) * (box(face)[3] - box(face)[1]))
+            pose = main.get("pose") or {}
+            _PHOTO_TILT[path] = max(abs(float(pose.get("yaw") or 0)), abs(float(pose.get("pitch") or 0)))
+        else:
+            _PHOTO_TILT[path] = 999.0
+    return _PHOTO_TILT[path]
+
+
+def _staff_photos(staff) -> list[tuple[bytes, str]]:
+    """This employee's photos, the most front-facing first: a machine refuses a face that looks away."""
     from django.core.files.storage import default_storage
 
+    from ml.client import MLServiceError
     from users.staff_photos import staff_display_photo_paths
 
-    paths = staff_display_photo_paths(staff)
-    if not paths:
-        return None
-    path = next((item for item in paths if "__front" in item.lower()), paths[0])
-    name = path.rsplit("/", 1)[-1] or "face.jpg"
-    with default_storage.open(path, "rb") as handle:
-        return handle.read(), name
+    photos: list[tuple[float, str, bytes]] = []
+    can_measure = True
+    for path in staff_display_photo_paths(staff)[:10]:
+        try:
+            with default_storage.open(path, "rb") as handle:
+                blob = handle.read()
+        except OSError:
+            continue
+        tilt = 0.0 if "__front." in path.lower() else 500.0
+        if tilt and can_measure:
+            try:
+                tilt = _photo_tilt(path, blob)
+            except MLServiceError as exc:
+                if exc.status_code in (400, 413, 422):
+                    tilt = 999.0  # this picture itself is unusable
+                else:
+                    can_measure = False
+        photos.append((tilt, path, blob))
+    photos.sort(key=lambda item: item[0])
+    return [(blob, path.rsplit("/", 1)[-1] or "face.jpg") for _tilt, path, blob in photos[:_TRY_PHOTOS]]
+
+
+def push_staff_photos(device: LaneDevice, staff, photos: list[tuple[bytes, str]]) -> dict:
+    """Send the best photo; when the machine finds no face in it, try the next one."""
+    result = {"ok": False, "message": _NO_FACE_IN_PHOTO}
+    for blob, filename in photos:
+        result = push_photo(
+            device,
+            user_id=str(staff.pk),
+            user_name=staff.full_name or str(staff.pk),
+            photo=blob,
+            filename=filename,
+        )
+        if result["ok"] or result["message"] != _NO_FACE_IN_PHOTO:
+            break
+    return result
 
 
 def push_staff_face(staff_pk: int) -> None:
@@ -641,18 +696,11 @@ def push_staff_face(staff_pk: int) -> None:
         staff = Staff.objects.get(pk=staff_pk)
     except Staff.DoesNotExist:
         return
-    photo = _staff_photo(staff)
-    if photo is None:
+    photos = _staff_photos(staff)
+    if not photos:
         return
-    blob, filename = photo
     for device in devices:
-        result = push_photo(
-            device,
-            user_id=str(staff.pk),
-            user_name=staff.full_name or str(staff.pk),
-            photo=blob,
-            filename=filename,
-        )
+        result = push_staff_photos(device, staff, photos)
         device.last_face_sync_at = timezone.now()
         device.last_face_sync_message = result["message"][:512]
         device.save(update_fields=["last_face_sync_at", "last_face_sync_message", "updated_at"])
@@ -676,23 +724,16 @@ def send_enrolled_faces(device: LaneDevice, *, limit: int = 40) -> dict:
     failed = 0
     first_error = ""
     for staff in Staff.objects.order_by("full_name", "id"):
-        photo = _staff_photo(staff)
-        if photo is None:
+        photos = _staff_photos(staff)
+        if not photos:
             continue
-        blob, filename = photo
-        result = push_photo(
-            device,
-            user_id=str(staff.pk),
-            user_name=staff.full_name or str(staff.pk),
-            photo=blob,
-            filename=filename,
-        )
+        result = push_staff_photos(device, staff, photos)
         if result["ok"]:
             sent += 1
         else:
             failed += 1
             if not first_error:
-                first_error = result["message"]
+                first_error = f"{staff.full_name or staff.pk}: {result['message']}"
         if sent + failed >= limit:
             break
     if sent == 0 and failed == 0:

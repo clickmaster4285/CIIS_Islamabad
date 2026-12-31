@@ -10,8 +10,8 @@ export default function AnomalyDetectionPage() {
   return (
     <ModulePageLayout
       title="Anomaly Detection"
-      description="AI-driven anomaly detection for warehouse and movement alerts."
-      breadcrumbs={[{ label: "WMS" }, { label: "Anomaly Detection" }]}
+      description="AI-driven anomaly detection for access and movement alerts."
+      breadcrumbs={[{ label: "AI Monitoring" }, { label: "Anomaly Detection" }]}
     >
       <div className="grid gap-6">
         <div className="grid gap-4 md:grid-cols-3">
@@ -42,7 +42,7 @@ export default function AnomalyDetectionPage() {
             </CardHeader>
             <CardContent>
               <div className="text-2xl font-bold">4</div>
-              <p className="text-xs text-muted-foreground mt-1">Movement, access, inventory</p>
+              <p className="text-xs text-muted-foreground mt-1">Movement and access</p>
             </CardContent>
           </Card>
         </div>
@@ -67,7 +67,6 @@ export default function AnomalyDetectionPage() {
               <TableBody>
                 {[
                   { time: "10:55 AM", type: "Unauthorized access", location: "Zone B", severity: "High", status: "Open" },
-                  { time: "10:42 AM", type: "Inventory mismatch", location: "WH-A Aisle 2", severity: "Medium", status: "Open" },
                   { time: "10:30 AM", type: "After-hours movement", location: "Gate 1", severity: "Medium", status: "Resolved" },
                 ].map((row, i) => (
                   <TableRow key={i}>
