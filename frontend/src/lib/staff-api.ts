@@ -128,6 +128,7 @@ export type StaffRecord = {
   qualification?: string | null;
   current_posting?: string | null;
   collector_name?: string | null;
+  assigned_system?: string | null;
   transferred_from?: string | null;
   transferred_to?: string | null;
   role?: string | null;
@@ -376,6 +377,7 @@ function localToStaffRecord(item: LocalStaffRecord): StaffRecord {
     qualification: (s.qualification as string) ?? null,
     current_posting: (s.current_posting as string) ?? null,
     collector_name: (s.collector_name as string) ?? null,
+    assigned_system: (s.assigned_system as string) ?? null,
     transferred_from: (s.transferred_from as string) ?? null,
     transferred_to: (s.transferred_to as string) ?? null,
     role: (s.role as string) ?? null,
@@ -780,6 +782,7 @@ export type CreateStaffPayload = {
   qualification?: string | string[];
   current_posting?: string;
   collector_name?: string;
+  assigned_system?: string;
   transferred_from?: string;
   transferred_to?: string;
   
@@ -913,7 +916,8 @@ function buildStaffMultipartFormData(
     if (typeof v === "object") continue;
     if (key === "phone_primary" || key === "phone" || key === "cnic" || key === "national_id" || key === "full_name" || key === "personal_number" || key === "father_name" || key === "role_access_level") continue;
     const s = String(v).trim();
-    if (s === "") continue;
+    // An assigned system can be taken away again.
+    if (s === "" && !(key === "assigned_system" && options?.omitReadonly)) continue;
     fd.append(key, s);
   }
 

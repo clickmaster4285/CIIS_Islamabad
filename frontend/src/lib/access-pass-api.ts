@@ -9,6 +9,8 @@ export type AccessPass = {
   at: string
   status: string
   image: string
+  /** The reader's own wording: title, then more lines. Empty = the usual wording. */
+  message?: string
 }
 
 export type AccessPassCursor = { last_pass: number; last_log: number; last_alert: number }

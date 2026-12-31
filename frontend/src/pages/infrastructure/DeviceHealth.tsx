@@ -65,7 +65,7 @@ const TYPE_FILTERS: { id: "all" | BoardKind; label: string }[] = [
   { id: "network", label: "Network" },
   { id: "ups", label: "UPS" },
   { id: "inverter", label: "Inverters" },
-  { id: "lane", label: "Lane" },
+  { id: "lane", label: "LAN" },
 ]
 
 const KIND_ICON: Record<BoardKind, typeof Activity> = {
@@ -290,12 +290,12 @@ function laneRow(device: LaneDevice): HealthRow {
     subtitle: device.device_summary || device.role_label,
     href: getInfrastructureLaneDevicePath(device.id),
     ip: device.ip_address || "—",
-    protocol: device.port ? `Port ${device.port}` : "Lane device",
+    protocol: device.port ? `Port ${device.port}` : "LAN device",
     status,
     statusLabel,
     healthLabel: statusLabel,
     healthLevel: status,
-    reading: reading || (configured ? "Open the device and run a connection test" : "Add the IP address on Lane Devices"),
+    reading: reading || (configured ? "Open the device and run a connection test" : "Add the IP address on LAN Devices"),
     lastChecked: device.last_test_at || device.last_face_sync_at || device.last_alarm_check_at,
     error: failed ? device.last_test_message : "",
     attention: !configured || failed,
@@ -393,7 +393,7 @@ export default function DeviceHealthPage() {
             <p className="text-[11px] font-semibold uppercase tracking-wide text-[#90A7C4]">Infrastructure Monitoring</p>
             <h1 className="text-[22px] font-bold tracking-tight text-[#102C55]">Device health</h1>
             <p className="mt-0.5 text-[13px] text-[#607DA5]">
-              Live health for cameras, NVRs, servers, network, power, and lane machines.
+              Live health for cameras, NVRs, servers, network, power, and LAN devices.
             </p>
           </div>
         </div>

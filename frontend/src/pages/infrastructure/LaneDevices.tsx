@@ -112,7 +112,7 @@ export default function LaneDevicesPage() {
         setDevices(data.devices)
         setAlarms(data.alarms)
       } catch (err) {
-        if (!cancelled) setError(err instanceof Error ? err.message : "Could not load lane devices.")
+        if (!cancelled) setError(err instanceof Error ? err.message : "Could not load LAN devices.")
       } finally {
         if (!cancelled) setLoading(false)
       }
@@ -168,11 +168,11 @@ export default function LaneDevicesPage() {
 
   return (
     <ModulePageLayout
-      title="Lane Devices"
+      title="LAN Devices"
       description="Access controls, turnstiles, and walk-through gates."
       breadcrumbs={[
         { label: "Infrastructure Monitoring", href: ROUTES.INFRASTRUCTURE_OVERVIEW },
-        { label: "Lane Devices" },
+        { label: "LAN Devices" },
       ]}
       actions={
         <Button onClick={() => setAddOpen(true)}>
@@ -189,7 +189,7 @@ export default function LaneDevicesPage() {
       {loading ? (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <Loader2 className="h-4 w-4 animate-spin" />
-          Loading lane devices…
+          Loading LAN devices…
         </div>
       ) : (
         <div className="space-y-6">

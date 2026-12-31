@@ -361,7 +361,7 @@ def _access_panel() -> dict[str, Any]:
             "Access control and screening",
             "/infrastructure/lane-devices",
             [
-                _missing("Units online", "No lane machines are registered."),
+                _missing("Units online", "No LAN devices are registered."),
                 _missing("Door forced or held open", "Door events are not collected yet."),
                 _missing("Failed verifications", "Failed face checks are not counted yet."),
                 _missing("Metal detector weekly test", "The weekly gate test log is not connected yet."),

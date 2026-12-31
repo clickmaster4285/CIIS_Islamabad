@@ -27,6 +27,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
+import { Textarea } from "@/components/ui/textarea"
 import { useToast } from "@/hooks/use-toast"
 import { resolveMediaUrl } from "@/lib/cameras-api"
 import { formatWhen } from "@/lib/format-datetime"
@@ -91,6 +92,7 @@ function draftFrom(device: LaneDevice): LaneDeviceInput {
     password: "",
     is_active: device.is_active,
     attendance_use: device.attendance_use || "none",
+    pass_message: device.pass_message || "",
   }
 }
 
@@ -210,11 +212,11 @@ export default function LaneDeviceDetailPage() {
 
   return (
     <ModulePageLayout
-      title={device?.name || "Lane device"}
+      title={device?.name || "LAN device"}
       description={device?.role_label || "Machine detail and logs"}
       breadcrumbs={[
         { label: "Infrastructure Monitoring", href: ROUTES.INFRASTRUCTURE_OVERVIEW },
-        { label: "Lane Devices", href: ROUTES.INFRASTRUCTURE_LANE_DEVICES },
+        { label: "LAN Devices", href: ROUTES.INFRASTRUCTURE_LANE_DEVICES },
         { label: device?.name || "Detail" },
       ]}
       actions={
@@ -349,6 +351,21 @@ export default function LaneDeviceDetailPage() {
                       </SelectContent>
                     </Select>
                     <p className="text-sm text-muted-foreground">{USE_HELP[draft.attendance_use]}</p>
+                    <div className="space-y-1.5 border-t pt-3">
+                      <Label htmlFor="pass-message">Notification message</Label>
+                      <Textarea
+                        id="pass-message"
+                        rows={3}
+                        maxLength={300}
+                        placeholder={"{name} entered CAU facility\nAssigned system: {system}"}
+                        value={draft.pass_message}
+                        onChange={(e) => setDraft({ ...draft, pass_message: e.target.value })}
+                      />
+                      <p className="text-xs text-muted-foreground">
+                        Shown when an employee&apos;s face is scanned here. {"{name}"} becomes the employee&apos;s name and{" "}
+                        {"{system}"} their assigned system. Leave empty for the usual message.
+                      </p>
+                    </div>
                   </CardContent>
                 </Card>
               )}

@@ -430,7 +430,6 @@ export default function EmployeeDetailPage() {
                   : "—",
               ],
               ["Embeddings saved", s.attendance_face?.status === "enrolled" ? "Yes" : "No"],
-              ["Face model", val(s.attendance_face?.model)],
               [
                 "Last updated",
                 s.attendance_face?.updated_at ? new Date(s.attendance_face.updated_at).toLocaleString() : "—",
@@ -529,6 +528,7 @@ export default function EmployeeDetailPage() {
               ["Transferred from", val(s.transferred_from)],
               ["Transferred to", val(s.transferred_to)],
               ["Collectorate / Collector name", val(s.collector_name)],
+              ["Assigned system", val(s.assigned_system)],
               ["Manager / Supervisor", val(s.manager)],
               ["Employment type", val(s.employment_type)],
               ["Date of joining", s.joining_date ? new Date(s.joining_date).toLocaleDateString() : "—"],

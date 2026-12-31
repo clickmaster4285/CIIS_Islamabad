@@ -22,6 +22,7 @@ export type LaneDevice = {
   is_active: boolean
   attendance_use: "check_in" | "check_out" | "premises_entry" | "premises_exit" | "none"
   attendance_label: string
+  pass_message: string
   accepts_faces: boolean
   reports_alarms: boolean
   last_test_ok: boolean | null
@@ -61,6 +62,7 @@ export type LaneDeviceInput = {
   password: string
   is_active: boolean
   attendance_use: "check_in" | "check_out" | "premises_entry" | "premises_exit" | "none"
+  pass_message: string
 }
 
 async function parseError(res: Response): Promise<string> {

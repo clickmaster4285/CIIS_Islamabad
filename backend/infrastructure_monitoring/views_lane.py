@@ -32,6 +32,7 @@ def _device_payload(device: LaneDevice) -> dict:
         "is_active": device.is_active,
         "attendance_use": device.attendance_use or LaneAttendanceUse.CHECK_IN,
         "attendance_label": device.get_attendance_use_display(),
+        "pass_message": device.pass_message,
         "accepts_faces": device.role in _FACE_ROLES,
         "reports_alarms": device.role == LaneRole.WALKTHROUGH,
         "last_test_ok": device.last_test_ok,
@@ -72,7 +73,7 @@ def _apply_fields(device: LaneDevice, data: dict) -> Response | None:
     if name:
         device.name = name[:120]
     elif not device.name:
-        device.name = LANE_ROLE_DEFAULTS.get(device.role, "Lane device")
+        device.name = LANE_ROLE_DEFAULTS.get(device.role, "LAN device")
     ip = str(data.get("ip_address") or "").strip()
     device.ip_address = ip or None
     try:
@@ -94,6 +95,8 @@ def _apply_fields(device: LaneDevice, data: dict) -> Response | None:
         device.attendance_use = LaneAttendanceUse.NONE
     elif use in LaneAttendanceUse.values and device.role in _FACE_ROLES:
         device.attendance_use = use
+    if "pass_message" in data:
+        device.pass_message = str(data.get("pass_message") or "").strip()[:300]
     if "role" in data and data.get("role") in LaneRole.values and not device.pk:
         device.role = data["role"]
     try:

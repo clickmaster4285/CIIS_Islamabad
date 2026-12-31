@@ -25,6 +25,12 @@ const EVENTS: Record<AccessPass["event"], { title: string; tone: string }> = {
 /** A page opened before an update may be sent a kind it does not know yet. */
 const eventOf = (p: AccessPass) => EVENTS[p.event] ?? { title: "New alert", tone: "border-l-slate-400" }
 
+/** What to show: the reader's own wording when it has one. */
+function wording(p: AccessPass): { title: string; lines: string[] } {
+  const [title, ...lines] = (p.message || "").split("\n").filter(Boolean)
+  return title ? { title, lines } : { title: p.name, lines: [eventOf(p).title] }
+}
+
 const canNotify = () => typeof Notification !== "undefined" && window.isSecureContext
 
 function details(p: AccessPass): string {
@@ -36,8 +42,9 @@ function details(p: AccessPass): string {
 function showOnDesktop(p: AccessPass, silent: boolean, onOpen: (p: AccessPass) => void) {
   if (!canNotify() || Notification.permission !== "granted") return
   try {
-    const n = new Notification(`${p.name}: ${eventOf(p).title}`, {
-      body: details(p),
+    const text = wording(p)
+    const n = new Notification(p.message ? text.title : `${p.name}: ${eventOf(p).title}`, {
+      body: p.message ? [...text.lines, details(p)].join("\n") : details(p),
       icon: p.image ? resolveMediaUrl(p.image) : "/custom-logo.PNG",
       silent, // Windows plays its own sound only when our beep could not
       tag: p.key, // the same pass from a second open tab replaces this one
@@ -168,8 +175,10 @@ export function AccessPassNotifier() {
               </span>
             )}
             <span className="min-w-0">
-              <span className="block truncate text-sm font-semibold">{p.name}</span>
-              <span className="block text-sm">{eventOf(p).title}</span>
+              <span className={cn("block text-sm font-semibold", !p.message && "truncate")}>{wording(p).title}</span>
+              {wording(p).lines.map((line, i) => (
+                <span key={i} className="block text-sm">{line}</span>
+              ))}
               <span className="block truncate text-xs text-muted-foreground">{details(p)}</span>
             </span>
           </button>

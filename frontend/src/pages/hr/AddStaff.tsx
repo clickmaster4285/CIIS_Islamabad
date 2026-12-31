@@ -56,6 +56,7 @@ const emptyForm: CreateStaffPayload = {
   qualification: "",
   current_posting: "",
   collector_name: "",
+  assigned_system: "",
 }
 
 type StoredFile = {

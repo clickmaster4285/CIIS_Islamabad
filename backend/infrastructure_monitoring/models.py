@@ -431,6 +431,8 @@ class LaneDevice(models.Model):
         choices=LaneAttendanceUse.choices,
         default=LaneAttendanceUse.NONE,
     )
+    # Wording of the notification for a face pass; empty = the usual one. See access_pass_feed.pass_message.
+    pass_message = models.CharField(max_length=300, blank=True, default="")
     last_test_ok = models.BooleanField(null=True, blank=True)
     last_test_at = models.DateTimeField(null=True, blank=True)
     last_test_message = models.CharField(max_length=512, blank=True, default="")

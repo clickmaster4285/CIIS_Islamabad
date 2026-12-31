@@ -149,6 +149,8 @@ class Staff(models.Model):
     qualification = models.CharField(max_length=200, null=True, blank=True)
     current_posting = models.CharField(max_length=300, null=True, blank=True)
     collector_name = models.CharField(max_length=200, null=True, blank=True)
+    # The room or system this person works on, e.g. "Conference Room 6C-01"; readers can announce it.
+    assigned_system = models.CharField(max_length=200, null=True, blank=True)
     transferred_from = models.CharField(max_length=300, null=True, blank=True)
     transferred_to = models.CharField(max_length=300, null=True, blank=True)
     designation = models.CharField(max_length=100, null=True, blank=True, default="")

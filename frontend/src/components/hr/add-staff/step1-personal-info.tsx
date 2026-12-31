@@ -48,6 +48,7 @@ export type AddStaffStep1Form = {
   transferred_from?: string
   transferred_to?: string
   collector_name?: string
+  assigned_system?: string
   emergency_contact?: string
   emergency_contact_name?: string
   emergency_contact_relationship?: string
@@ -1253,6 +1254,18 @@ export function AddStaffStep1PersonalInfo({
                 ))}
               </SelectContent>
             </Select>
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="assigned_system" className="text-base text-foreground">Assigned system</Label>
+            <Input
+              id="assigned_system"
+              placeholder="e.g. Conference Room 6C-01"
+              maxLength={200}
+              value={form.assigned_system ?? ""}
+              onChange={(e) => updateForm({ assigned_system: e.target.value })}
+            />
+            <p className="text-sm text-muted-foreground">Shown in the notification when this person enters the facility</p>
           </div>
         </div>
       </div>

@@ -79,7 +79,7 @@ import {
 
 const MODULE_LINKS = [
   {
-    label: "Lane Devices",
+    label: "LAN Devices",
     href: ROUTES.INFRASTRUCTURE_LANE_DEVICES,
     description: "Face reader, walk-through gate, and turnstile face machine.",
     icon: Lock,

@@ -23,7 +23,7 @@ from rest_framework.views import APIView
 
 from users.permissions import can_view_all_staff, get_location_scope, is_global_admin, is_it_superadmin, staff_location_q
 
-from .models import LaneDeviceLog
+from .models import LaneDevice, LaneDeviceLog
 
 # A reader that was offline hands over up to two days of passes at once: those are not news.
 # The time of a pass comes from the reader's own clock, which can be wrong (32-34 minutes slow on
@@ -117,6 +117,14 @@ def _number(raw) -> int | None:
         return None
 
 
+def pass_message(template: str, staff) -> str:
+    """The reader's own wording: the first line is the title. {name} and {system} are filled in;
+    a line that needs {system} is left out for someone who has none assigned."""
+    system = (staff.assigned_system or "").strip()
+    lines = [line.strip() for line in template.splitlines() if system or "{system}" not in line]
+    return "\n".join(line.replace("{system}", system).replace("{name}", staff.full_name or "") for line in lines if line)
+
+
 def _employee_passes(user, after: int) -> list[dict]:
     from users.models import Attendance, AttendanceSighting, Staff
 
@@ -135,8 +143,11 @@ def _employee_passes(user, after: int) -> list[dict]:
             date__in={timezone.localtime(row.seen_at).date() for row in rows},
         )
     }
+    # The fingerprint of an access scan is "access:<reader id>:...".
+    wording = {str(pk): text for pk, text in LaneDevice.objects.exclude(pass_message="").values_list("pk", "pass_message")}
     out = []
     for row in rows:
+        reader = (row.fingerprint or "").split(":")[1:2]
         record = records.get((row.staff_id, timezone.localtime(row.seen_at).date()))
         event = "passed"
         if record is not None and record.check_in == row.seen_at:
@@ -153,6 +164,7 @@ def _employee_passes(user, after: int) -> list[dict]:
                 "at": row.seen_at,
                 "status": (record.status or "") if event == "check_in" else "",
                 "image": row.image.url if row.image else "",
+                "message": pass_message(wording.get(reader[0], "") if reader else "", row.staff),
             }
         )
     return out

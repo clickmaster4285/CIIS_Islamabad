@@ -76,6 +76,7 @@ function staffToForm(staff: StaffRecord): CreateStaffPayload {
     qualification: staff.qualification ?? "",
     current_posting: staff.current_posting ?? staff.branch_location ?? "",
     collector_name: staff.collector_name ?? "",
+    assigned_system: staff.assigned_system ?? "",
     transferred_from: staff.transferred_from ?? "",
     transferred_to: staff.transferred_to ?? "",
     job_status: staff.job_status ?? "",

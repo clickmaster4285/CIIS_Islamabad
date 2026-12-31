@@ -826,7 +826,7 @@ const INFRASTRUCTURE_MONITORING_NAV: NavGroup = {
     { label: "Alerts", href: ROUTES.INFRASTRUCTURE_ALERTS },
     { label: "Events", href: ROUTES.INFRASTRUCTURE_EVENTS },
     { label: "Reports", href: ROUTES.INFRASTRUCTURE_REPORTS },
-    { label: "Lane Devices", href: ROUTES.INFRASTRUCTURE_LANE_DEVICES },
+    { label: "LAN Devices", href: ROUTES.INFRASTRUCTURE_LANE_DEVICES },
   ],
 }
 

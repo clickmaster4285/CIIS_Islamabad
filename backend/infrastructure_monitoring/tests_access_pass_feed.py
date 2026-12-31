@@ -65,6 +65,35 @@ class AccessPassFeedTests(TestCase):
         self.scan(1, device=device)
         self.assertEqual([(p["event"], p["place"]) for p in self.poll(start)["passes"]], [("passed", "6th floor")])
 
+    def test_reader_with_its_own_wording(self):
+        door = self.device
+        door.pass_message = "{name} authenticated at main door"
+        door.save()
+        cau = LaneDevice.objects.create(
+            role=LaneRole.FACE_ENTRY,
+            name="Entry",
+            attendance_use=LaneAttendanceUse.CHECK_IN,
+            pass_message="{name} entered CAU facility\nAssigned system: {system}",
+        )
+        start = self.poll()
+        self.scan(1)
+        self.scan(1, ago=timedelta(seconds=20), device=cau)
+        got = self.poll(start)["passes"]
+        self.assertEqual([p["message"] for p in got], ["Ali Khan authenticated at main door", "Ali Khan entered CAU facility"])
+        self.assertEqual([p["event"] for p in got], ["check_in", "passed"])  # attendance is marked at the first door
+        self.staff.assigned_system = "Conference Room 6C-01"
+        self.staff.save()
+        start = self.poll()
+        self.scan(2, ago=timedelta(seconds=10), device=cau)
+        self.assertEqual(
+            self.poll(start)["passes"][0]["message"],
+            "Ali Khan entered CAU facility\nAssigned system: Conference Room 6C-01",
+        )
+        for text in ("{name} came in", ""):  # saved from the device page; empty = the usual wording again
+            body = {"name": "Entry", "port": 80, "attendance_use": "check_in", "pass_message": text}
+            saved = self.client.put(f"/api/infra/lane-devices/{cau.pk}/", body, format="json")
+            self.assertEqual((saved.status_code, saved.json()["pass_message"]), (200, text))
+
     def test_person_not_in_employees(self):
         start = self.poll()
         self.scan(1, who=99999)
